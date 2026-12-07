@@ -1,0 +1,108 @@
+#pragma once
+
+#include <cstddef>
+#include <string>
+#include <vector>
+
+namespace fkcpp {
+
+// A symbolic key event (defined in keys.hpp); forward-declared here so the
+// editor API can be used without dragging the full header into every TU.
+struct KeyEvent;
+
+// One visual line of a soft-wrapped document.
+
+struct Line {
+  std::u32string text;
+  bool is_continuation_line = false;
+
+  Line() = default;
+  explicit Line(std::u32string text, bool continuation = false)
+      : text(std::move(text)), is_continuation_line(continuation) {}
+};
+
+// The document is a list of visual lines. A logical paragraph exceeding the
+// right margin is wrapped into a head line plus continuation lines. The cursor
+// moves in visual coordinates so a wrapped paragraph reads as one stream.
+//
+// Soft-break model (after Funky's TEDI, indent zero):
+//   - A soft break is implicit and equals exactly one space: joining a line
+//     with its continuation inserts that one space. When a wrap point falls
+//     inside a run of spaces, the leftover spaces stay as leading spaces of
+//     the continuation, so to_text() round-trips losslessly.
+//   - The cursor is 0-based (cursor_x visual column in cells, cursor_y visual
+//     line). cursor_x may sit one cell past the visible text; that trailing
+//     position is where soft-break navigation happens.
+
+class WordWrapEditor {
+ public:
+  explicit WordWrapEditor(int max_width = 80);
+
+  // The full logical content, soft breaks rejoined as single spaces.
+  std::u32string text() const;
+
+  // Change the wrap width and reflow every paragraph (on resize). The cursor
+  // keeps its logical position: it is relocated by the text before it.
+  void set_max_width(int width);
+
+  int max_width() const { return max_width_; }
+  const std::vector<Line>& lines() const { return lines_; }
+  int cursor_x() const { return cursor_x_; }
+  int cursor_y() const { return cursor_y_; }
+
+  // Line at visual index y (the cursor line if y == -1).
+  Line visual_line(int y = -1) const;
+
+  // Process one key event; returns true when document or cursor changed.
+  bool handle_key(const KeyEvent& key);
+
+ private:
+  // Cursor movement.
+  bool move_right();
+  bool move_left();
+  bool cursor_up();
+  bool cursor_down();
+
+  // Editing.
+  bool insert_char(char32_t code_point);
+  bool insert_newline();
+  bool delete_left();
+  bool delete_right();
+  bool delete_to_line_start();
+  bool delete_to_line_end();
+  bool delete_line();
+
+  // Internal helpers (logical-text reconstruction).
+  std::u32string paragraph_prefix() const;
+  std::u32string paragraph_text(int par_y) const;
+  int logical_cursor_offset() const;
+  void restore_cursor(int par_y, int target_offset);
+
+  std::vector<Line> lines_;
+  int cursor_x_ = 0;   // visual column (cells, 0-based)
+  int cursor_y_ = 0;   // visual line index (0-based)
+  int max_width_ = 80;
+};
+
+// Pure layout helpers operating on plain Line vectors with no cursor state,
+// so they can be tested and reused independently of the editor.
+
+std::u32string to_text(const std::vector<Line>& lines);
+
+// Split text into segments of at most `width` cells (greedy soft wrapping).
+std::vector<std::u32string> break_into_lines(const std::u32string& text,
+                                             int width);
+
+// Break text into a list of visual Lines.
+std::vector<Line> wrap_text(const std::u32string& text, int width);
+
+// Index of the paragraph head for visual line y.
+int get_par_y(int y, const std::vector<Line>& lines);
+
+// Last visual index of the paragraph that contains line y.
+int find_last_line_of_paragraph(const std::vector<Line>& lines, int y);
+
+// Character index for visual column x within text (clamped to its length).
+std::size_t position_in_text(const std::u32string& text, int x);
+
+}  // namespace fkcpp
