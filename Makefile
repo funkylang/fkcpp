@@ -77,11 +77,18 @@ keyscan_check: build/keyscan_check
 build/keyscan_check: examples/keyscan_check.cpp $(LIB_TERM) | build
 	$(CXX) $(STD) $(WARN) $(OPT) $(INCLUDE) -o $@ $< -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LDFLAGS)
 
-# Editor test
+# Editor test (unit tests)
 test_editor: build/test_editor
 	LD_LIBRARY_PATH=build ./build/test_editor
 
 build/test_editor: examples/test_editor.cpp $(LIB_TERM) | build
 	$(CXX) $(STD) $(WARN) $(OPT) $(INCLUDE) -o $@ $< -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LDFLAGS)
 
-.PHONY: all clean smoke_io test_char_width keyscan_check test_editor test_io_terminal
+# Editor test (interactive demo)
+test_editor_interactive: build/test_editor_interactive
+	LD_LIBRARY_PATH=build ./build/test_editor_interactive
+
+build/test_editor_interactive: examples/test_editor_interactive.cpp $(LIB_TERM) | build
+	$(CXX) $(STD) $(WARN) $(OPT) $(INCLUDE) -o $@ $< -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LDFLAGS)
+
+.PHONY: all clean smoke_io test_char_width keyscan_check test_editor test_editor_interactive test_io_terminal
