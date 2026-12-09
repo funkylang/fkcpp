@@ -18,13 +18,16 @@ ICU_LDFLAGS  := $(shell pkg-config --libs icu-uc icu-io 2>/dev/null || echo "-li
 CXXFLAGS := $(STD) $(WARN) $(PIC) $(OPT) $(INCLUDE) $(ICU_CXXFLAGS)
 
 LDFLAGS_LIB := -shared
+RPATH := -Wl,-rpath,'$$ORIGIN'
 
 # ---------------------------------------------------------------- io library
-IO_OBJ := build/io_object.o
+IO_SRC := src/io_object.cpp
+IO_OBJ := $(patsubst src/%.cpp,build/%.o,$(IO_SRC))
 LIB_IO := build/libfkcpp-io.so
 
 # --------------------------------------------------------------- term library
-TERM_SRC := src/utf8_util.cpp src/text_util.cpp src/keys.cpp
+TERM_SRC := src/unicode.cpp src/keys.cpp src/editor.cpp \
+            src/terminal_state.cpp src/color.cpp
 TERM_OBJ := $(patsubst src/%.cpp,build/%.o,$(TERM_SRC))
 LIB_TERM := build/libfkcpp-term.so
 
@@ -33,8 +36,8 @@ all: $(LIB_IO) $(LIB_TERM)
 $(LIB_IO): $(IO_OBJ)
 	$(CXX) $(LDFLAGS_LIB) -o $@ $^
 
-$(LIB_TERM): $(TERM_OBJ)
-	$(CXX) $(LDFLAGS_LIB) -o $@ $^ -licuuc -licui18n
+$(LIB_TERM): $(TERM_OBJ) $(LIB_IO)
+	$(CXX) $(LDFLAGS_LIB) -o $@ $(TERM_OBJ) -Lbuild -lfkcpp-io -licuuc -licui18n
 
 # Object rule (shared by both libraries).
 build/%.o: src/%.cpp | build
@@ -45,6 +48,13 @@ build:
 
 clean:
 	rm -rf build
+
+# Test: I/O and terminal functionality
+test_io_terminal: build/test_io_terminal
+	LD_LIBRARY_PATH=build ./build/test_io_terminal
+
+build/test_io_terminal: examples/test_io_terminal.cpp $(LIB_IO) $(LIB_TERM) | build
+	$(CXX) $(STD) $(WARN) $(OPT) $(INCLUDE) -o $@ $< -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LDFLAGS)
 
 # Smoke test: minimal program that exercises the io_object.
 smoke_io: build/smoke_io
@@ -58,13 +68,20 @@ test_char_width: build/test_char_width
 	LD_LIBRARY_PATH=build ./build/test_char_width
 
 build/test_char_width: examples/test_char_width.cpp $(LIB_TERM) | build
-	$(CXX) $(STD) $(WARN) $(OPT) $(INCLUDE) -o $@ $< -Lbuild -lfkcpp-term $(ICU_LDFLAGS)
+	$(CXX) $(STD) $(WARN) $(OPT) $(INCLUDE) -o $@ $< -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LDFLAGS)
 
 # Key scanner test (reads length-prefixed input, outputs parsed events)
 keyscan_check: build/keyscan_check
 	LD_LIBRARY_PATH=build ./build/keyscan_check
 
 build/keyscan_check: examples/keyscan_check.cpp $(LIB_TERM) | build
-	$(CXX) $(STD) $(WARN) $(OPT) $(INCLUDE) -o $@ $< -Lbuild -lfkcpp-term $(ICU_LDFLAGS)
+	$(CXX) $(STD) $(WARN) $(OPT) $(INCLUDE) -o $@ $< -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LDFLAGS)
 
-.PHONY: all clean smoke_io test_char_width keyscan_check
+# Editor test
+test_editor: build/test_editor
+	LD_LIBRARY_PATH=build ./build/test_editor
+
+build/test_editor: examples/test_editor.cpp $(LIB_TERM) | build
+	$(CXX) $(STD) $(WARN) $(OPT) $(INCLUDE) -o $@ $< -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LDFLAGS)
+
+.PHONY: all clean smoke_io test_char_width keyscan_check test_editor test_io_terminal

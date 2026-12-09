@@ -1,19 +1,50 @@
-#include <fkcpp/utf8_util.hpp>
+#include <fkcpp/unicode.hpp>
 
-namespace fkcpp::utf8 {
+#include <unicode/uchar.h>   // ICU: u_charType, u_getIntPropertyValue, EAW enum
+
+namespace fkcpp::unicode {
 
 namespace {
 
 constexpr char32_t kReplacement = 0xFFFD;   // U+FFFD REPLACEMENT CHARACTER
 
 // Advance past a single invalid leading byte and signal replacement.
-char32_t consume_invalid(const uint8_t* /*bytes*/, std::size_t /*length*/,
-                         std::size_t* position) {
+char32_t consume_invalid(std::size_t* position) {
   (*position)++;   // drop the one invalid byte so decoding always progresses
   return kReplacement;
 }
 
+// Zero-width characters pyterm treats specially (ZWSP, ZWNJ, ZWJ, VS15, VS16).
+constexpr char32_t kZeroWidthSet[] = {0x200B, 0x200C, 0x200D, 0xFE0E, 0xFE0F};
+
+bool in_zero_width_set(char32_t code_point) {
+  for (const char32_t candidate : kZeroWidthSet) {
+    if (code_point == candidate) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// True when the character is a combining mark (Mn, Mc, or Me): it attaches
+// to a preceding glyph and occupies no cell of its own.
+bool is_combining_mark(char32_t code_point) {
+  UCharCategory category = static_cast<UCharCategory>(u_charType(code_point));
+  return category == U_NON_SPACING_MARK ||
+         category == U_COMBINING_SPACING_MARK ||
+         category == U_ENCLOSING_MARK;
+}
+
+// True for East-Asian Wide (W) or Fullwidth (F): two terminal cells.
+bool is_wide_or_fullwidth(char32_t code_point) {
+  int east_asian_width =
+      u_getIntPropertyValue(code_point, UCHAR_EAST_ASIAN_WIDTH);
+  return east_asian_width == U_EA_WIDE || east_asian_width == U_EA_FULLWIDTH;
+}
+
 }  // namespace
+
+// ------------------------------------------------------------------ UTF-8 codec
 
 void encode(std::string& out, char32_t code_point) {
   if (code_point > 0x10FFFF || (code_point >= 0xD800 && code_point <= 0xDFFF)) {
@@ -52,42 +83,42 @@ char32_t decode_next(const uint8_t* bytes, std::size_t length,
   } else if ((lead & 0xE0) == 0xC0) {
     // Two-byte: reject overlong ASCII encodings.
     if (*position + 1 >= length || (lead & 0x1E) == 0) {
-      return consume_invalid(bytes, length, position);
+      return consume_invalid(position);
     }
     code_point = (static_cast<char32_t>(lead & 0x1F) << 6) |
                  (bytes[*position + 1] & 0x3F);
     if (code_point < 0x80) {
-      return consume_invalid(bytes, length, position);
+      return consume_invalid(position);
     }
     *position += 2;
   } else if ((lead & 0xF0) == 0xE0) {
     // Three-byte: reject overlong and UTF-16 surrogates.
     if (*position + 2 >= length) {
-      return consume_invalid(bytes, length, position);
+      return consume_invalid(position);
     }
     code_point = (static_cast<char32_t>(lead & 0x0F) << 12) |
                  (static_cast<char32_t>(bytes[*position + 1] & 0x3F) << 6) |
-                 (bytes[*position + 2] & 0x3F);
+                 (static_cast<char32_t>(bytes[*position + 2] & 0x3F));
     if (code_point < 0x800 || (code_point >= 0xD800 && code_point <= 0xDFFF)) {
-      return consume_invalid(bytes, length, position);
+      return consume_invalid(position);
     }
     *position += 3;
   } else if ((lead & 0xF8) == 0xF0) {
     // Four-byte: reject overlong and > U+10FFFF.
     if (*position + 3 >= length) {
-      return consume_invalid(bytes, length, position);
+      return consume_invalid(position);
     }
     code_point = (static_cast<char32_t>(lead & 0x07) << 18) |
                  (static_cast<char32_t>(bytes[*position + 1] & 0x3F) << 12) |
                  (static_cast<char32_t>(bytes[*position + 2] & 0x3F) << 6) |
                  (bytes[*position + 3] & 0x3F);
     if (code_point < 0x10000 || code_point > 0x10FFFF) {
-      return consume_invalid(bytes, length, position);
+      return consume_invalid(position);
     }
     *position += 4;
   } else {
     // Continuation byte without a lead: invalid.
-    return consume_invalid(bytes, length, position);
+    return consume_invalid(position);
   }
 
   return code_point;
@@ -103,4 +134,24 @@ std::u32string decode(const uint8_t* bytes, std::size_t length) {
   return result;
 }
 
-}  // namespace fkcpp::utf8
+// ---------------------------------------------------------------- Cell width
+
+int char_width(char32_t code_point) {
+  if (is_combining_mark(code_point) || in_zero_width_set(code_point)) {
+    return 0;
+  }
+  if (is_wide_or_fullwidth(code_point)) {
+    return 2;
+  }
+  return 1;
+}
+
+int display_width(const std::u32string& text) {
+  int total = 0;
+  for (const char32_t code_point : text) {
+    total += char_width(code_point);
+  }
+  return total;
+}
+
+}  // namespace fkcpp::unicode

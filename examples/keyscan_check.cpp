@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-using namespace fkcpp;
+using namespace fkcpp::term;
 
 // Convert a symbolic Key to its string representation for testing.
 static std::string key_to_string(Key k) {
@@ -257,6 +257,7 @@ int main() {
 
     printf("%s\n", (events.empty() ? "NONE" : join(events, ",")).c_str());
   }
-
+  
   return 0;
 }
+

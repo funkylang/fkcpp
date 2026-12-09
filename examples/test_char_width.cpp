@@ -1,6 +1,6 @@
 // Verify fkcpp-term char_width/display_width against known Unicode widths,
 // including modern emoji and CJK (the ICU integration).
-#include <fkcpp/text_util.hpp>
+#include <fkcpp/unicode.hpp>
 #include <cstdio>
 #include <string>
 
@@ -17,7 +17,7 @@ void expect(int actual, int expected, const char* label) {
 }
 
 void check_width(char32_t cp, int expected, const char* label) {
-  expect(fkcpp::char_width(cp), expected, label);
+  expect(fkcpp::unicode::char_width(cp), expected, label);
 }
 }   // namespace
 
@@ -36,14 +36,15 @@ int main() {
   // display_width of a short mixed string "hi" (narrow x2).
   const char32_t hi_chars[] = {'h', 'i'};
   std::u32string hi_text(hi_chars, 2);
-  expect(fkcpp::display_width(hi_text), 2, "display 'hi'");
+  expect(fkcpp::unicode::display_width(hi_text), 2, "display 'hi'");
 
   // display_width of a string with one emoji + space (2 + 1).
   const char32_t rocket_space_chars[] = {0x1F680, ' '};
   std::u32string rocket_text(rocket_space_chars, 2);
-  expect(fkcpp::display_width(rocket_text), 3, "display rocket+space");
+  expect(fkcpp::unicode::display_width(rocket_text), 3, "display rocket+space");
 
   std::printf("\nchar_width test: %s (%d failures)\n",
               failures == 0 ? "ALL PASS" : "FAILURES", failures);
-  return failures == 0 ? 0 : 1;
+  
+  return failures > 0;
 }

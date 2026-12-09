@@ -1,12 +1,12 @@
 #include <fkcpp/keys.hpp>
-#include <fkcpp/text_util.hpp>   // char_width / combining detection
+#include <fkcpp/unicode.hpp>   // char_width / combining detection
 
 #include <optional>
 #include <unicode/uchar.h>       // ICU combining detection
 
-#include <fkcpp/utf8_util.hpp>
 
-namespace fkcpp {
+
+namespace fkcpp::term {
 
 namespace {
 
@@ -161,7 +161,7 @@ std::vector<KeyEvent> KeyScanner::feed(const uint8_t* data, std::size_t length) 
   std::vector<KeyEvent> keys;
 
   // Decode UTF-8 bytes into code points, processing each.
-  const std::u32string text = utf8::decode(data, length);
+  const std::u32string text = fkcpp::unicode::decode(data, length);
   for (const char32_t code_point : text) {
     if (expecting_escape_) {
       std::optional<KeyEvent> event = process_esc_char(code_point);
@@ -286,4 +286,4 @@ std::vector<KeyEvent> extract_keys(
   return scanner.feed(data, length);
 }
 
-}  // namespace fkcpp
+}  // namespace fkcpp::term

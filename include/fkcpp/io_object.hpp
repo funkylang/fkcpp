@@ -2,76 +2,102 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
+#include <vector>
 
 #include <termios.h>   // termios type (device raw-mode state we own)
 
-namespace fkcpp {
+namespace fkcpp::io {
 
-// The I/O object: owns a device's input and output streams and is the sole
-// gateway for byte-level terminal I/O. It is passed explicitly (and moved)
-// between components rather than accessed as a hidden global, keeping the
-// data flow visible and single-threaded by design.
-//
-// Move-only: a file descriptor is an exclusive resource and must not be
-// duplicated by copying. Transfer ownership with move semantics.
-
-class IoObject {
- public:
-  // Construct for the default terminal (stdin/stdout).
-  IoObject();
-
-  // Construct from explicit file descriptors (used in tests/offline mode).
-  IoObject(int input_fd, int output_fd);
-
-  // Destructor runs exit_raw_mode() via RAII so the terminal is always
-  // restored, even on abnormal program-exit paths.
-  ~IoObject();
-
-  // Transfer ownership of the device to a new object.
-  IoObject(IoObject&& other) noexcept;
-  IoObject& operator=(IoObject&& other) noexcept;
-
-  // An fd cannot be safely shared by copy.
-  IoObject(const IoObject&) = delete;
-  IoObject& operator=(const IoObject&) = delete;
-
-  // Write raw bytes to the device output stream.
-  void write_bytes(const uint8_t* data, std::size_t length) const;
-
-  // Convenience overload for contiguous text buffers.
-  void write_bytes(const char* text, std::size_t length) const {
-    write_bytes(reinterpret_cast<const uint8_t*>(text), length);
-  }
-
-  // Write a NUL-terminated string to the device output stream.
-  void write_text(const char* text) const;
-
-  // Read input bytes from the device with a poll-based timeout.
-  // Returns number of bytes read, or 0 on timeout.
-  std::size_t read_bytes(
-      uint8_t* buffer, std::size_t capacity, double timeout_seconds) const;
-
-  // Query terminal geometry; falls back to COLUMNS/LINES then 80x24.
-  void query_size(int& width_out, int& height_out) const;
-
-  // Enter raw keyboard mode (saves current termios state). Returns true when
-  // successful, false if the stream is not a TTY. Idempotent.
-  bool enter_raw_mode();
-
-  // Exit raw mode and restore saved terminal state. Idempotent; safe to call
-  // multiple times (it mutates the active-flag, so it is non-const).
-  void exit_raw_mode();
-
-  // Whether the output stream is an interactive terminal.
-  bool is_tty() const;
-
- private:
-  int input_fd_;   // keyboard input (stdin)
-  int output_fd_;  // screen output (stdout)
-
-  struct termios original_termios_;
-  bool owns_device_state_ = false;  // we set raw mode and must restore it
-  bool raw_mode_active_ = false;
+// Event types returned by get_events()
+enum class EventType {
+  READ,           // Data available for reading
+  WRITE_COMPLETED, // Write operation finished
+  WRITE_FAILED,    // Write error occurred
+  SIGNAL,          // System signal received
+  WINDOW_RESIZED   // Terminal window size changed
 };
 
-}  // namespace fkcpp
+// An I/O event
+struct Event {
+  EventType type;
+  int fd;                 // File descriptor (for read/write events)
+  std::string data;       // Read data or error info
+};
+
+// Internal I/O object - NOT exposed to application code
+class IoObject {
+ public:
+  IoObject();
+  ~IoObject();
+  
+  // Non-copyable
+  IoObject(const IoObject&) = delete;
+  IoObject& operator=(const IoObject&) = delete;
+  
+  // Write operations (queue data)
+  void queue_write(int fd, const std::string& data);
+  
+  // Read registration
+  void start_reading(int fd);
+  void stop_reading(int fd);
+  
+  // Execute I/O and return events
+  std::vector<Event> get_events(double timeout = -1.0);
+  
+  // Terminal controls
+  bool enter_raw_mode();
+  void exit_raw_mode();
+  void query_size(int& width_out, int& height_out) const;
+  
+  // Utilities
+  bool is_tty() const;
+  void log(const std::string& message);
+
+ private:
+  int input_fd_;
+  int output_fd_;
+  
+  struct termios original_termios_;
+  bool owns_device_state_ = false;
+  bool raw_mode_active_ = false;
+  
+  // Pending write operations per file descriptor
+  std::vector<std::pair<int, std::string>> write_queue_;
+  
+  // File descriptors we're reading from
+  std::vector<int> read_fds_;
+};
+
+// Global singleton instance (private to this namespace)
+extern IoObject io_instance;
+
+// ============================================================================
+// Public API functions
+// ============================================================================
+
+// Write to standard output (STDOUT_FILENO)
+void write(const std::string& data);
+
+// Write to specific file descriptor
+void write(int fd, const std::string& data);
+
+// Get pending I/O events (executes queued operations)
+std::vector<Event> get_events(double timeout = -1.0);
+
+// Register interest in reading from a file descriptor
+void start_reading(int fd);
+
+// Stop monitoring a file descriptor for reads
+void stop_reading(int fd);
+
+// Terminal controls
+bool enter_raw_mode();
+void exit_raw_mode();
+bool is_tty();
+void get_terminal_size(int& width_out, int& height_out);
+
+// Logging (goes to stderr)
+void log(const std::string& message);
+
+}  // namespace fkcpp::io

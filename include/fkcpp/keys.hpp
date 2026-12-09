@@ -7,7 +7,7 @@
 #include <string_view>
 #include <vector>
 
-namespace fkcpp {
+namespace fkcpp::term {
 
 // Symbolic key constants. These are non-printable keys and special
 // combinations that a KeyScanner produces from raw terminal bytes, as distinct
@@ -173,4 +173,4 @@ class KeyScanner {
 std::vector<KeyEvent> extract_keys(
     const uint8_t* data, std::size_t length, char32_t backspace_character = 0x7F);
 
-}  // namespace fkcpp
+}  // namespace fkcpp::term

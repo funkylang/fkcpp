@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-namespace fkcpp {
+namespace fkcpp::term {
 
 // A symbolic key event (defined in keys.hpp); forward-declared here so the
 // editor API can be used without dragging the full header into every TU.
@@ -105,4 +105,4 @@ int find_last_line_of_paragraph(const std::vector<Line>& lines, int y);
 // Character index for visual column x within text (clamped to its length).
 std::size_t position_in_text(const std::u32string& text, int x);
 
-}  // namespace fkcpp
+}  // namespace fkcpp::term
