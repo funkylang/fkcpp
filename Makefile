@@ -27,7 +27,7 @@ LIB_IO := build/libfkcpp-io.so
 
 # --------------------------------------------------------------- term library
 TERM_SRC := src/unicode.cpp src/keys.cpp src/editor.cpp \
-            src/terminal_state.cpp src/color.cpp
+            src/terminal_state.cpp src/color.cpp src/terminal.cpp src/edit_window.cpp
 TERM_OBJ := $(patsubst src/%.cpp,build/%.o,$(TERM_SRC))
 LIB_TERM := build/libfkcpp-term.so
 
@@ -37,7 +37,7 @@ $(LIB_IO): $(IO_OBJ)
 	$(CXX) $(LDFLAGS_LIB) -o $@ $^
 
 $(LIB_TERM): $(TERM_OBJ) $(LIB_IO)
-	$(CXX) $(LDFLAGS_LIB) -o $@ $(TERM_OBJ) -Lbuild -lfkcpp-io -licuuc -licui18n
+	$(CXX) $(LDFLAGS_LIB) -o $@ $(TERM_OBJ) -Lbuild -lfkcpp-io -licuuc -licui18n $(RPATH)
 
 # Object rule (shared by both libraries).
 build/%.o: src/%.cpp | build
@@ -51,44 +51,51 @@ clean:
 
 # Test: I/O and terminal functionality
 test_io_terminal: build/test_io_terminal
-	LD_LIBRARY_PATH=build ./build/test_io_terminal
+	./build/test_io_terminal
 
 build/test_io_terminal: examples/test_io_terminal.cpp $(LIB_IO) $(LIB_TERM) | build
-	$(CXX) $(STD) $(WARN) $(OPT) $(INCLUDE) -o $@ $< -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LDFLAGS)
+	$(CXX) $(STD) $(WARN) $(OPT) $(INCLUDE) -o $@ $< -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LDFLAGS) $(RPATH)
 
 # Smoke test: minimal program that exercises the io_object.
 smoke_io: build/smoke_io
-	LD_LIBRARY_PATH=build ./build/smoke_io
+	./build/smoke_io
 
 build/smoke_io: examples/smoke_io.cpp $(LIB_IO) | build
-	$(CXX) $(STD) $(WARN) $(OPT) $(INCLUDE) -o $@ $< -Lbuild -lfkcpp-io $(ICU_LDFLAGS)
+	$(CXX) $(STD) $(WARN) $(OPT) $(INCLUDE) -o $@ $< -Lbuild -lfkcpp-io $(ICU_LDFLAGS) $(RPATH)
 
 # Char width test (uses text_util + ICU)
 test_char_width: build/test_char_width
-	LD_LIBRARY_PATH=build ./build/test_char_width
+	./build/test_char_width
 
 build/test_char_width: examples/test_char_width.cpp $(LIB_TERM) | build
-	$(CXX) $(STD) $(WARN) $(OPT) $(INCLUDE) -o $@ $< -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LDFLAGS)
+	$(CXX) $(STD) $(WARN) $(OPT) $(INCLUDE) -o $@ $< -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LDFLAGS) $(RPATH)
 
 # Key scanner test (reads length-prefixed input, outputs parsed events)
 keyscan_check: build/keyscan_check
-	LD_LIBRARY_PATH=build ./build/keyscan_check
+	./build/keyscan_check
 
 build/keyscan_check: examples/keyscan_check.cpp $(LIB_TERM) | build
-	$(CXX) $(STD) $(WARN) $(OPT) $(INCLUDE) -o $@ $< -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LDFLAGS)
+	$(CXX) $(STD) $(WARN) $(OPT) $(INCLUDE) -o $@ $< -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LDFLAGS) $(RPATH)
 
 # Editor test (unit tests)
 test_editor: build/test_editor
-	LD_LIBRARY_PATH=build ./build/test_editor
+	./build/test_editor
 
 build/test_editor: examples/test_editor.cpp $(LIB_TERM) | build
-	$(CXX) $(STD) $(WARN) $(OPT) $(INCLUDE) -o $@ $< -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LDFLAGS)
+	$(CXX) $(STD) $(WARN) $(OPT) $(INCLUDE) -o $@ $< -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LDFLAGS) $(RPATH)
+
+# Terminal editor test (uses Terminal + EditWindow widgets)
+test_terminal_editor: build/test_terminal_editor
+	./build/test_terminal_editor
+
+build/test_terminal_editor: examples/test_terminal_editor.cpp $(LIB_TERM) | build
+	$(CXX) $(STD) $(WARN) $(OPT) $(INCLUDE) -o $@ $< -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LDFLAGS) $(RPATH)
 
 # Editor test (interactive demo)
 test_editor_interactive: build/test_editor_interactive
-	LD_LIBRARY_PATH=build ./build/test_editor_interactive
+	./build/test_editor_interactive
 
 build/test_editor_interactive: examples/test_editor_interactive.cpp $(LIB_TERM) | build
-	$(CXX) $(STD) $(WARN) $(OPT) $(INCLUDE) -o $@ $< -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LDFLAGS)
+	$(CXX) $(STD) $(WARN) $(OPT) $(INCLUDE) -o $@ $< -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LDFLAGS) $(RPATH)
 
-.PHONY: all clean smoke_io test_char_width keyscan_check test_editor test_editor_interactive test_io_terminal
+.PHONY: all clean smoke_io test_char_width keyscan_check test_editor test_editor_interactive test_terminal_editor test_io_terminal

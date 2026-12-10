@@ -45,6 +45,9 @@ class WordWrapEditor {
   // keeps its logical position: it is relocated by the text before it.
   void set_max_width(int width);
 
+  // Set new text content; cursor moves to end of text.
+  void set_text(const std::u32string& new_text);
+
   int max_width() const { return max_width_; }
   const std::vector<Line>& lines() const { return lines_; }
   int cursor_x() const { return cursor_x_; }

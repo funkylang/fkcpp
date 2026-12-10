@@ -142,10 +142,10 @@ bool IoObject::enter_raw_mode() {
     owns_device_state_ = true;
   }
   
-  // Raw mode: no CR->LF translation, no echo
+  // Raw mode: no CR->LF translation, no echo, no flow control
   struct termios raw = current;
-  raw.c_iflag &= ~static_cast<tcflag_t>(ICRNL);
-  raw.c_lflag &= ~static_cast<tcflag_t>(ICANON | ECHO);
+  raw.c_iflag &= ~(ICRNL | IXON);
+  raw.c_lflag &= ~(ICANON | ECHO);
   raw.c_cc[VMIN] = 1;
   raw.c_cc[VTIME] = 0;
   

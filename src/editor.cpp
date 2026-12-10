@@ -33,33 +33,39 @@ namespace {
 
 // Split text into segments of at most `width` cells using greedy word wrap.
 std::vector<std::u32string> break_into_lines(const std::u32string& text, int width) {
+  // Greedy soft wrap at run-leading spaces (mirrors pyterm / Rust port).
+  // A wrap consumes exactly the one space at the break point; the rest of a
+  // run stays as leading spaces of the continuation, so to_text() round-trips.
   std::vector<std::u32string> result;
   if (text.empty()) return result;
 
-  int current_width = 0;
-  size_t start = 0;
+  size_t start = 0;          // char index where the current segment begins
+  int pos = 0;               // running cell width of the current segment
+  int candidate = -1;        // char index of run-leading space pending as cut
+  int candidate_pos = 0;     // width up to and including that space
 
   for (size_t i = 0; i < text.size(); ++i) {
-    char32_t ch = text[i];
+    int w = fkcpp::unicode::char_width(text[i]);
+    pos += w;
 
-    // Skip control chars for width calculation
-    if (ch < 32 || ch == 127) continue;
+    // A run-leading space becomes the pending cut point.
+    if (text[i] == U' ' && (i == 0 || text[i - 1] != U' ')) {
+      candidate = static_cast<int>(i);
+      candidate_pos = pos;
+      continue;
+    }
 
-    int ch_width = 1;  // Will fix with proper display_width call
-    if (current_width + ch_width > width && current_width > 0) {
-      // Need to break: find last space before limit
-      result.push_back(text.substr(start, i - start));
-      start = i;
-      current_width = ch_width;
-    } else {
-      current_width += ch_width;
+    if (candidate >= 0 && pos > width) {
+      // Soft break at the remembered space; it is consumed.
+      size_t cand_idx = static_cast<size_t>(candidate);
+      result.push_back(text.substr(start, cand_idx - start));
+      start = cand_idx + 1;
+      candidate = -1;
+      pos -= candidate_pos;   // only text after the break counts now
     }
   }
 
-  if (start < text.size()) {
-    result.push_back(text.substr(start));
-  }
-
+  result.push_back(text.substr(start));
   return result;
 }
 
@@ -167,6 +173,21 @@ void WordWrapEditor::set_max_width(int width) {
 
   // Restore cursor position
   restore_cursor(par_y, offset);
+}
+
+void WordWrapEditor::set_text(const std::u32string& new_text) {
+  // Wrap the new text and set cursor to end
+  lines_ = wrap_text(new_text, max_width_);
+  
+  if (!lines_.empty()) {
+    // Move cursor to end of last line
+    const Line& last_line = lines_.back();
+    cursor_y_ = static_cast<int>(lines_.size()) - 1;
+    cursor_x_ = text_display_width(last_line.text);
+  } else {
+    cursor_x_ = 0;
+    cursor_y_ = 0;
+  }
 }
 
 Line WordWrapEditor::visual_line(int y) const {
