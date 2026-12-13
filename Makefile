@@ -21,7 +21,7 @@ LDFLAGS_LIB := -shared
 RPATH := -Wl,-rpath,'$$ORIGIN'
 
 # ---------------------------------------------------------------- io library
-IO_SRC := src/io_object.cpp
+IO_SRC := src/io_object.cpp src/posix.cpp
 IO_OBJ := $(patsubst src/%.cpp,build/%.o,$(IO_SRC))
 LIB_IO := build/libfkcpp-io.so
 
@@ -48,6 +48,27 @@ build:
 
 clean:
 	rm -rf build
+
+# Posix layer unit tests (standalone test file in tests/)
+test_posix: build/test_posix
+	./build/test_posix
+
+build/test_posix: tests/test_posix.cpp $(LIB_IO) | build
+	$(CXX) $(STD) $(WARN) $(OPT) $(INCLUDE) -o $@ $< -Lbuild -lfkcpp-io $(ICU_LDFLAGS) $(RPATH)
+
+# Io layer unit tests (TTY checks self-skip; run under `script` for TTY)
+test_io: build/test_io
+	./build/test_io
+
+build/test_io: tests/test_io.cpp $(LIB_IO) | build
+	$(CXX) $(STD) $(WARN) $(OPT) $(INCLUDE) -o $@ $< -Lbuild -lfkcpp-io $(ICU_LDFLAGS) $(RPATH)
+
+# Events & jobs unit tests (load_file, per-fd data map, job identity).
+test_events: build/test_events
+	./build/test_events
+
+build/test_events: tests/test_events.cpp $(LIB_IO) | build
+	$(CXX) $(STD) $(WARN) $(OPT) $(INCLUDE) -o $@ $< -Lbuild -lfkcpp-io $(ICU_LDFLAGS) $(RPATH)
 
 # Test: I/O and terminal functionality
 test_io_terminal: build/test_io_terminal
@@ -103,4 +124,4 @@ difftest_editor: build/difftest_editor
 build/difftest_editor: examples/difftest_editor.cpp $(LIB_TERM) | build
 	$(CXX) $(STD) $(WARN) $(OPT) $(INCLUDE) -o $@ $< -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LDFLAGS) $(RPATH)
 
-.PHONY: all clean smoke_io test_char_width keyscan_check test_editor test_editor_interactive test_terminal_editor test_io_terminal difftest_editor
+.PHONY: all clean test_posix test_io test_events smoke_io test_char_width keyscan_check test_editor test_editor_interactive test_terminal_editor test_io_terminal difftest_editor
