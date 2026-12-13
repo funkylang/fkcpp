@@ -97,19 +97,19 @@ void EditWindow::render() {
   int ccol = cursor_col();
   bool cursor_moved = (term_cursor_row != crow || term_cursor_col != ccol);
 
-  // Update cache
-  last_rendered_ = std::move(new_rows);
-
   // Early exit if nothing changed
   if (changed.empty() && removed.empty() && !cursor_moved) {
     return;
   }
 
-  // Build output chunks
+  // Build output chunks. Read every row's text from new_rows BEFORE it is
+  // moved into the cache below: after std::move the source map is emptied,
+  // and operator[] would then default-construct blank rows instead of
+  // returning the intended text.
   std::string chunks;
   
   for (int row : changed) {
-    const auto& text = new_rows[row];
+    const auto& text = new_rows.at(row);
     
     // Move cursor to this position
     chunks += "\x1b[" + std::to_string(row) + ";1H";
@@ -136,6 +136,9 @@ void EditWindow::render() {
   }
 
   term_->write_raw(chunks);
+
+  // Now that the write is done, hand new_rows to the cache for the next diff.
+  last_rendered_ = std::move(new_rows);
 }
 
 void EditWindow::focus() {

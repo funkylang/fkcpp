@@ -229,11 +229,13 @@ std::optional<KeyEvent> KeyScanner::process_esc_char(char32_t code_point) {
       int width = 0, height = 0;
       Key key = resolve_csi_sequence(body, &width, &height);
       if (key == Key::NEW_WINDOW_SIZE) {
+        expecting_escape_ = false;   // sequence complete
         return KeyEvent::make_window_size(width, height);
       }
       // Clear state even when the sequence is unknown so we stay in sync.
       escape_buffer_.clear();
       in_csi_mode_ = false;
+      expecting_escape_ = false;   // sequence complete
       if (key != Key::NONE) {
         return KeyEvent::make_symbolic(key);
       }
@@ -247,6 +249,7 @@ std::optional<KeyEvent> KeyScanner::process_esc_char(char32_t code_point) {
     if (escape_buffer_ == entry.first) {
       escape_buffer_.clear();
       in_csi_mode_ = false;
+      expecting_escape_ = false;   // sequence complete
       return KeyEvent::make_symbolic(entry.second);
     }
   }
@@ -257,6 +260,7 @@ std::optional<KeyEvent> KeyScanner::process_esc_char(char32_t code_point) {
   }
   escape_buffer_.clear();
   in_csi_mode_ = false;
+  expecting_escape_ = false;   // sequence complete (unrecognised)
   return std::nullopt;   // unrecognised — drop
 }
 

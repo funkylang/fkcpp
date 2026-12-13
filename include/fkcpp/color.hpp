@@ -81,4 +81,4 @@ enum class TextAttr : uint8_t {
  */
 std::string attributes(TextAttr attr);
 
-}  // namespace fkcpp::term</parameter>
+}  // namespace fkcpp::term

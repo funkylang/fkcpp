@@ -98,4 +98,9 @@ test_editor_interactive: build/test_editor_interactive
 build/test_editor_interactive: examples/test_editor_interactive.cpp $(LIB_TERM) | build
 	$(CXX) $(STD) $(WARN) $(OPT) $(INCLUDE) -o $@ $< -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LDFLAGS) $(RPATH)
 
-.PHONY: all clean smoke_io test_char_width keyscan_check test_editor test_editor_interactive test_terminal_editor test_io_terminal
+# Differential harness for editor state comparison (driven by test/difftest.py)
+difftest_editor: build/difftest_editor
+build/difftest_editor: examples/difftest_editor.cpp $(LIB_TERM) | build
+	$(CXX) $(STD) $(WARN) $(OPT) $(INCLUDE) -o $@ $< -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LDFLAGS) $(RPATH)
+
+.PHONY: all clean smoke_io test_char_width keyscan_check test_editor test_editor_interactive test_terminal_editor test_io_terminal difftest_editor

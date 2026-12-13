@@ -16,7 +16,7 @@ TerminalState::~TerminalState() {
 }
 
 TerminalState::TerminalState(TerminalState&& other) noexcept
-    : raw_mode_active_(other.raw_mode_active_) {
+  : raw_mode_active_(other.raw_mode_active_) {
   other.raw_mode_active_ = false;  // Other object no longer responsible for cleanup
 }
 
@@ -26,13 +26,13 @@ TerminalState& TerminalState::operator=(TerminalState&& other) noexcept {
     if (raw_mode_active_) {
       io::exit_raw_mode();
     }
-    
+
     // Take ownership of the moved-from object's responsibilities
     raw_mode_active_ = other.raw_mode_active_;
     other.raw_mode_active_ = false;  // Other object no longer responsible
   }
-  
+
   return *this;
 }
 
-}  // namespace fkcpp::term</parameter>
+}  // namespace fkcpp::term

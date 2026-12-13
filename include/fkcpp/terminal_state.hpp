@@ -40,4 +40,4 @@ class TerminalState {
   bool raw_mode_active_ = false;  // Whether we successfully entered raw mode
 };
 
-}  // namespace fkcpp::term</parameter>
+}  // namespace fkcpp::term
