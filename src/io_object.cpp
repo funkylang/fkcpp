@@ -153,6 +153,8 @@ void IoObject::queue_write(const file_descriptor &fd, const std::string &data) {
 // Read registration
 // ============================================================================
 
+namespace {
+
 bool fd_list_contains(const std::vector<file_descriptor> &list,
                       const file_descriptor &fd) {
   for (const auto &existing : list) {
@@ -162,6 +164,8 @@ bool fd_list_contains(const std::vector<file_descriptor> &list,
   }
   return false;
 }
+
+} // namespace
 
 void IoObject::start_reading(const file_descriptor &fd) {
   if (!fd_list_contains(read_fds, fd)) {

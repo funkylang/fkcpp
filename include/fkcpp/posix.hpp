@@ -157,7 +157,10 @@ file_descriptor dup2(file_descriptor old_fd, file_descriptor new_fd);
 struct pselect_result {
   std::vector<file_descriptor> readable;
   std::vector<file_descriptor> writable;
-  int signaled; // 0 if none; else the signal number that interrupted
+  // 0 if no signal interrupted the wait; a non-zero sentinel (not a real
+  // signal number) when a caught signal fired during the wait — pselect's
+  // EINTR does not identify which signal it was. Test with != 0 only.
+  int signaled;
 };
 
 // Wait for I/O readiness on read_fds/write_fds, or timeout (seconds; <0 =
