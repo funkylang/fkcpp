@@ -56,7 +56,7 @@ int main() {
 
   bool running = true;
   while (running) {
-    for (const auto& event : io::get_events(0.1)) {
+    for (const auto& event : io::get_events(-1.0)) {
       const auto* read = dynamic_cast<const io::read_event*>(event.get());
       if (!read || read->fd != posix::stdin_fd) {
         continue;
