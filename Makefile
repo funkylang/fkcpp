@@ -11,7 +11,7 @@ PIC_FLAGS = -fPIC
 
 OPT_FLAGS = -O2
 
-INCLUDE = -Iinclude
+INCLUDE = -Iinclude -Ibuild/include
 
 ICU_CXXFLAGS = 
 
@@ -35,6 +35,22 @@ RPATH_OPTIONS = -Wl,-rpath,'$$ORIGIN'
 
 CXXFLAGS = $(CXXSTD) $(WARN_FLAGS) $(PIC_FLAGS) $(OPT_FLAGS) \
   $(INCLUDE) $(CPPFLAGS) $(ICU_CXXFLAGS) $(USER_CXXFLAGS)
+
+# Type ID header generation from templates
+TYPE_ID_TEMPLATES = \
+  include/fkcpp/io/job_completed_event.h.template \
+  include/fkcpp/io/job_failed_event.h.template \
+  include/fkcpp/io/read_event.h.template \
+  include/fkcpp/io/write_completed_event.h.template \
+  include/fkcpp/io/write_failed_event.h.template \
+
+# Pattern rule: call generate_type_id.sh for each template
+build/include/fkcpp/io/%.h: include/fkcpp/io/%.h.template | build
+	./generate_type_id.sh $< $@ $*
+GENERATED_TYPE_IDS = $(patsubst include/fkcpp/io/%.h.template,build/include/fkcpp/io/%.h,$(TYPE_ID_TEMPLATES))
+
+.PHONY: type_ids
+type_ids: $(GENERATED_TYPE_IDS)
 
 IO_SRC = \
   src/io_object.cpp \

@@ -27,6 +27,13 @@
 
 #include <fkcpp/posix.hpp> // file_descriptor for the typed API
 
+// Generated type ID headers (cryptographic hashes, computed at build time)
+#include <fkcpp/io/read_event.h>
+#include <fkcpp/io/write_completed_event.h>
+#include <fkcpp/io/write_failed_event.h>
+#include <fkcpp/io/job_completed_event.h>
+#include <fkcpp/io/job_failed_event.h>
+
 namespace fkcpp::io {
 
 using fkcpp::posix::file_descriptor; // typed descriptor throughout the API
@@ -110,22 +117,40 @@ void release_resource_impl(resource *resource);
 
 class event {
   public:
+    // Type identifier for this event (set by concrete event constructors).
+    // Applications use this in switch statements for dispatch.
+    unsigned __int128 type_id;
+
+    event() : type_id(0) {}
+    
+    // Protected constructor for derived classes to initialize with their specific type_id
+    explicit event(unsigned __int128 id) : type_id(id) {}
+
     virtual ~event() = default;
 };
 
 // Data is available on a descriptor (not part of a job).
 struct read_event : event {
+  // Constructor that calls base class with this event's type_id
+  read_event() : event(read_event_type_id) {}
+  
   file_descriptor fd;
   std::string data;
 };
 
 // A queued write completed.
 struct write_completed_event : event {
+  // Constructor that calls base class with this event's type_id
+  write_completed_event() : event(write_completed_event_type_id) {}
+  
   file_descriptor fd;
 };
 
 // A queued write failed; `error` carries the posix_error text.
 struct write_failed_event : event {
+  // Constructor that calls base class with this event's type_id
+  write_failed_event() : event(write_failed_event_type_id) {}
+  
   file_descriptor fd;
   std::string error;
 };
@@ -135,6 +160,10 @@ struct write_failed_event : event {
 // travels with the event.
 struct job_completed_event : event {
   job *job_ptr; // the job whose work completed (dispatch target)
+
+  // Constructor that calls base class with this event's type_id
+  job_completed_event() : event(job_completed_event_type_id), job_ptr(nullptr) {}
+  
   std::string data;
 };
 
@@ -142,6 +171,10 @@ struct job_completed_event : event {
 // carries the reason.
 struct job_failed_event : event {
   job *job_ptr; // the job that failed (dispatch target)
+
+  // Constructor that calls base class with this event's type_id
+  job_failed_event() : event(job_failed_event_type_id), job_ptr(nullptr) {}
+  
   std::string error;
 };
 

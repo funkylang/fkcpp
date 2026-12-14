@@ -211,6 +211,18 @@ WARN_FLAGS='-Wall -Wextra -Werror'
 PIC_FLAGS='-fPIC'
 OPT_FLAGS='-O2'
 
+# Check for tools needed for type ID header generation from templates
+echo 'checking for type ID generation tools' >&2
+
+# The generate_type_id.sh script needs sha256sum at build time (checked by the script itself)
+if [ ! -x generate_type_id.sh ]
+then
+  echo '*** generate_type_id.sh not found or not executable!' >&2
+  false || exit
+fi
+
+echo "found generate_type_id.sh" >&2
+
 # redirect standard output to the generated Makefile
 exec >Makefile
 
@@ -228,7 +240,7 @@ echo "PIC_FLAGS = $PIC_FLAGS"
 echo
 echo "OPT_FLAGS = $OPT_FLAGS"
 echo
-echo "INCLUDE = -Iinclude"
+echo "INCLUDE = -Iinclude -Ibuild/include"
 echo
 echo "ICU_CXXFLAGS = $ICU_CXXFLAGS"
 echo
@@ -253,6 +265,38 @@ echo
 echo "CXXFLAGS = \$(CXXSTD) \$(WARN_FLAGS) \$(PIC_FLAGS) \$(OPT_FLAGS) \\"
 echo "  \$(INCLUDE) \$(CPPFLAGS) \$(ICU_CXXFLAGS) \$(USER_CXXFLAGS)"
 echo
+
+# ---------------------------------------------------------------- type ID generation
+# Generate type ID headers from templates using cryptographic hashes
+
+echo "# Type ID header generation from templates"
+echo "TYPE_ID_TEMPLATES = \\\\"
+
+# Find all template files
+for TEMPLATE_FILE in include/fkcpp/io/*.h.template
+do
+  if [ -f "$TEMPLATE_FILE" ]
+  then
+    echo "  $TEMPLATE_FILE \\"
+  fi
+done
+echo ""
+
+# Make rule: generate type ID headers by calling the helper script
+echo '# Pattern rule: call generate_type_id.sh for each template'
+echo 'build/include/fkcpp/io/%.h: include/fkcpp/io/%.h.template | build'
+# Use shell variables to avoid make variable escaping issues in the Makefile
+MKTARGET_LT='$<'
+MKTARGET_AT='$@'
+MKTARGET_STAR='$*'
+echo "${TAB}./generate_type_id.sh ${MKTARGET_LT} ${MKTARGET_AT} ${MKTARGET_STAR}"
+
+# Make sure the generated headers are available before building
+echo "GENERATED_TYPE_IDS = \$(patsubst include/fkcpp/io/%.h.template,build/include/fkcpp/io/%.h,\$(TYPE_ID_TEMPLATES))"
+echo ""
+echo ".PHONY: type_ids"
+echo "type_ids: \$(GENERATED_TYPE_IDS)"
+echo """"
 
 # ---------------------------------------------------------------- source lists
 IO_SRC='src/io_object.cpp src/posix.cpp'
