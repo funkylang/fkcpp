@@ -68,6 +68,12 @@ inline constexpr file_descriptor stdout_fd(STDOUT_FILENO);
 inline constexpr file_descriptor stderr_fd(STDERR_FILENO);
 inline constexpr file_descriptor invalid_fd(-1);
 
+// =============================================================================
+// Hash support (for use as unordered_map/set keys)
+// =============================================================================
+
+// NOTE: hash specialization is defined below after namespace closes
+
 // Wraps a POSIX termios struct for terminal attribute handling (RAII).
 class terminal_attributes {
   public:
@@ -181,5 +187,17 @@ void get_terminal_size(const file_descriptor &fd, int *width, int *height);
 bool is_terminal(const file_descriptor &fd);
 
 } // namespace posix
-
 } // namespace fkcpp
+
+// =============================================================================
+// Hash support (for use as unordered_map/set keys)
+// =============================================================================
+
+namespace std {
+template <>
+struct hash<fkcpp::posix::file_descriptor> {
+  size_t operator()(const fkcpp::posix::file_descriptor &fd) const {
+    return std::hash<int>()(fd.raw());
+  }
+};
+} // namespace std

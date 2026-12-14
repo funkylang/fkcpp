@@ -70,6 +70,11 @@ class IoObject {
     // Initiate delayed finalization - called by io::exit().
     void initiate_exit();
 
+    // Event handlers (TEDI pattern)
+    void register_handler(const file_descriptor &fd, EventHandler handler);
+    void unregister_handler(const file_descriptor &fd);
+    void handle_events(double timeout);
+
     // Utilities.
     void log(const std::string &message);
 
@@ -106,6 +111,9 @@ class IoObject {
       int, std::unordered_map<std::type_index,
                               std::list<std::any>::iterator> >
     fd_data_index_;
+
+    // Per-fd event handlers (TEDI pattern)
+    std::unordered_map<file_descriptor, EventHandler> handlers_;
 
     bool is_load_fd(const file_descriptor &fd) const;
     void service_load_read(const file_descriptor &fd);
@@ -152,6 +160,41 @@ void IoObject::unregister_resource(resource *resource) {
     if (*it == resource) {
       resources_.erase(it);
       return;
+    }
+  }
+}
+
+void IoObject::register_handler(const file_descriptor &fd, EventHandler handler) {
+  handlers_[fd] = std::move(handler);
+}
+
+void IoObject::unregister_handler(const file_descriptor &fd) {
+  handlers_.erase(fd);
+}
+
+void IoObject::handle_events(double timeout) {
+  auto events = get_events(timeout);
+
+  // Dispatch each event to its handler
+  for (const auto& ev_ptr : events) {
+    const event& ev = *ev_ptr;
+
+    // Find fd from the event type
+    file_descriptor fd = posix::invalid_fd;
+    if (auto* read = dynamic_cast<const read_event*>(&ev)) {
+      fd = read->fd;
+    } else if (auto* write_comp = dynamic_cast<const write_completed_event*>(&ev)) {
+      fd = write_comp->fd;
+    } else if (auto* write_fail = dynamic_cast<const write_failed_event*>(&ev)) {
+      fd = write_fail->fd;
+    }
+
+    // Look up and call the handler for this fd
+    if (fd.valid()) {
+      auto it = handlers_.find(fd);
+      if (it != handlers_.end()) {
+        it->second(ev);
+      }
     }
   }
 }
@@ -557,6 +600,19 @@ void log(const std::string &message) { io_instance.log(message); }
 void exit(int status) {
   io_instance.initiate_exit();
   ::exit(status);
+}
+
+// Event handlers (TEDI pattern)
+void register_handler(const file_descriptor& fd, EventHandler handler) {
+  io_instance.register_handler(fd, std::move(handler));
+}
+
+void unregister_handler(const file_descriptor& fd) {
+  io_instance.unregister_handler(fd);
+}
+
+void handle_events(double timeout) {
+  io_instance.handle_events(timeout);
 }
 
 } // namespace fkcpp::io

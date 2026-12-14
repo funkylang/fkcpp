@@ -39,6 +39,7 @@ int main() {
     io::log("Cannot enter raw mode");
     io::exit(EXIT_FAILURE);
   }
+
   io::start_reading(posix::stdin_fd);   // stdin
 
   // Editable band grows downward from row 2; row 1 holds the title.
@@ -55,26 +56,28 @@ int main() {
   editor.focus();   // show the native cursor in the edit area
 
   bool running = true;
-  while (running) {
-    for (const auto& event : io::get_events(-1.0)) {
-      const auto* read = dynamic_cast<const io::read_event*>(event.get());
-      if (!read || read->fd != posix::stdin_fd) {
-        continue;
-      }
 
-      const uint8_t* data =
-        reinterpret_cast<const uint8_t*>(read->data.data());
-      for (const auto& key : scanner.feed(data, read->data.size())) {
-        if (key.kind == term::KeyEvent::Kind::Symbolic) {
-          if (key.symbolic_key == term::Key::ESCAPE ||
-              key.symbolic_key == term::Key::CTRL_Q) {
-            running = false;
-            break;
-          }
+  // Register handler for stdin events (TEDI pattern)
+  io::register_handler(posix::stdin_fd, [&](const io::event& ev) {
+    const auto* read = dynamic_cast<const io::read_event*>(&ev);
+    if (!read || read->fd != posix::stdin_fd) return;
+
+    const uint8_t* data = reinterpret_cast<const uint8_t*>(read->data.data());
+    for (const auto& key : scanner.feed(data, read->data.size())) {
+      if (key.kind == term::KeyEvent::Kind::Symbolic) {
+        if (key.symbolic_key == term::Key::ESCAPE ||
+            key.symbolic_key == term::Key::CTRL_Q) {
+          running = false;
+          break;
         }
-        editor.handle_key(key);   // re-renders on change
       }
+      editor.handle_key(key);   // re-renders on change
     }
+  });
+
+  // Simple main loop - just handle events (TEDI pattern)
+  while (running) {
+    io::handle_events();
   }
 
   editor.blur();   // hide the cursor before printing to stdout

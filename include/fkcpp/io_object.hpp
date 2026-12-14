@@ -16,11 +16,13 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <typeindex>
 #include <typeinfo>
+#include <unordered_map>
 #include <vector>
 
 #include <fkcpp/posix.hpp> // file_descriptor for the typed API
@@ -228,5 +230,27 @@ void log(const std::string &message);
 // before calling ::exit(). Use this instead of returning from main or calling
 // exit() directly to ensure proper cleanup.
 [[noreturn]] void exit(int status);
+
+// ============================================================================
+// Event Handlers (TEDI pattern) — dispatch events to application callbacks.
+//
+// Applications register handlers for specific file descriptors; handle_events()
+// processes I/O and dispatches events to the appropriate handlers. This keeps
+// main loops simple: register handlers once, then just call handle_events().
+// ============================================================================
+
+// A handler callback that receives events for processing.
+using EventHandler = std::function<void(const event&)>;
+
+// Register a handler for events on a specific file descriptor.
+// The handler is called whenever events arrive for that fd.
+void register_handler(const file_descriptor& fd, EventHandler handler);
+
+// Remove the handler registered for a file descriptor.
+void unregister_handler(const file_descriptor& fd);
+
+// Process I/O and dispatch all pending events to their handlers.
+// timeout: seconds; negative blocks until activity.
+void handle_events(double timeout = -1.0);
 
 }  // namespace fkcpp::io
