@@ -43,7 +43,6 @@ TERM_SRC = \
   src/unicode.cpp \
   src/keys.cpp \
   src/editor.cpp \
-  src/terminal_state.cpp \
   src/color.cpp \
   src/terminal.cpp \
   src/edit_window.cpp
@@ -87,8 +86,8 @@ build/test_posix: tests/test_posix.cpp build/libfkcpp-io.so | build
 test_io: build/test_io
 	./build/test_io
 
-build/test_io: tests/test_io.cpp build/libfkcpp-io.so | build
-	$(CXX) $(CXXFLAGS) -o $@ $< -Lbuild -lfkcpp-io $(ICU_LIBS) \
+build/test_io: tests/test_io.cpp build/libfkcpp-io.so build/libfkcpp-term.so | build
+	$(CXX) $(CXXFLAGS) -o $@ $< -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LIBS) \
 	  $(RPATH_OPTIONS) $(LDFLAGS) $(LIBS)
 
 .PHONY: test_events
@@ -103,8 +102,8 @@ build/test_events: tests/test_events.cpp build/libfkcpp-io.so | build
 smoke_io: build/smoke_io
 	./build/smoke_io
 
-build/smoke_io: examples/smoke_io.cpp build/libfkcpp-io.so | build
-	$(CXX) $(CXXFLAGS) -o $@ $< -Lbuild -lfkcpp-io $(ICU_LIBS) \
+build/smoke_io: examples/smoke_io.cpp build/libfkcpp-io.so build/libfkcpp-term.so | build
+	$(CXX) $(CXXFLAGS) -o $@ $< -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LIBS) \
 	  $(RPATH_OPTIONS) $(LDFLAGS) $(LIBS)
 
 .PHONY: test_char_width

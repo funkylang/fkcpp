@@ -2,15 +2,20 @@
 // Exercises fkcpp-io (raw mode, events) and fkcpp-term (KeyScanner, cursor).
 #include <fkcpp/io_object.hpp>
 #include <fkcpp/keys.hpp>
+#include <fkcpp/terminal.hpp>
 #include <fkcpp/unicode.hpp>
 #include <string>
+#include <cstdlib> // EXIT_SUCCESS, EXIT_FAILURE
 
 using namespace fkcpp;
 
 int main() {
-  if (!io::enter_raw_mode()) {
+  // Create terminal explicitly and register with io
+  term::Terminal screen;
+  screen.register_with_io();
+  if (!screen.enter_raw_mode()) {
     // Not a terminal; nothing to test.
-    return 1;
+    io::exit(EXIT_FAILURE);
   }
   io::start_reading(0);   // stdin
 
@@ -80,6 +85,6 @@ int main() {
     }
   }
 
-  io::exit_raw_mode();
-  return 0;
+  screen.exit_raw_mode();
+  io::exit(EXIT_SUCCESS);
 }

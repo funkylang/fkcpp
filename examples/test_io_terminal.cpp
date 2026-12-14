@@ -1,19 +1,23 @@
 #include <fkcpp/io_object.hpp>
-#include <fkcpp/terminal_state.hpp>
 #include <fkcpp/color.hpp>
-#include <iostream>
+#include <fkcpp/terminal.hpp>
 #include <thread>
 #include <chrono>
+#include <cstdlib> // EXIT_SUCCESS, EXIT_FAILURE
 
 using namespace fkcpp;
 
 int main() {
-  std::cout << "Starting test..." << std::endl;
+  io::write("Starting test...\n");
+  io::get_events(0.1); // flush
 
-  // Create terminal state handler (RAII)
-  term::TerminalState terminal_state;
+  // Enter raw mode (explicitly create terminal and register with io)
+  term::Terminal screen;
+  screen.register_with_io();
+  screen.enter_raw_mode();
 
-  std::cout << "Entering raw mode and testing..." << std::endl;
+  io::write("Entering raw mode and testing...\n");
+  io::get_events(0.1); // flush
 
   // Write some test output with colors
   io::write(term::fg_color(term::RED));   // Red foreground
@@ -28,13 +32,15 @@ int main() {
   // Reset colors
   io::write(term::RESET);
 
-  std::cout << "Waiting for input (press any key to exit)..." << std::endl;
+  io::write("Waiting for input (press any key to exit)...\n");
+  io::get_events(0.1); // flush
 
   // Wait a bit then exit
   std::this_thread::sleep_for(std::chrono::seconds(3));
 
   // Cleanup happens automatically in destructor
-  std::cout << "Done. Terminal should be restored." << std::endl;
+  io::write("Done. Terminal should be restored.\n");
+  io::get_events(0.1); // flush before exit
 
-  return 0;
+  io::exit(EXIT_SUCCESS);
 }

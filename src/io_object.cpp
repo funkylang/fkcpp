@@ -6,7 +6,7 @@
 
 #include <fkcpp/io_object.hpp>
 
-#include <cstdlib> // getenv, atoi
+#include <cstdlib> // getenv, atoi, exit
 #include <list>
 #include <unordered_map>
 #include <utility>
@@ -61,21 +61,20 @@ class IoObject {
     // Drop all attached data for an fd (used when monitoring stops).
     void clear_fd_data(int raw_fd);
 
-    // Terminal controls.
-    bool enter_raw_mode();
-    void exit_raw_mode();
-    void query_size(int &width_out, int &height_out) const;
+    // Terminal controls - no ownership, applications manage lifetime.
+    void register_resource(resource *resource);
+    void unregister_resource(resource *resource);
+    // Deliver the queued writes now (synchronous; best effort).
+    void flush_queue();
+
+    // Initiate delayed finalization - called by io::exit().
+    void initiate_exit();
 
     // Utilities.
-    bool is_tty() const;
     void log(const std::string &message);
 
-  private:
-    file_descriptor input_fd;
-    file_descriptor output_fd;
-
-    terminal_attributes saved_termios{};
-    bool owns_device_state = false;
+    // Resources registered with io (no ownership; applications manage lifetime).
+    std::vector<resource*> resources_;
 
     // Pending writes, flushed in order on each get_events() pass.
     std::vector<std::pair<file_descriptor, std::string> > write_queue;
@@ -121,11 +120,20 @@ IoObject io_instance;
 
 } // namespace
 
-IoObject::IoObject() : input_fd(stdin_fd), output_fd(stdout_fd) {}
+IoObject::IoObject() {}
 
 IoObject::~IoObject() {
-  // Close any loads still in flight (fd is io-owned). Best effort: the
-  // process is usually exiting at this point.
+  // Shutdown order (agreed protocol, design doc section 11):
+  // 1) deliver all pending writes (while device state still applies),
+  // 2) finalize the registered resources — their destructors may queue
+  //    more output (e.g. terminal restore sequences) while the io object
+  //    is still usable,
+  // 3) deliver that finalization output.
+  // Best effort: the process is usually exiting at this point, and
+  // throwing would terminate it.
+  flush_queue();
+  resources_.clear();
+  flush_queue();
   for (auto &load : loads_) {
     try {
       posix::close(load.fd);
@@ -133,12 +141,50 @@ IoObject::~IoObject() {
     }
   }
   loads_.clear();
-  try {
-    exit_raw_mode(); // RAII: always restore terminal state on destruction
-  } catch (const posix_error &) {
-    // Best effort during static destruction: the process is exiting anyway,
-    // and throwing here would terminate it.
+}
+
+void IoObject::register_resource(resource *resource) {
+  resources_.push_back(resource);
+}
+
+void IoObject::unregister_resource(resource *resource) {
+  for (auto it = resources_.begin(); it != resources_.end(); ++it) {
+    if (*it == resource) {
+      resources_.erase(it);
+      return;
+    }
   }
+}
+
+void IoObject::flush_queue() {
+  for (auto &[fd, data] : write_queue) {
+    try {
+      posix::write(fd, data);
+    } catch (const posix_error &) {
+      // Undeliverable output on the way out: nothing left to tell anyone.
+    }
+  }
+  write_queue.clear();
+}
+
+void IoObject::initiate_exit() {
+  // Finalization order:
+  // 1) Deliver all pending writes
+  // 2) Finalize resources (their destructors may queue more output)
+  // 3) Deliver that finalization output
+  flush_queue();
+  resources_.clear();
+  flush_queue();
+
+  // Close any in-flight loads
+  for (auto &load : loads_) {
+    try {
+      posix::close(load.fd);
+    } catch (const posix_error &) {
+      // Best effort cleanup
+    }
+  }
+  loads_.clear();
 }
 
 // ============================================================================
@@ -443,77 +489,6 @@ void IoObject::clear_fd_data(int raw_fd) {
   fd_data_index_.erase(it);
 }
 
-// ============================================================================
-// Terminal controls
-// ============================================================================
-
-bool IoObject::enter_raw_mode() {
-  if (!is_tty()) {
-    return false;
-  }
-
-  try {
-    terminal_attributes current = posix::terminal_attributes::get(input_fd);
-
-    // Save the original so we can restore it on exit.
-    if (!owns_device_state) {
-      saved_termios = current;
-      owns_device_state = true;
-    }
-
-    // Raw mode: no CR->LF translation, no echo, no flow control.
-    current.use_canonical_mode(false);
-    current.echo_characters(false);
-    current.map_cr_to_lf_on_input(false);
-    current.enable_xon_xoff_for_output(false);
-    current.minimum_characters_for_canonical_read(1);
-    current.timeout_for_reads(0.0);
-
-    current.set(input_fd);
-  } catch (const posix_error &) {
-    return false;
-  }
-  return true;
-}
-
-void IoObject::exit_raw_mode() {
-  if (!owns_device_state) {
-    return;
-  }
-  saved_termios.set(input_fd);
-}
-
-void IoObject::query_size(int &width_out, int &height_out) const {
-  int width = 0;
-  int height = 0;
-  try {
-    posix::get_terminal_size(output_fd, &width, &height);
-  } catch (const posix_error &) {
-    // fall through to environment fallback
-  }
-  if (width > 0 && height > 0) {
-    width_out = width;
-    height_out = height;
-    return;
-  }
-
-  // Environment fallback (COLUMNS/LINES), then 80x24.
-  const char *env_columns = ::getenv("COLUMNS");
-  const char *env_lines = ::getenv("LINES");
-  width_out = 80;
-  height_out = 24;
-  if (env_columns && env_lines) {
-    int parsed_width = std::atoi(env_columns);
-    int parsed_height = std::atoi(env_lines);
-    if (parsed_width > 0 && parsed_height > 0) {
-      width_out = parsed_width;
-      height_out = parsed_height;
-    }
-  }
-}
-
-bool IoObject::is_tty() const { return posix::is_terminal(output_fd); }
-
 void IoObject::log(const std::string &message) {
   const char *newline = message.empty() || message.back() != '\n' ? "\n" : "";
   (void)posix::write(stderr_fd, message + newline);
@@ -567,16 +542,21 @@ void detach_impl(int raw_fd, const std::type_info &type) {
   io_instance.detach(raw_fd, std::type_index(type));
 }
 
-bool enter_raw_mode() { return io_instance.enter_raw_mode(); }
-
-void exit_raw_mode() { io_instance.exit_raw_mode(); }
-
-bool is_tty() { return io_instance.is_tty(); }
-
-void get_terminal_size(int &width_out, int &height_out) {
-  io_instance.query_size(width_out, height_out);
+void register_resource(resource *resource) {
+  io_instance.register_resource(resource);
 }
 
+void unregister_resource(resource *resource) {
+  io_instance.unregister_resource(resource);
+}
+
+// Logging (goes to stderr via posix layer)
 void log(const std::string &message) { io_instance.log(message); }
+
+// Exit function - initiates delayed finalization of the io-object and exits
+void exit(int status) {
+  io_instance.initiate_exit();
+  ::exit(status);
+}
 
 } // namespace fkcpp::io

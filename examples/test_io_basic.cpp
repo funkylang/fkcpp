@@ -1,5 +1,6 @@
 // Test the basic I/O functionality of fkcpp-io library
 #include <fkcpp/io_object.hpp>
+#include <fkcpp/terminal.hpp>
 
 #include <iostream>
 
@@ -37,7 +38,7 @@ int main() {
 
   // Test terminal size query.
   int width, height;
-  io::get_terminal_size(width, height);
+  term::get_terminal_size(width, height);
   std::cout << "Terminal size: " << width << "x" << height << std::endl;
 
   std::cout << "Basic I/O test completed successfully!" << std::endl;

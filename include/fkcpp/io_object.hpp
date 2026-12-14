@@ -64,12 +64,37 @@ class job {
     uint64_t id_;
 };
 
+// ============================================================================
+// Resource — state managed through the IO system's lifetime.
+//
+// A resource is opaque to the IO system: it is registered for the duration
+// of the program (or until released) and FINALIZED when the io object goes.
+// Finalization = destruction, so the resource performs its cleanup (device
+// restore, queued output, ...) in its own destructor. The io object
+// finalizes all still-registered resources BEFORE it itself goes away —
+// while it is still usable for queued writes.
+//
+// This is the C++ replacement for Funky's register_resource / finalize!
+// protocol in io_events.fky: the io object knows nothing about WHAT a
+// resource is; a terminal is just "any" resource (design doc section 11).
+// ============================================================================
+
+class resource {
+  public:
+    virtual ~resource() = default;
+};
+
 // Implementation bridge — NOT application API. The attach/data/detach
 // templates below need singleton access that stays private to
 // io_object.cpp; these are the non-template seam they call through.
 void attach_impl(int raw_fd, const std::type_info &type, std::any value);
 std::any *lookup_impl(int raw_fd, const std::type_info &type);
 void detach_impl(int raw_fd, const std::type_info &type);
+
+// Implementation bridge — NOT application API. Resource ownership stays
+// with the io singleton (private to io_object.cpp); layer code uses these.
+void register_resource_impl(std::unique_ptr<resource> resource);
+void release_resource_impl(resource *resource);
 
 // ============================================================================
 // Events — class hierarchy; each concrete event carries its own data.
@@ -187,13 +212,21 @@ void detach(const file_descriptor &fd) {
   detach_impl(fd.raw(), typeid(T));
 }
 
-// Terminal controls (operating on the singleton's own device state).
-bool enter_raw_mode();
-void exit_raw_mode();
-bool is_tty();
-void get_terminal_size(int &width_out, int &height_out);
+// Register a resource with the IO system: it is tracked for cleanup, but
+// applications manage its lifetime. Unregister explicitly or rely on the
+// destructor calling unregister_resource(). See `io::resource` docs.
+void register_resource(resource *resource);
+
+// Unregister (remove tracking) this resource now; it must have been registered.
+void unregister_resource(resource *resource);
 
 // Logging (goes to stderr).
 void log(const std::string &message);
+
+// Exit the program with the given status code. Initiates delayed finalization
+// of the io-object, which delivers all pending output and releases resources
+// before calling ::exit(). Use this instead of returning from main or calling
+// exit() directly to ensure proper cleanup.
+[[noreturn]] void exit(int status);
 
 }  // namespace fkcpp::io

@@ -1,7 +1,7 @@
 // Interactive test editor built on fkcpp's Terminal + EditWindow widgets.
 //
 // The screen and the editable region are both widgets: Terminal owns device
-// state and RAII cleanup; EditWindow owns its document, word wrap, cursor,
+// state; EditWindow owns its document, word wrap, cursor,
 // and does flicker-free per-row re-rendering. No manual escape sequences.
 //
 // Key bindings (handled inside WordWrapEditor via handle_key):
@@ -17,8 +17,8 @@
 #include <fkcpp/terminal.hpp>
 #include <fkcpp/unicode.hpp>
 
-#include <iostream>
 #include <string>
+#include <cstdlib> // EXIT_SUCCESS, EXIT_FAILURE
 
 using namespace fkcpp;
 
@@ -32,11 +32,12 @@ static std::string to_utf8(const std::u32string& text) {
 }
 
 int main() {
-  // Terminal owns raw mode and restores the shell on destruction.
+  // Terminal owns raw mode and restores the shell via io resource cleanup.
   term::Terminal screen;
+  screen.register_with_io();
   if (!screen.enter_raw_mode()) {
-    std::cerr << "Cannot enter raw mode" << std::endl;
-    return 1;
+    io::log("Cannot enter raw mode");
+    io::exit(EXIT_FAILURE);
   }
   io::start_reading(posix::stdin_fd);   // stdin
 
@@ -79,8 +80,14 @@ int main() {
   editor.blur();   // hide the cursor before printing to stdout
 
   std::string result = to_utf8(editor.text());
-  std::cout << "\n=== Editor closed ===\n";
-  std::cout << "Final text: " << result << std::endl;
-  std::cout << "Characters: " << editor.text().size() << std::endl;
-  return 0;
+  io::write("\n=== Editor closed ===\n");
+  io::write("Final text: " + result);
+  io::write("\nCharacters: ");
+  io::write(std::to_string(editor.text().size()));
+  io::write("\n");
+
+  // Flush remaining output before exit
+  io::get_events(0.1);
+
+  io::exit(EXIT_SUCCESS);
 }

@@ -256,7 +256,7 @@ echo
 
 # ---------------------------------------------------------------- source lists
 IO_SRC='src/io_object.cpp src/posix.cpp'
-TERM_SRC='src/unicode.cpp src/keys.cpp src/editor.cpp src/terminal_state.cpp src/color.cpp src/terminal.cpp src/edit_window.cpp'
+TERM_SRC='src/unicode.cpp src/keys.cpp src/editor.cpp src/color.cpp src/terminal.cpp src/edit_window.cpp'
 
 printf 'IO_SRC ='
 for FILENAME in $IO_SRC
@@ -341,9 +341,9 @@ make_test_target() {
 }
 
 make_test_target test_posix tests/test_posix.cpp
-make_test_target test_io tests/test_io.cpp
+make_test_target test_io tests/test_io.cpp term
 make_test_target test_events tests/test_events.cpp
-make_test_target smoke_io examples/smoke_io.cpp
+make_test_target smoke_io examples/smoke_io.cpp term
 make_test_target test_char_width examples/test_char_width.cpp term
 make_test_target keyscan_check examples/keyscan_check.cpp term
 make_test_target test_editor examples/test_editor.cpp term

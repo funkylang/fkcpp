@@ -1,14 +1,15 @@
 // Smoke test for fkcpp-io: verifies the io singleton compiles, links, and runs.
 #include <fkcpp/io_object.hpp>
+#include <fkcpp/terminal.hpp>
 #include <iostream>
 
 int main() {
   // Terminal capability queries through the public API.
-  bool is_terminal = fkcpp::io::is_tty();
+  bool is_terminal = fkcpp::term::is_tty();
   std::cout << "is_tty: " << (is_terminal ? "yes" : "no") << "\n";
 
   int width = 0, height = 0;
-  fkcpp::io::get_terminal_size(width, height);
+  fkcpp::term::get_terminal_size(width, height);
   std::cout << "terminal_size: " << width << "x" << height << "\n";
 
   // Queue a write and flush it through the event loop, then dispatch the

@@ -8,6 +8,7 @@
 
 #include <fkcpp/io_object.hpp>
 #include <fkcpp/posix.hpp>
+#include <fkcpp/terminal.hpp>
 
 #include <iostream>
 #include <string>
@@ -52,7 +53,7 @@ void test_write_flush() {
 // Raw mode on a real terminal: enter, verify the device state through the
 // posix accessors, exit, and confirm the original state is restored.
 void test_raw_mode_round_trip() {
-  if (!fkcpp::io::is_tty()) {
+  if (!fkcpp::term::is_tty()) {
     std::cout << "skip raw-mode round trip (stdout is not a TTY)\n";
     return;
   }
@@ -63,7 +64,9 @@ void test_raw_mode_round_trip() {
   const bool was_canonical = baseline.use_canonical_mode();
   const bool was_echo = baseline.echo_characters();
 
-  check(fkcpp::io::enter_raw_mode(), "enter_raw_mode succeeds on TTY");
+  // Create terminal explicitly for this test
+  fkcpp::term::Terminal screen;
+  check(screen.enter_raw_mode(), "enter_raw_mode succeeds on TTY");
 
   auto raw =
     fkcpp::posix::terminal_attributes::get(fkcpp::posix::stdin_fd);
@@ -72,7 +75,7 @@ void test_raw_mode_round_trip() {
   check(raw.minimum_characters_for_canonical_read() == 1,
         "raw mode: VMIN is 1 on device");
 
-  fkcpp::io::exit_raw_mode();
+  screen.exit_raw_mode();
 
   auto restored =
     fkcpp::posix::terminal_attributes::get(fkcpp::posix::stdin_fd);

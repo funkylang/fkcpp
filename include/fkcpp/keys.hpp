@@ -138,7 +138,9 @@ struct KeyEvent {
   bool operator==(const KeyEvent& other) const {
     return kind == other.kind &&
            symbolic_key == other.symbolic_key &&
-           character == other.character;
+           character == other.character &&
+           window_width == other.window_width &&
+           window_height == other.window_height;
   }
 };
 

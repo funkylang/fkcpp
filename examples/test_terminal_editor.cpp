@@ -3,17 +3,18 @@
 #include <fkcpp/edit_window.hpp>
 #include <fkcpp/io_object.hpp>
 #include <fkcpp/keys.hpp>
-#include <iostream>
+#include <cstdlib> // EXIT_SUCCESS, EXIT_FAILURE
 
 using namespace fkcpp;
 
 int main() {
-  // Create terminal (RAII - will clean up on exit)
+  // Terminal device (explicitly created and registered with io).
   term::Terminal screen;
+  screen.register_with_io();
 
   if (!screen.enter_raw_mode()) {
-    std::cerr << "Cannot enter raw mode" << std::endl;
-    return 1;
+    io::log("Cannot enter raw mode");
+    io::exit(EXIT_FAILURE);
   }
 
   // Start reading from stdin
