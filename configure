@@ -9,7 +9,9 @@
 set -e
 
 cleanup() {
-  if [ $? != 0 ]
+  EXIT_STATUS=$?
+  rm -f build/conftest build/conftest.cpp
+  if [ $EXIT_STATUS != 0 ]
   then
     echo "$0 failed!" >&2
   fi
@@ -19,12 +21,8 @@ trap cleanup 0
 PREFIX='/usr/local'
   # the default installation prefix
 
-CXX=''
-CXXFLAGS=''
-CPPFLAGS=''
-LDFLAGS=''
-LIBS=''
-  # user-supplied compiler/linker flags (override the defaults)
+# CXX, CXXFLAGS, CPPFLAGS, LDFLAGS and LIBS are read from the environment;
+# command line arguments of the form VAR=*** override them.
 
 show_help() {
   echo "Usage: ./configure [OPTION]... [VAR=VALUE]..."
@@ -160,46 +158,47 @@ then
   false || exit
 fi
 
-# check for the ICU development files (needed by fkcpp-term)
-echo 'checking for ICU (icu-uc, icu-io)' >&2
+# check for the ICU development files (needed by fkcpp-term; only the
+# core library, icu-uc, is used)
+echo 'checking for ICU (icu-uc)' >&2
 ICU_CXXFLAGS=''
 ICU_LIBS=''
-if pkg-config --exists icu-uc icu-io 2>/dev/null
+if pkg-config --exists icu-uc 2>/dev/null
 then
-  ICU_CXXFLAGS=`pkg-config --cflags icu-uc icu-io`
-  ICU_LIBS=`pkg-config --libs icu-uc icu-io`
+  ICU_CXXFLAGS=`pkg-config --cflags icu-uc`
+  ICU_LIBS=`pkg-config --libs icu-uc`
 else
   # no pkg-config data: probe for the headers and link names directly,
   # the way the compiler would see them on this platform
   cat >build/conftest.cpp << 'EOF'
-#include <unicode/utypes.h>
 #include <unicode/uchar.h>
 
 int main() {
-  return u_hasBinaryProperty('a', UPPERCASE) ? 1 : 0;
+  return u_charType('a') == U_ALPHABETIC ? 0 : 1;
 }
 EOF
   if $CXX $STD -o build/conftest build/conftest.cpp \
-    -licuuc -licui18n 2>/dev/null
+    -licuuc 2>/dev/null
   then
-    ICU_LIBS='-licuuc -licui18n'
+    ICU_LIBS='-licuuc'
   else
     echo '*** Missing ICU development files (needed by fkcpp-term)!' >&2
     false || exit
   fi
 fi
-rm -f build/conftest build/conftest.cpp
 
 # set platform specific settings
+# NOTE: no -soname/-install_name here — one variable applies to both
+# libraries, and fkcpp has no versioned sonames yet.
 if [ $OS = 'cygwin' ]
 then
   DLL_EXTENSION='.dll'
-  DLL_LINK_OPTIONS='-shared -Wl,-soname,libfkcpp-io.dll'
+  DLL_LINK_OPTIONS='-shared'
   RPATH_OPTIONS=''
 elif [ $OS = 'darwin' ]
 then
   DLL_EXTENSION='.dylib'
-  DLL_LINK_OPTIONS='-dynamiclib -Wl,-install_name,libfkcpp-io.dylib'
+  DLL_LINK_OPTIONS='-dynamiclib'
   RPATH_OPTIONS='-Wl,-rpath,@loader_path'
 else # probably some POSIX conform system
   DLL_EXTENSION='.so'
@@ -317,18 +316,27 @@ echo
 # Tests that need a TTY self-skip when stdin is not a terminal; run them
 # under `script` to exercise the TTY paths.
 
+# emit a build+run target. The io library is always linked; extra library
+# names (e.g. "term") are passed as further arguments and become additional
+# prerequisites and -l flags.
 make_test_target() {
   TARGET=$1
   SOURCE=$2
+  shift 2
+  PREREQ='build/libfkcpp-io'"$DLL_EXTENSION"
+  LINK_FLAGS='-lfkcpp-io'
+  for LIBNAME in "$@"
+  do
+    PREREQ="$PREREQ build/libfkcpp-$LIBNAME$DLL_EXTENSION"
+    LINK_FLAGS="$LINK_FLAGS -lfkcpp-$LIBNAME"
+  done
   echo
   echo ".PHONY: $TARGET"
   echo "$TARGET: build/$TARGET"
   echo "${TAB}./build/$TARGET"
   echo
-  echo "build/$TARGET: $SOURCE build/libfkcpp-io$DLL_EXTENSION \\"
-  echo "  build/libfkcpp-term$DLL_EXTENSION | build"
-  echo "${TAB}\$(CXX) \$(CXXSTD) \$(WARN_FLAGS) \$(OPT_FLAGS) \$(INCLUDE) \\"
-  echo "${TAB}  \$< -o \$@ -Lbuild -lfkcpp-io -lfkcpp-term \$(ICU_LIBS) \\"
+  echo "build/$TARGET: $SOURCE $PREREQ | build"
+  echo "${TAB}\$(CXX) \$(CXXFLAGS) -o \$@ \$< -Lbuild $LINK_FLAGS \$(ICU_LIBS) \\"
   echo "${TAB}  \$(RPATH_OPTIONS) \$(LDFLAGS) \$(LIBS)"
 }
 
@@ -336,12 +344,12 @@ make_test_target test_posix tests/test_posix.cpp
 make_test_target test_io tests/test_io.cpp
 make_test_target test_events tests/test_events.cpp
 make_test_target smoke_io examples/smoke_io.cpp
-make_test_target test_char_width examples/test_char_width.cpp
-make_test_target keyscan_check examples/keyscan_check.cpp
-make_test_target test_editor examples/test_editor.cpp
-make_test_target test_terminal_editor examples/test_terminal_editor.cpp
-make_test_target test_editor_interactive examples/test_editor_interactive.cpp
-make_test_target test_io_terminal examples/test_io_terminal.cpp
+make_test_target test_char_width examples/test_char_width.cpp term
+make_test_target keyscan_check examples/keyscan_check.cpp term
+make_test_target test_editor examples/test_editor.cpp term
+make_test_target test_terminal_editor examples/test_terminal_editor.cpp term
+make_test_target test_editor_interactive examples/test_editor_interactive.cpp term
+make_test_target test_io_terminal examples/test_io_terminal.cpp term
 
 # the differential harness is driven by test/difftest.py (needs a pyterm
 # checkout); it is built but never run by make itself
@@ -351,8 +359,7 @@ echo 'difftest_editor: build/difftest_editor'
 echo
 echo "build/difftest_editor: examples/difftest_editor.cpp \\"
 echo "  build/libfkcpp-term$DLL_EXTENSION | build"
-echo "${TAB}\$(CXX) \$(CXXSTD) \$(WARN_FLAGS) \$(OPT_FLAGS) \$(INCLUDE) \\"
-echo "${TAB}  \$< -o \$@ -Lbuild -lfkcpp-io -lfkcpp-term \$(ICU_LIBS) \\"
+echo "${TAB}\$(CXX) \$(CXXFLAGS) -o \$@ \$< -Lbuild -lfkcpp-io -lfkcpp-term \$(ICU_LIBS) \\"
 echo "${TAB}  \$(RPATH_OPTIONS) \$(LDFLAGS) \$(LIBS)"
 
 # ------------------------------------------------------------------ test runner

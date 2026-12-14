@@ -15,7 +15,7 @@ INCLUDE = -Iinclude
 
 ICU_CXXFLAGS = 
 
-ICU_LIBS = -licuio -licui18n -licuuc -licudata 
+ICU_LIBS = -licuuc -licudata 
 
 USER_CXXFLAGS = 
 
@@ -79,100 +79,80 @@ build/libfkcpp-term.so: $(TERM_OBJ) build/libfkcpp-io.so
 test_posix: build/test_posix
 	./build/test_posix
 
-build/test_posix: tests/test_posix.cpp build/libfkcpp-io.so \
-  build/libfkcpp-term.so | build
-	$(CXX) $(CXXSTD) $(WARN_FLAGS) $(OPT_FLAGS) $(INCLUDE) \
-	  $< -o $@ -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LIBS) \
+build/test_posix: tests/test_posix.cpp build/libfkcpp-io.so | build
+	$(CXX) $(CXXFLAGS) -o $@ $< -Lbuild -lfkcpp-io $(ICU_LIBS) \
 	  $(RPATH_OPTIONS) $(LDFLAGS) $(LIBS)
 
 .PHONY: test_io
 test_io: build/test_io
 	./build/test_io
 
-build/test_io: tests/test_io.cpp build/libfkcpp-io.so \
-  build/libfkcpp-term.so | build
-	$(CXX) $(CXXSTD) $(WARN_FLAGS) $(OPT_FLAGS) $(INCLUDE) \
-	  $< -o $@ -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LIBS) \
+build/test_io: tests/test_io.cpp build/libfkcpp-io.so | build
+	$(CXX) $(CXXFLAGS) -o $@ $< -Lbuild -lfkcpp-io $(ICU_LIBS) \
 	  $(RPATH_OPTIONS) $(LDFLAGS) $(LIBS)
 
 .PHONY: test_events
 test_events: build/test_events
 	./build/test_events
 
-build/test_events: tests/test_events.cpp build/libfkcpp-io.so \
-  build/libfkcpp-term.so | build
-	$(CXX) $(CXXSTD) $(WARN_FLAGS) $(OPT_FLAGS) $(INCLUDE) \
-	  $< -o $@ -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LIBS) \
+build/test_events: tests/test_events.cpp build/libfkcpp-io.so | build
+	$(CXX) $(CXXFLAGS) -o $@ $< -Lbuild -lfkcpp-io $(ICU_LIBS) \
 	  $(RPATH_OPTIONS) $(LDFLAGS) $(LIBS)
 
 .PHONY: smoke_io
 smoke_io: build/smoke_io
 	./build/smoke_io
 
-build/smoke_io: examples/smoke_io.cpp build/libfkcpp-io.so \
-  build/libfkcpp-term.so | build
-	$(CXX) $(CXXSTD) $(WARN_FLAGS) $(OPT_FLAGS) $(INCLUDE) \
-	  $< -o $@ -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LIBS) \
+build/smoke_io: examples/smoke_io.cpp build/libfkcpp-io.so | build
+	$(CXX) $(CXXFLAGS) -o $@ $< -Lbuild -lfkcpp-io $(ICU_LIBS) \
 	  $(RPATH_OPTIONS) $(LDFLAGS) $(LIBS)
 
 .PHONY: test_char_width
 test_char_width: build/test_char_width
 	./build/test_char_width
 
-build/test_char_width: examples/test_char_width.cpp build/libfkcpp-io.so \
-  build/libfkcpp-term.so | build
-	$(CXX) $(CXXSTD) $(WARN_FLAGS) $(OPT_FLAGS) $(INCLUDE) \
-	  $< -o $@ -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LIBS) \
+build/test_char_width: examples/test_char_width.cpp build/libfkcpp-io.so build/libfkcpp-term.so | build
+	$(CXX) $(CXXFLAGS) -o $@ $< -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LIBS) \
 	  $(RPATH_OPTIONS) $(LDFLAGS) $(LIBS)
 
 .PHONY: keyscan_check
 keyscan_check: build/keyscan_check
 	./build/keyscan_check
 
-build/keyscan_check: examples/keyscan_check.cpp build/libfkcpp-io.so \
-  build/libfkcpp-term.so | build
-	$(CXX) $(CXXSTD) $(WARN_FLAGS) $(OPT_FLAGS) $(INCLUDE) \
-	  $< -o $@ -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LIBS) \
+build/keyscan_check: examples/keyscan_check.cpp build/libfkcpp-io.so build/libfkcpp-term.so | build
+	$(CXX) $(CXXFLAGS) -o $@ $< -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LIBS) \
 	  $(RPATH_OPTIONS) $(LDFLAGS) $(LIBS)
 
 .PHONY: test_editor
 test_editor: build/test_editor
 	./build/test_editor
 
-build/test_editor: examples/test_editor.cpp build/libfkcpp-io.so \
-  build/libfkcpp-term.so | build
-	$(CXX) $(CXXSTD) $(WARN_FLAGS) $(OPT_FLAGS) $(INCLUDE) \
-	  $< -o $@ -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LIBS) \
+build/test_editor: examples/test_editor.cpp build/libfkcpp-io.so build/libfkcpp-term.so | build
+	$(CXX) $(CXXFLAGS) -o $@ $< -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LIBS) \
 	  $(RPATH_OPTIONS) $(LDFLAGS) $(LIBS)
 
 .PHONY: test_terminal_editor
 test_terminal_editor: build/test_terminal_editor
 	./build/test_terminal_editor
 
-build/test_terminal_editor: examples/test_terminal_editor.cpp build/libfkcpp-io.so \
-  build/libfkcpp-term.so | build
-	$(CXX) $(CXXSTD) $(WARN_FLAGS) $(OPT_FLAGS) $(INCLUDE) \
-	  $< -o $@ -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LIBS) \
+build/test_terminal_editor: examples/test_terminal_editor.cpp build/libfkcpp-io.so build/libfkcpp-term.so | build
+	$(CXX) $(CXXFLAGS) -o $@ $< -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LIBS) \
 	  $(RPATH_OPTIONS) $(LDFLAGS) $(LIBS)
 
 .PHONY: test_editor_interactive
 test_editor_interactive: build/test_editor_interactive
 	./build/test_editor_interactive
 
-build/test_editor_interactive: examples/test_editor_interactive.cpp build/libfkcpp-io.so \
-  build/libfkcpp-term.so | build
-	$(CXX) $(CXXSTD) $(WARN_FLAGS) $(OPT_FLAGS) $(INCLUDE) \
-	  $< -o $@ -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LIBS) \
+build/test_editor_interactive: examples/test_editor_interactive.cpp build/libfkcpp-io.so build/libfkcpp-term.so | build
+	$(CXX) $(CXXFLAGS) -o $@ $< -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LIBS) \
 	  $(RPATH_OPTIONS) $(LDFLAGS) $(LIBS)
 
 .PHONY: test_io_terminal
 test_io_terminal: build/test_io_terminal
 	./build/test_io_terminal
 
-build/test_io_terminal: examples/test_io_terminal.cpp build/libfkcpp-io.so \
-  build/libfkcpp-term.so | build
-	$(CXX) $(CXXSTD) $(WARN_FLAGS) $(OPT_FLAGS) $(INCLUDE) \
-	  $< -o $@ -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LIBS) \
+build/test_io_terminal: examples/test_io_terminal.cpp build/libfkcpp-io.so build/libfkcpp-term.so | build
+	$(CXX) $(CXXFLAGS) -o $@ $< -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LIBS) \
 	  $(RPATH_OPTIONS) $(LDFLAGS) $(LIBS)
 
 .PHONY: difftest_editor
@@ -180,8 +160,7 @@ difftest_editor: build/difftest_editor
 
 build/difftest_editor: examples/difftest_editor.cpp \
   build/libfkcpp-term.so | build
-	$(CXX) $(CXXSTD) $(WARN_FLAGS) $(OPT_FLAGS) $(INCLUDE) \
-	  $< -o $@ -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LIBS) \
+	$(CXX) $(CXXFLAGS) -o $@ $< -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LIBS) \
 	  $(RPATH_OPTIONS) $(LDFLAGS) $(LIBS)
 
 .PHONY: test
