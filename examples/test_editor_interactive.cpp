@@ -57,21 +57,28 @@ int main() {
 
   bool running = true;
 
-  // Register handler for stdin events (TEDI pattern)
+  // Register handler for stdin events using type_id switch (TEDI pattern)
   io::register_handler(posix::stdin_fd, [&](const io::event& ev) {
-    const auto* read = dynamic_cast<const io::read_event*>(&ev);
-    if (!read || read->fd != posix::stdin_fd) return;
+    switch (ev.type_id) {
+      case io::read_event_type_id: {
+        const auto* read = static_cast<const io::read_event*>(&ev);
+        if (read->fd != posix::stdin_fd) break;
 
-    const uint8_t* data = reinterpret_cast<const uint8_t*>(read->data.data());
-    for (const auto& key : scanner.feed(data, read->data.size())) {
-      if (key.kind == term::KeyEvent::Kind::Symbolic) {
-        if (key.symbolic_key == term::Key::ESCAPE ||
-            key.symbolic_key == term::Key::CTRL_Q) {
-          running = false;
-          break;
+        const uint8_t* data = reinterpret_cast<const uint8_t*>(read->data.data());
+        for (const auto& key : scanner.feed(data, read->data.size())) {
+          if (key.kind == term::KeyEvent::Kind::Symbolic) {
+            if (key.symbolic_key == term::Key::ESCAPE ||
+                key.symbolic_key == term::Key::CTRL_Q) {
+              running = false;
+              break;
+            }
+          }
+          editor.handle_key(key);   // re-renders on change
         }
+        break;
       }
-      editor.handle_key(key);   // re-renders on change
+      default:
+        break;  // Ignore other event types
     }
   });
 
