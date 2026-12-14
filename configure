@@ -1,0 +1,389 @@
+#!/bin/sh
+
+# fkcpp configure script — generates the Makefile for this repository.
+#
+# Modeled after the Funky configure script (plain POSIX sh, option parsing
+# with --prefix and VAR=*** arguments, platform detection, dependency
+# checks, generated Makefile). Run ./configure, then make.
+
+set -e
+
+cleanup() {
+  if [ $? != 0 ]
+  then
+    echo "$0 failed!" >&2
+  fi
+}
+trap cleanup 0
+
+PREFIX='/usr/local'
+  # the default installation prefix
+
+CXX=''
+CXXFLAGS=''
+CPPFLAGS=''
+LDFLAGS=''
+LIBS=''
+  # user-supplied compiler/linker flags (override the defaults)
+
+show_help() {
+  echo "Usage: ./configure [OPTION]... [VAR=VALUE]..."
+  echo
+  echo "To assign environment variables (e.g., CXX, CXXFLAGS...), specify them as"
+  echo "VAR=VALUE. See below for descriptions of some of the useful variables."
+  echo
+  echo "Defaults for the options are specified in brackets."
+  echo
+  echo "Configuration:"
+  echo "  --help      display this help and exit"
+  echo
+  echo "Installation directories:"
+  echo "  --prefix=PREFIX         install files in PREFIX [/usr/local]"
+  echo
+  echo "By default, \"make install\" will install all the files in"
+  echo "\"/usr/local/lib\", \"/usr/local/include\" etc. You can specify"
+  echo "an installation prefix other than \"/usr/local\" using \"--prefix\","
+  echo 'for instance "--prefix=$HOME".'
+  echo
+  echo "Some influential environment variables:"
+  echo "  CXX         C++ compiler command"
+  echo "  CXXFLAGS    C++ compiler flags"
+  echo "  LDFLAGS     linker flags, e.g. -L<lib dir> if you have libraries in a"
+  echo "              nonstandard directory <lib dir>"
+  echo "  LIBS        link these additional libraries"
+  exit
+}
+
+# parse configure options ...
+while true
+do
+  case $1 in
+    --) shift; break;;
+    --prefix=*) PREFIX=${1#*=};;
+    --help) show_help;;
+    -*) echo "Unsupported option '$1'!" >&2; false || exit;;
+    *) break
+  esac
+  shift
+done
+
+# ... and arguments
+while [ $# != 0 ]
+do
+  case $1 in
+    CXX=*) CXX=${1#*=};;
+    CXXFLAGS=*) CXXFLAGS=${1#*=};;
+    CPPFLAGS=*) CPPFLAGS=${1#*=};;
+    LDFLAGS=*) LDFLAGS=${1#*=};;
+    LIBS=*) LIBS=${1#*=};;
+    *) echo "Unsupported variable assignment '$1'!" >&2; false || exit;;
+  esac
+  shift
+done
+
+# to include special characters in echo-output
+TAB=`printf '\t:'`; TAB=${TAB%:}
+
+UNAME=`uname`
+
+if [ 0 -ne `echo $OSTYPE | awk '{print match(toupper($0), /LINUX/)}'` ]
+then
+  OS='linux'
+elif [ 0 -ne `echo $UNAME | awk '{print match(toupper($0), /LINUX/)}'` ]
+then
+  OS='linux'
+elif [ 0 -ne `echo $UNAME | awk '{print match(toupper($0), /FREEBSD/)}'` ]
+then
+  OS='bsd'
+elif [ 0 -ne `echo $OSTYPE | awk '{print match(toupper($0), /CYGWIN/)}'` ]
+then
+  OS='cygwin'
+elif [ 0 -ne `echo $UNAME | awk '{print match(toupper($0), /CYGWIN/)}'` ]
+then
+  OS='cygwin'
+elif [ 0 -ne `echo $OSTYPE | awk '{print match(toupper($0), /DARWIN/)}'` ]
+then
+  OS='darwin'
+elif [ 0 -ne `echo $UNAME | awk '{print match(toupper($0), /DARWIN/)}'` ]
+then
+  OS='darwin'
+else
+  OS='posix'
+fi
+
+# check for C++ compiler
+if [ -z "$CXX" ]
+then
+  echo 'checking for C++ compiler' >&2
+  if command -v g++ >/dev/null 2>&1
+  then
+    CXX=g++
+  elif command -v clang++ >/dev/null 2>&1
+  then
+    CXX=clang++
+  elif command -v c++ >/dev/null 2>&1
+  then
+    CXX=c++
+  else
+    echo '*** No C++ compiler found (neither g++ nor clang++)!' >&2
+    false || exit
+  fi
+fi
+
+# check that the chosen compiler actually works
+echo "checking whether $CXX works" >&2
+mkdir -p build
+cat >build/conftest.cpp << EOF
+int main() { return 0; }
+EOF
+if ! $CXX -o build/conftest build/conftest.cpp 2>/dev/null
+then
+  echo "*** The compiler '$CXX' does not work!" >&2
+  false || exit
+fi
+
+# check which C++ standard the compiler supports (-std=c++2b preferred,
+# -std=c++23 as fallback for newer toolchains)
+echo "checking for supported C++ standard" >&2
+STD=''
+for CANDIDATE in -std=c++2b -std=c++23
+do
+  if $CXX $CANDIDATE -o build/conftest build/conftest.cpp 2>/dev/null
+  then
+    STD=$CANDIDATE
+    break
+  fi
+done
+if [ -z "$STD" ]
+then
+  echo "*** No supported C++ standard found (tried c++2b and c++23)!" >&2
+  false || exit
+fi
+
+# check for the ICU development files (needed by fkcpp-term)
+echo 'checking for ICU (icu-uc, icu-io)' >&2
+ICU_CXXFLAGS=''
+ICU_LIBS=''
+if pkg-config --exists icu-uc icu-io 2>/dev/null
+then
+  ICU_CXXFLAGS=`pkg-config --cflags icu-uc icu-io`
+  ICU_LIBS=`pkg-config --libs icu-uc icu-io`
+else
+  # no pkg-config data: probe for the headers and link names directly,
+  # the way the compiler would see them on this platform
+  cat >build/conftest.cpp << 'EOF'
+#include <unicode/utypes.h>
+#include <unicode/uchar.h>
+
+int main() {
+  return u_hasBinaryProperty('a', UPPERCASE) ? 1 : 0;
+}
+EOF
+  if $CXX $STD -o build/conftest build/conftest.cpp \
+    -licuuc -licui18n 2>/dev/null
+  then
+    ICU_LIBS='-licuuc -licui18n'
+  else
+    echo '*** Missing ICU development files (needed by fkcpp-term)!' >&2
+    false || exit
+  fi
+fi
+rm -f build/conftest build/conftest.cpp
+
+# set platform specific settings
+if [ $OS = 'cygwin' ]
+then
+  DLL_EXTENSION='.dll'
+  DLL_LINK_OPTIONS='-shared -Wl,-soname,libfkcpp-io.dll'
+  RPATH_OPTIONS=''
+elif [ $OS = 'darwin' ]
+then
+  DLL_EXTENSION='.dylib'
+  DLL_LINK_OPTIONS='-dynamiclib -Wl,-install_name,libfkcpp-io.dylib'
+  RPATH_OPTIONS='-Wl,-rpath,@loader_path'
+else # probably some POSIX conform system
+  DLL_EXTENSION='.so'
+  DLL_LINK_OPTIONS='-shared'
+  RPATH_OPTIONS="-Wl,-rpath,'\$\$ORIGIN'"
+fi
+
+# the warning-free build is everybody's standard
+WARN_FLAGS='-Wall -Wextra -Werror'
+PIC_FLAGS='-fPIC'
+OPT_FLAGS='-O2'
+
+# redirect standard output to the generated Makefile
+exec >Makefile
+
+echo "# This file is automatically generated by 'configure' - do not edit manually!"
+echo "# Run ./configure again after changing options or source layout."
+echo
+
+echo "CXX = $CXX"
+echo
+echo "CXXSTD = $STD"
+echo
+echo "WARN_FLAGS = $WARN_FLAGS"
+echo
+echo "PIC_FLAGS = $PIC_FLAGS"
+echo
+echo "OPT_FLAGS = $OPT_FLAGS"
+echo
+echo "INCLUDE = -Iinclude"
+echo
+echo "ICU_CXXFLAGS = $ICU_CXXFLAGS"
+echo
+echo "ICU_LIBS = $ICU_LIBS"
+echo
+echo "USER_CXXFLAGS = $CXXFLAGS"
+echo
+echo "CPPFLAGS = $CPPFLAGS"
+echo
+echo "USER_LDFLAGS = $LDFLAGS"
+echo
+echo "LIBS = $LIBS"
+echo
+echo "PREFIX = $PREFIX"
+echo
+echo "DLL_EXTENSION = $DLL_EXTENSION"
+echo
+echo "DLL_LINK_OPTIONS = $DLL_LINK_OPTIONS"
+echo
+echo "RPATH_OPTIONS = $RPATH_OPTIONS"
+echo
+echo "CXXFLAGS = \$(CXXSTD) \$(WARN_FLAGS) \$(PIC_FLAGS) \$(OPT_FLAGS) \\"
+echo "  \$(INCLUDE) \$(CPPFLAGS) \$(ICU_CXXFLAGS) \$(USER_CXXFLAGS)"
+echo
+
+# ---------------------------------------------------------------- source lists
+IO_SRC='src/io_object.cpp src/posix.cpp'
+TERM_SRC='src/unicode.cpp src/keys.cpp src/editor.cpp src/terminal_state.cpp src/color.cpp src/terminal.cpp src/edit_window.cpp'
+
+printf 'IO_SRC ='
+for FILENAME in $IO_SRC
+do
+  echo ' \\'
+  printf "  $FILENAME"
+done
+echo
+printf 'TERM_SRC ='
+for FILENAME in $TERM_SRC
+do
+  echo ' \\'
+  printf "  $FILENAME"
+done
+echo
+echo "IO_OBJ = \$(patsubst src/%.cpp,build/%.o,\$(IO_SRC))"
+echo
+echo "TERM_OBJ = \$(patsubst src/%.cpp,build/%.o,\$(TERM_SRC))"
+echo
+
+# ------------------------------------------------------------------ make rules
+echo
+echo '.PHONY: all'
+echo "all: libfkcpp-io libfkcpp-term"
+echo
+
+echo '.PHONY: libfkcpp-io'
+echo "libfkcpp-io: build/libfkcpp-io$DLL_EXTENSION"
+echo
+
+echo ".PHONY: libfkcpp-term"
+echo "libfkcpp-term: build/libfkcpp-term$DLL_EXTENSION"
+echo
+
+# object rule shared by both libraries
+echo 'build/%.o: src/%.cpp | build'
+echo "${TAB}\$(CXX) \$(CXXFLAGS) -c \$< -o \$@"
+echo
+
+echo 'build:'
+echo "${TAB}mkdir -p build"
+echo
+
+# io library
+echo "build/libfkcpp-io$DLL_EXTENSION: \$(IO_OBJ)"
+echo "${TAB}\$(CXX) \$(DLL_LINK_OPTIONS) -o \$@ \$(IO_OBJ) \$(LDFLAGS) \$(LIBS)"
+echo
+
+# term library (links against the io library)
+echo "build/libfkcpp-term$DLL_EXTENSION: \$(TERM_OBJ) build/libfkcpp-io$DLL_EXTENSION"
+echo "${TAB}\$(CXX) \$(DLL_LINK_OPTIONS) -o \$@ \$(TERM_OBJ) \\"
+echo "${TAB}  -Lbuild -lfkcpp-io \$(ICU_LIBS) \$(RPATH_OPTIONS) \$(LDFLAGS) \$(LIBS)"
+echo
+
+# ------------------------------------------------------------- test programs
+# Each test/example program is built into build/ and run by its target.
+# Tests that need a TTY self-skip when stdin is not a terminal; run them
+# under `script` to exercise the TTY paths.
+
+make_test_target() {
+  TARGET=$1
+  SOURCE=$2
+  echo
+  echo ".PHONY: $TARGET"
+  echo "$TARGET: build/$TARGET"
+  echo "${TAB}./build/$TARGET"
+  echo
+  echo "build/$TARGET: $SOURCE build/libfkcpp-io$DLL_EXTENSION \\"
+  echo "  build/libfkcpp-term$DLL_EXTENSION | build"
+  echo "${TAB}\$(CXX) \$(CXXSTD) \$(WARN_FLAGS) \$(OPT_FLAGS) \$(INCLUDE) \\"
+  echo "${TAB}  \$< -o \$@ -Lbuild -lfkcpp-io -lfkcpp-term \$(ICU_LIBS) \\"
+  echo "${TAB}  \$(RPATH_OPTIONS) \$(LDFLAGS) \$(LIBS)"
+}
+
+make_test_target test_posix tests/test_posix.cpp
+make_test_target test_io tests/test_io.cpp
+make_test_target test_events tests/test_events.cpp
+make_test_target smoke_io examples/smoke_io.cpp
+make_test_target test_char_width examples/test_char_width.cpp
+make_test_target keyscan_check examples/keyscan_check.cpp
+make_test_target test_editor examples/test_editor.cpp
+make_test_target test_terminal_editor examples/test_terminal_editor.cpp
+make_test_target test_editor_interactive examples/test_editor_interactive.cpp
+make_test_target test_io_terminal examples/test_io_terminal.cpp
+
+# the differential harness is driven by test/difftest.py (needs a pyterm
+# checkout); it is built but never run by make itself
+echo
+echo '.PHONY: difftest_editor'
+echo 'difftest_editor: build/difftest_editor'
+echo
+echo "build/difftest_editor: examples/difftest_editor.cpp \\"
+echo "  build/libfkcpp-term$DLL_EXTENSION | build"
+echo "${TAB}\$(CXX) \$(CXXSTD) \$(WARN_FLAGS) \$(OPT_FLAGS) \$(INCLUDE) \\"
+echo "${TAB}  \$< -o \$@ -Lbuild -lfkcpp-io -lfkcpp-term \$(ICU_LIBS) \\"
+echo "${TAB}  \$(RPATH_OPTIONS) \$(LDFLAGS) \$(LIBS)"
+
+# ------------------------------------------------------------------ test runner
+echo
+echo '.PHONY: test'
+echo "test: test_posix test_io test_events"
+echo
+
+# --------------------------------------------------------------------- install
+echo
+echo '.PHONY: install'
+echo 'install: all'
+echo "${TAB}mkdir -p -- \"\$(DESTDIR)$PREFIX/lib/\""
+echo "${TAB}mkdir -p -- \"\$(DESTDIR)$PREFIX/include/fkcpp/\""
+echo "${TAB}cp build/libfkcpp-io$DLL_EXTENSION \"\$(DESTDIR)$PREFIX/lib/\""
+echo "${TAB}cp build/libfkcpp-term$DLL_EXTENSION \"\$(DESTDIR)$PREFIX/lib/\""
+echo "${TAB}cp include/fkcpp/*.hpp \"\$(DESTDIR)$PREFIX/include/fkcpp/\""
+if [ $OS = 'linux' ]
+then
+  echo "${TAB}@echo '+++ It might be necessary to run ldconfig! +++'"
+fi
+
+echo
+echo '.PHONY: uninstall'
+echo 'uninstall:'
+echo "${TAB}rm -f \"\$(DESTDIR)$PREFIX/lib/libfkcpp-io$DLL_EXTENSION\""
+echo "${TAB}rm -f \"\$(DESTDIR)$PREFIX/lib/libfkcpp-term$DLL_EXTENSION\""
+echo "${TAB}rm -rf \"\$(DESTDIR)$PREFIX/include/fkcpp\""
+
+# ----------------------------------------------------------------------- clean
+echo
+echo '.PHONY: clean'
+echo 'clean:'
+echo "${TAB}rm -rf build"
