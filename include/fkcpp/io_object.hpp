@@ -3,10 +3,11 @@
 //
 //  fkcpp::io — event-driven I/O on top of fkcpp::posix.
 //
-//  The io singleton is private to io_object.cpp; the free functions below
-//  are its sole interface (never method calls from application code).
+//  IoObject is a regular object created by the application (convention: one
+//  per program, named `io`). All I/O operations are methods on this object.
+//  The destructor handles cleanup automatically via RAII.
 //
-//  Design reference: concepts/fkcpp-terminal-design.md, sections 10-11.
+//  Design reference: concepts/io-object-as-regular-object.md
 //  Events follow Funky's io_events.fky (class hierarchy, event-specific
 //  data); jobs follow the TEDI pattern (real objects that are the event
 //  ids, opaque to the IO system).
@@ -14,15 +15,18 @@
 
 #include <any>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <list>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <typeindex>
 #include <typeinfo>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <fkcpp/posix.hpp>  // file_descriptor for the typed API
@@ -97,18 +101,6 @@ class resource {
  public:
   virtual ~resource() = default;
 };
-
-// Implementation bridge — NOT application API. The attach/data/detach
-// templates below need singleton access that stays private to
-// io_object.cpp; these are the non-template seam they call through.
-void attach_impl(int raw_fd, const std::type_info &type, std::any value);
-std::any *lookup_impl(int raw_fd, const std::type_info &type);
-void detach_impl(int raw_fd, const std::type_info &type);
-
-// Implementation bridge — NOT application API. Resource ownership stays
-// with the io singleton (private to io_object.cpp); layer code uses these.
-void register_resource_impl(std::unique_ptr<resource> resource);
-void release_resource_impl(resource *resource);
 
 // ============================================================================
 // Events — class hierarchy; each concrete event carries its own data.
@@ -185,8 +177,250 @@ struct job_failed_event : event {
   std::string error;
 };
 
-// Legacy key_event wrapper removed - use term::KeyEvent directly.
-// KeyEvent is defined in fkcpp/keys.hpp and derives from io::event.
+// A handler callback that receives events and may emit new events.
+// Following the Funky pattern: handlers can return a list of events that
+// get immediately re-dispatched (e.g., raw READ -> protocol-level events).
+using EventHandler =
+    std::function<std::vector<std::unique_ptr<event>>(const event &)>;
+
+// ============================================================================
+// IoObject — the main I/O object.
+//
+// Applications create one IoObject per program (by convention, named `io`)
+// and use its methods for all I/O operations. The destructor handles cleanup
+// automatically via RAII — no explicit exit() call needed.
+//
+// Usage pattern:
+//   using namespace fkcpp;
+//   
+//   int main() {
+//     io::IoObject io;
+//     
+//     io.write("Hello");
+//     auto events = io.get_events();
+//     // ... process events ...
+//     
+//     return 0;  // destructor runs automatically
+//   }
+// ============================================================================
+
+class IoObject {
+ public:
+  IoObject();
+  ~IoObject();
+
+  // Non-copyable, non-movable (owns internal state)
+  IoObject(const IoObject &) = delete;
+  IoObject &operator=(const IoObject &) = delete;
+
+  // ------------------------------------------------------------------------
+  // Write operations
+  // ------------------------------------------------------------------------
+
+  // Queue a write to standard output (flushed on the next get_events() call).
+  void write(std::string_view data);
+
+  // Queue a write to a specific descriptor.
+  void write(const file_descriptor &fd, std::string_view data);
+
+  // ------------------------------------------------------------------------
+  // Event loop
+  // ------------------------------------------------------------------------
+
+  // Flush queued writes, then wait for reads and return the resulting events.
+  // Uses the timeout configured via set_timeout(); blocks indefinitely if no
+  // timeout is set.
+  std::vector<std::unique_ptr<event>> get_events();
+
+  // ------------------------------------------------------------------------
+  // Timeout configuration
+  // ------------------------------------------------------------------------
+
+  // Set an absolute deadline: get_events() will not block beyond this time.
+  void set_timeout(std::chrono::system_clock::time_point deadline);
+
+  // Set a relative duration from now: get_events() will not block longer
+  // than the specified duration.
+  template <typename Rep, typename Period>
+  void set_timeout(std::chrono::duration<Rep, Period> duration) {
+    set_timeout(std::chrono::system_clock::now() + duration);
+  }
+
+  // ------------------------------------------------------------------------
+  // Read registration
+  // ------------------------------------------------------------------------
+
+  // Register interest in reading from a descriptor (emits read_events).
+  void start_reading(const file_descriptor &fd);
+
+  // Stop monitoring a descriptor for reads.
+  void stop_reading(const file_descriptor &fd);
+
+  // ------------------------------------------------------------------------
+  // File loads
+  // ------------------------------------------------------------------------
+
+  // Start reading `path` for `job`: the io system opens the file, monitors
+  // it, and accumulates the bytes itself (Funky load_buffer pattern). It
+  // emits job_completed_event{job_ptr, full text} when the read is done (EOF
+  // or max_length), or job_failed_event{job_ptr, reason} on open/read error.
+  // `max_length` limits the payload; 0 = no limit. The returned descriptor is
+  // owned by the io system for the lifetime of the job.
+  file_descriptor load_file(job *job, const std::string &path,
+                            std::size_t max_length = 0);
+
+  // ------------------------------------------------------------------------
+  // Per-fd data map (renamed for clarity)
+  // ------------------------------------------------------------------------
+
+  // Attach application data to a descriptor. Any module may do this; the IO
+  // system never interprets attached values (jobs stay opaque). Re-attaching
+  // a type for an fd replaces its previous value in place. The returned
+  // pointer from retrieve_data<T>() stays valid until that fd/type is detached
+  // or the fd stops being monitored.
+  template <class T>
+  void attach_data(const file_descriptor &fd, T value);
+
+  // Retrieve the data attached to an fd of type T, or nullptr if none.
+  template <class T>
+  T *retrieve_data(const file_descriptor &fd);
+
+  // Remove the data of type T attached to an fd (if any).
+  template <class T>
+  void detach_data(const file_descriptor &fd);
+
+  // ------------------------------------------------------------------------
+  // Resource management
+  // ------------------------------------------------------------------------
+
+  // Register a resource with the IO system: it is tracked for cleanup, but
+  // applications manage its lifetime. Unregister explicitly or rely on the
+  // destructor calling unregister_resource(). See `io::resource` docs.
+  void register_resource(resource *resource);
+
+  // Unregister (remove tracking) this resource now; it must have been registered.
+  void unregister_resource(resource *resource);
+
+  // ------------------------------------------------------------------------
+  // Utilities
+  // ------------------------------------------------------------------------
+
+  // Logging (goes to stderr).
+  void log(std::string_view message);
+
+  // ------------------------------------------------------------------------
+  // Event handlers (TEDI pattern)
+  // ------------------------------------------------------------------------
+
+  // Register a handler for events on a specific file descriptor.
+  // The handler is called whenever events arrive for that fd.
+  void register_handler(const file_descriptor &fd, EventHandler handler);
+
+  // Register a handler filtered to ONE event type (Funky's
+  // `register_handlers &io id TYPE = handler`): the handler only sees events
+  // whose type_id matches. This lets library-level transforms (e.g. the
+  // terminal's read->key scanner) and application handlers coexist on the
+  // same fd — each registered for the type it consumes.
+  void register_handler(const file_descriptor &fd, unsigned __int128 type_id,
+                        EventHandler handler);
+
+  // Remove ALL handlers registered for a file descriptor.
+  void unregister_handler(const file_descriptor &fd);
+
+  // Funky filter semantics: transform events in place, removing consumed events
+  // and keeping survivors. When a handler produces new events, those are
+  // recursively re-dispatched through this same function, allowing multi-stage
+  // transforms (READ → KEY_PRESS → further processing). Events with no matching
+  // handler remain unchanged. If no handlers apply, the vector is left untouched.
+  void handle_events(std::vector<std::unique_ptr<event>> &events);
+
+ private:
+  // ------------------------------------------------------------------------
+  // Internal implementation methods
+  // ------------------------------------------------------------------------
+
+  void queue_write(const file_descriptor &fd, const std::string &data);
+  void queue_job_failed(job *job, const std::string &error);
+  void flush_queue();
+
+  bool is_load_fd(const file_descriptor &fd) const;
+  void service_load_read(const file_descriptor &fd);
+  void finish_load(const file_descriptor &fd, job *job, std::string payload,
+                   bool completed, std::string error = {});
+
+  void attach(int raw_fd, const std::type_index &type, std::any value);
+  std::any *lookup(int raw_fd, const std::type_index &type);
+  void detach(int raw_fd, const std::type_index &type);
+  void clear_fd_data(int raw_fd);
+
+  // ------------------------------------------------------------------------
+  // Internal state
+  // ------------------------------------------------------------------------
+
+  // Resources registered with io (no ownership; applications manage lifetime).
+  std::vector<resource *> resources_;
+
+  // Pending writes, flushed in order on each get_events() pass.
+  std::vector<std::pair<file_descriptor, std::string>> write_queue;
+
+  // Descriptors we're reading from (emit read_event on data).
+  std::vector<file_descriptor> read_fds;
+
+  // In-flight file loads: fd is io-owned; bytes accumulate in `buffer`
+  // until EOF or max_length, then a job event goes out.
+  struct LoadContext {
+    job *job_ptr;  // the job this load is working for
+    file_descriptor fd;
+    std::string buffer;
+    std::size_t max_length;  // 0 = no limit
+  };
+  std::vector<LoadContext> loads_;
+
+  // Job events completed out of band (load_file open errors, and load
+  // completions finishing during the read phase); drained at the end of
+  // get_events() so same-pass load results are not delayed.
+  std::vector<std::unique_ptr<event>> queued_events;
+
+  // Per-fd typed data, keyed by raw fd number then type (the C++
+  // replacement for Funky's per-fd maps + open classes). Values live in
+  // a list so pointers handed out by lookup() stay stable across other
+  // attaches; only detach/stop_reading/finish_load invalidate them.
+  std::list<std::any> fd_data_values_;
+  std::unordered_map<
+      int, std::unordered_map<std::type_index, std::list<std::any>::iterator>>
+      fd_data_index_;
+
+  // Per-fd event handlers (TEDI pattern) — a list per fd because
+  // multiple type-filtered handlers can coexist.
+  struct HandlerEntry {
+    unsigned __int128 type_id;  // 0 = match any type
+    EventHandler handler;
+  };
+  std::unordered_map<file_descriptor, std::vector<HandlerEntry>> handlers_;
+
+  // Timeout configuration: absolute deadline for get_events().
+  // Default: system_clock::time_point() (epoch) means "no timeout" (block indefinitely).
+  std::chrono::system_clock::time_point timeout_;
+};
+
+// ============================================================================
+// Template method implementations (must be inline in header)
+// ============================================================================
+
+template <class T>
+void IoObject::attach_data(const file_descriptor &fd, T value) {
+  attach(fd.raw(), typeid(T), std::any(std::move(value)));
+}
+
+template <class T>
+T *IoObject::retrieve_data(const file_descriptor &fd) {
+  return std::any_cast<T>(lookup(fd.raw(), typeid(T)));
+}
+
+template <class T>
+void IoObject::detach_data(const file_descriptor &fd) {
+  detach(fd.raw(), typeid(T));
+}
 
 }  // namespace fkcpp::io
 
@@ -197,117 +431,3 @@ struct std::hash<fkcpp::io::job> {
     return std::hash<uint64_t>()(j.job_id());
   }
 };
-
-namespace fkcpp::io {
-
-// ============================================================================
-// Public API — the io singleton is private to io_object.cpp; these free
-// functions are the only way application code reaches it.
-//
-// Text parameters take std::string_view: it also accepts const char* and
-// std::string. (libstdc++ marks std::string's string_view constructor
-// explicit, so passing a string_view to a const std::string& parameter
-// would not compile — an explicit string_view overload sidesteps that.)
-// ============================================================================
-
-// Queue a write to standard output (flushed on the next get_events() call).
-void write(const std::string_view data);
-
-// Queue a write to a specific descriptor.
-void write(const file_descriptor &fd, const std::string_view data);
-
-// Flush queued writes, then wait for reads and return the resulting events.
-// timeout: seconds; negative blocks until activity.
-std::vector<std::unique_ptr<event>> get_events(double timeout = -1.0);
-
-// Register interest in reading from a descriptor (emits read_events).
-void start_reading(const file_descriptor &fd);
-
-// Stop monitoring a descriptor for reads.
-void stop_reading(const file_descriptor &fd);
-
-// Start reading `path` for `job`: the io system opens the file, monitors
-// it, and accumulates the bytes itself (Funky load_buffer pattern). It
-// emits job_completed_event{job_ptr, full text} when the read is done (EOF
-// or max_length), or job_failed_event{job_ptr, reason} on open/read error.
-// `max_length` limits the payload; 0 = no limit. The returned descriptor is
-// owned by the io system for the lifetime of the job.
-file_descriptor load_file(job *job, const std::string &path,
-                          std::size_t max_length = 0);
-
-// Attach application data to a descriptor. Any module may do this; the IO
-// system never interprets attached values (jobs stay opaque). Re-attaching
-// a type for an fd replaces its previous value in place. The returned
-// pointer from data<T>() stays valid until that fd/type is detached or the
-// fd stops being monitored.
-template <class T>
-void attach(const file_descriptor &fd, T value) {
-  attach_impl(fd.raw(), typeid(T), std::any(std::move(value)));
-}
-
-// The mutable data attached to an fd of type T, or nullptr if none.
-template <class T>
-T *data(const file_descriptor &fd) {
-  return std::any_cast<T>(lookup_impl(fd.raw(), typeid(T)));
-}
-
-// Remove the data of type T attached to an fd (if any).
-template <class T>
-void detach(const file_descriptor &fd) {
-  detach_impl(fd.raw(), typeid(T));
-}
-
-// Register a resource with the IO system: it is tracked for cleanup, but
-// applications manage its lifetime. Unregister explicitly or rely on the
-// destructor calling unregister_resource(). See `io::resource` docs.
-void register_resource(resource *resource);
-
-// Unregister (remove tracking) this resource now; it must have been registered.
-void unregister_resource(resource *resource);
-
-// Logging (goes to stderr).
-void log(const std::string &message);
-
-// Exit the program with the given status code. Initiates delayed finalization
-// of the io-object, which delivers all pending output and releases resources
-// before calling ::exit(). Use this instead of returning from main or calling
-// exit() directly to ensure proper cleanup.
-[[noreturn]] void exit(int status);
-
-// ============================================================================
-// Event Handlers (TEDI pattern) — dispatch events to application callbacks.
-//
-// Applications register handlers for specific file descriptors; handle_events()
-// processes I/O and dispatches events to the appropriate handlers. This keeps
-// main loops simple: register handlers once, then just call handle_events().
-// ============================================================================
-
-// A handler callback that receives events and may emit new events.
-// Following the Funky pattern: handlers can return a list of events that
-// get immediately re-dispatched (e.g., raw READ -> protocol-level events).
-using EventHandler =
-    std::function<std::vector<std::unique_ptr<event>>(const event &)>;
-
-// Register a handler for events on a specific file descriptor.
-// The handler is called whenever events arrive for that fd.
-void register_handler(const file_descriptor &fd, EventHandler handler);
-
-// Register a handler filtered to ONE event type (Funky's
-// `register_handlers &io id TYPE = handler`): the handler only sees events
-// whose type_id matches. This lets library-level transforms (e.g. the
-// terminal's read->key scanner) and application handlers coexist on the
-// same fd — each registered for the type it consumes.
-void register_handler(const file_descriptor &fd, unsigned __int128 type_id,
-                      EventHandler handler);
-
-// Remove ALL handlers registered for a file descriptor.
-void unregister_handler(const file_descriptor &fd);
-
-// Funky filter semantics: transform events in place, removing consumed events
-// and keeping survivors. When a handler produces new events, those are
-// recursively re-dispatched through this same function, allowing multi-stage
-// transforms (READ → KEY_PRESS → further processing). Events with no matching
-// handler remain unchanged. If no handlers apply, the vector is left untouched.
-void handle_events(std::vector<std::unique_ptr<event>> &events);
-
-}  // namespace fkcpp::io
