@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include <fkcpp/io_object.hpp>  // io namespace + io::resource base
+#include <fkcpp/keys.hpp>       // KeyScanner for key_event transform
 #include <fkcpp/posix.hpp>      // terminal_attributes, file_descriptor
 
 namespace fkcpp::term {
@@ -70,6 +71,10 @@ class Terminal : public io::resource {
     // Is the device input attached to a terminal?
     bool is_input_terminal() const;
 
+    // Enable automatic key scanning: registers an internal READ handler
+    // that scans for keys and emits key_events for each detected key.
+    void enable_key_scanning();
+
   private:
     file_descriptor input_fd;
     file_descriptor output_fd;
@@ -83,6 +88,11 @@ class Terminal : public io::resource {
     int height_ = 24;
     int cursor_row_ = 1; // 1-based terminal row
     int cursor_col_ = 1; // 1-based terminal column
+
+    // Library-level key transform state: the scanner (with its buffering of
+    // split escape sequences) and whether enable_key_scanning() has run.
+    KeyScanner key_scanner_;
+    bool key_scanning_enabled_ = false;
 
     void query_size();
 };

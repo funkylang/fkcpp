@@ -70,8 +70,17 @@ class IoObject {
     // Initiate delayed finalization - called by io::exit().
     void initiate_exit();
 
-    // Event handlers (TEDI pattern)
+    // Event handlers (TEDI pattern). Multiple handlers may coexist on one
+    // fd, each optionally filtered to ONE event type (Funky's
+    // register_handlers &io id TYPE = handler): library transforms and
+    // application handlers live side by side.
+    struct HandlerEntry {
+      unsigned __int128 type_id; // 0 = match any type
+      EventHandler handler;
+    };
     void register_handler(const file_descriptor &fd, EventHandler handler);
+    void register_handler(const file_descriptor &fd,
+                          unsigned __int128 type_id, EventHandler handler);
     void unregister_handler(const file_descriptor &fd);
     void handle_events(double timeout);
 
@@ -112,8 +121,9 @@ class IoObject {
                               std::list<std::any>::iterator> >
     fd_data_index_;
 
-    // Per-fd event handlers (TEDI pattern)
-    std::unordered_map<file_descriptor, EventHandler> handlers_;
+    // Per-fd event handlers (TEDI pattern) — a list per fd because
+    // multiple type-filtered handlers can coexist (see HandlerEntry).
+    std::unordered_map<file_descriptor, std::vector<HandlerEntry> > handlers_;
 
     bool is_load_fd(const file_descriptor &fd) const;
     void service_load_read(const file_descriptor &fd);
@@ -165,37 +175,70 @@ void IoObject::unregister_resource(resource *resource) {
 }
 
 void IoObject::register_handler(const file_descriptor &fd, EventHandler handler) {
-  handlers_[fd] = std::move(handler);
+  handlers_[fd].push_back(HandlerEntry{0, std::move(handler)});
+}
+
+void IoObject::register_handler(const file_descriptor &fd,
+                                unsigned __int128 type_id, EventHandler handler) {
+  handlers_[fd].push_back(HandlerEntry{type_id, std::move(handler)});
 }
 
 void IoObject::unregister_handler(const file_descriptor &fd) {
   handlers_.erase(fd);
 }
 
+// Extract the routing fd from an event via type_id dispatch (key_event
+// carries its source fd; job events carry none).
+namespace {
+
+file_descriptor event_fd(const event &ev) {
+  switch (ev.type_id) {
+    case read_event_type_id:
+      return static_cast<const read_event *>(&ev)->fd;
+    case write_completed_event_type_id:
+      return static_cast<const write_completed_event *>(&ev)->fd;
+    case write_failed_event_type_id:
+      return static_cast<const write_failed_event *>(&ev)->fd;
+    case key_event_type_id:
+      return static_cast<const key_event *>(&ev)->fd;
+    default:
+      return posix::invalid_fd;
+  }
+}
+
+} // namespace
+
 void IoObject::handle_events(double timeout) {
   auto events = get_events(timeout);
 
-  // Dispatch each event to its handler
-  for (const auto& ev_ptr : events) {
-    const event& ev = *ev_ptr;
+  // Dispatch each event to its handler(s); handlers may return new events,
+  // which are immediately re-dispatched (Funky handler-results pattern).
+  std::vector<std::unique_ptr<event>> pending;
+  while (true) {
+    for (auto& ev_ptr : events) {
+      const event& ev = *ev_ptr;
 
-    // Find fd from the event type
-    file_descriptor fd = posix::invalid_fd;
-    if (auto* read = dynamic_cast<const read_event*>(&ev)) {
-      fd = read->fd;
-    } else if (auto* write_comp = dynamic_cast<const write_completed_event*>(&ev)) {
-      fd = write_comp->fd;
-    } else if (auto* write_fail = dynamic_cast<const write_failed_event*>(&ev)) {
-      fd = write_fail->fd;
-    }
+      file_descriptor fd = event_fd(ev);
+      if (!fd.valid()) continue;
 
-    // Look up and call the handler for this fd
-    if (fd.valid()) {
       auto it = handlers_.find(fd);
-      if (it != handlers_.end()) {
-        it->second(ev);
+      if (it == handlers_.end()) continue;
+
+      // Deliver to every handler registered for this fd; a handler with a
+      // type filter only receives its own type.
+      for (const auto& entry : it->second) {
+        if (entry.type_id != 0 && entry.type_id != ev.type_id) continue;
+        auto fresh_events = entry.handler(ev);
+        for (auto& fresh : fresh_events) {
+          pending.push_back(std::move(fresh));
+        }
       }
     }
+
+    // No handler produced new events: dispatching is done.
+    if (pending.empty()) break;
+    events = std::move(pending);
+    pending.clear();
   }
 }
 
@@ -605,6 +648,11 @@ void exit(int status) {
 // Event handlers (TEDI pattern)
 void register_handler(const file_descriptor& fd, EventHandler handler) {
   io_instance.register_handler(fd, std::move(handler));
+}
+
+void register_handler(const file_descriptor& fd,
+                      unsigned __int128 type_id, EventHandler handler) {
+  io_instance.register_handler(fd, type_id, std::move(handler));
 }
 
 void unregister_handler(const file_descriptor& fd) {

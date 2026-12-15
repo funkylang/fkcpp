@@ -5,6 +5,7 @@
 //  goes through the io object. See terminal.hpp and design doc section 11.
 //
 
+#include <fkcpp/key_scan.hpp>
 #include <fkcpp/terminal.hpp>
 
 #include <cstdlib> // getenv, atoi
@@ -78,6 +79,24 @@ void Terminal::query_size() {
 
 void Terminal::resize() {
   query_size();
+}
+
+void Terminal::enable_key_scanning() {
+  if (key_scanning_enabled_) return;
+  key_scanning_enabled_ = true;
+
+  // Start reading the input descriptor so read_events flow at all.
+  io::start_reading(input_fd);
+
+  // Library-level READ transform (Funky pattern): this handler is filtered
+  // to read_event on our input fd, feeds the bytes through the scanner, and
+  // RETURNS key_events — the dispatch loop re-delivers them to whatever
+  // handler the application registered for key_event. The application never
+  // parses raw bytes; all escape-sequence buffering lives in the scanner.
+  io::register_handler(input_fd, io::read_event_type_id,
+      [this](const io::event &ev) {
+        return scan_keys(key_scanner_, ev);
+      });
 }
 
 bool Terminal::is_input_terminal() const {

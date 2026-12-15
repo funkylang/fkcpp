@@ -4,6 +4,10 @@
 // state; EditWindow owns its document, word wrap, cursor,
 // and does flicker-free per-row re-rendering. No manual escape sequences.
 //
+// Key input follows the Funky handler pattern: Terminal::enable_key_scanning()
+// registers a library-level READ transform that decodes bytes into key_events;
+// this application only ever sees key_events - no raw-byte parsing here.
+//
 // Key bindings (handled inside WordWrapEditor via handle_key):
 //   Letters / numbers / punctuation - Insert character
 //   Backspace                       - Delete character to left
@@ -13,7 +17,6 @@
 // Exit with Ctrl+Q or ESC.
 #include <fkcpp/edit_window.hpp>
 #include <fkcpp/io_object.hpp>
-#include <fkcpp/keys.hpp>
 #include <fkcpp/terminal.hpp>
 #include <fkcpp/unicode.hpp>
 
@@ -40,46 +43,44 @@ int main() {
     io::exit(EXIT_FAILURE);
   }
 
-  io::start_reading(posix::stdin_fd);   // stdin
+  // Library-level key decoding: the Terminal registers a read_event
+  // transform that returns key_events (Funky pattern). The application
+  // handler below only ever sees key_events - no raw bytes here.
+  screen.enable_key_scanning();
 
   // Editable band grows downward from row 2; row 1 holds the title.
   term::EditWindow editor(&screen, screen.height(),
                           screen.height() - 1,
                           term::EditWindow::GrowDirection::Down);
 
-  term::KeyScanner scanner;
-
   // Initial frame: title, then an empty editor ready for input.
   screen.clear_screen();
-  screen.put("fkcpp editor — Ctrl+Q or ESC to quit", 1, 1);
+  screen.put("fkcpp editor - Ctrl+Q or ESC to quit", 1, 1);
   editor.render();
   editor.focus();   // show the native cursor in the edit area
 
   bool running = true;
 
-  // Register handler for stdin events using type_id switch (TEDI pattern)
-  io::register_handler(posix::stdin_fd, [&](const io::event& ev) {
+  // The application handler: type-filtered to key_event - no dynamic_cast,
+  // no raw-byte parsing (TEDI + Funky patterns).
+  io::register_handler(posix::stdin_fd, io::key_event_type_id,
+      [&editor, &running](const io::event& ev) -> std::vector<std::unique_ptr<io::event>> {
     switch (ev.type_id) {
-      case io::read_event_type_id: {
-        const auto* read = static_cast<const io::read_event*>(&ev);
-        if (read->fd != posix::stdin_fd) break;
-
-        const uint8_t* data = reinterpret_cast<const uint8_t*>(read->data.data());
-        for (const auto& key : scanner.feed(data, read->data.size())) {
-          if (key.kind == term::KeyEvent::Kind::Symbolic) {
-            if (key.symbolic_key == term::Key::ESCAPE ||
-                key.symbolic_key == term::Key::CTRL_Q) {
-              running = false;
-              break;
-            }
+      case io::key_event_type_id: {
+        const auto* ke = static_cast<const io::key_event*>(&ev);
+        if (ke->key.kind == term::KeyEvent::Kind::Symbolic) {
+          if (ke->key.symbolic_key == term::Key::ESCAPE ||
+              ke->key.symbolic_key == term::Key::CTRL_Q) {
+            running = false;
           }
-          editor.handle_key(key);   // re-renders on change
         }
+        editor.handle_key(ke->key);   // re-renders on change
         break;
       }
       default:
-        break;  // Ignore other event types
+        break;
     }
+    return {};  // no fresh events to re-dispatch
   });
 
   // Simple main loop - just handle events (TEDI pattern)

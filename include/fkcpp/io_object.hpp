@@ -33,10 +33,13 @@
 #include <fkcpp/io/write_failed_event.h>
 #include <fkcpp/io/job_completed_event.h>
 #include <fkcpp/io/job_failed_event.h>
+#include <fkcpp/io/key_event.h>
+#include <fkcpp/keys.hpp>
 
 namespace fkcpp::io {
 
 using fkcpp::posix::file_descriptor; // typed descriptor throughout the API
+using term::KeyEvent;                // key event data (from terminal layer)
 
 // ============================================================================
 // Job — a unit of asynchronous work (e.g. a file load).
@@ -178,6 +181,21 @@ struct job_failed_event : event {
   std::string error;
 };
 
+// A key was pressed (emitted by a library-level READ transform, e.g. the
+// terminal's key scanner). This is a higher-level event that abstracts away
+// raw byte scanning; the fd records where the key came from so dispatch can
+// route it like any other event.
+struct key_event : event {
+  file_descriptor fd; // the descriptor the key bytes arrived on
+  term::KeyEvent key; // the parsed key
+
+  // Constructor that calls base class with this event's type_id
+  key_event() : event(key_event_type_id), fd(posix::invalid_fd) {}
+
+  key_event(const file_descriptor& source, const term::KeyEvent& k)
+    : event(key_event_type_id), fd(source), key(k) {}
+};
+
 } // namespace fkcpp::io
 
 // Identity hashing for io::job (see class doc).
@@ -272,14 +290,25 @@ void log(const std::string &message);
 // main loops simple: register handlers once, then just call handle_events().
 // ============================================================================
 
-// A handler callback that receives events for processing.
-using EventHandler = std::function<void(const event&)>;
+// A handler callback that receives events and may emit new events.
+// Following the Funky pattern: handlers can return a list of events that
+// get immediately re-dispatched (e.g., raw READ -> protocol-level events).
+using EventHandler = std::function<std::vector<std::unique_ptr<event>>(const event&)>;
 
 // Register a handler for events on a specific file descriptor.
 // The handler is called whenever events arrive for that fd.
 void register_handler(const file_descriptor& fd, EventHandler handler);
 
-// Remove the handler registered for a file descriptor.
+// Register a handler filtered to ONE event type (Funky's
+// `register_handlers &io id TYPE = handler`): the handler only sees events
+// whose type_id matches. This lets library-level transforms (e.g. the
+// terminal's read->key scanner) and application handlers coexist on the
+// same fd — each registered for the type it consumes.
+void register_handler(const file_descriptor& fd,
+                      unsigned __int128 type_id,
+                      EventHandler handler);
+
+// Remove ALL handlers registered for a file descriptor.
 void unregister_handler(const file_descriptor& fd);
 
 // Process I/O and dispatch all pending events to their handlers.

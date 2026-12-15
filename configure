@@ -335,8 +335,9 @@ echo ".PHONY: libfkcpp-term"
 echo "libfkcpp-term: build/libfkcpp-term$DLL_EXTENSION"
 echo
 
-# object rule shared by both libraries
-echo 'build/%.o: src/%.cpp | build'
+# object rule shared by both libraries; the generated type-ID headers are
+# order-only prerequisites so a clean build regenerates them before compiling
+echo 'build/%.o: src/%.cpp | build $(GENERATED_TYPE_IDS)'
 echo "${TAB}\$(CXX) \$(CXXFLAGS) -c \$< -o \$@"
 echo
 

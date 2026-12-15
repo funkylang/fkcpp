@@ -40,6 +40,7 @@ CXXFLAGS = $(CXXSTD) $(WARN_FLAGS) $(PIC_FLAGS) $(OPT_FLAGS) \
 TYPE_ID_TEMPLATES = \
   include/fkcpp/io/job_completed_event.h.template \
   include/fkcpp/io/job_failed_event.h.template \
+  include/fkcpp/io/key_event.h.template \
   include/fkcpp/io/read_event.h.template \
   include/fkcpp/io/write_completed_event.h.template \
   include/fkcpp/io/write_failed_event.h.template \
@@ -76,7 +77,7 @@ libfkcpp-io: build/libfkcpp-io.so
 .PHONY: libfkcpp-term
 libfkcpp-term: build/libfkcpp-term.so
 
-build/%.o: src/%.cpp | build
+build/%.o: src/%.cpp | build $(GENERATED_TYPE_IDS)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 build:

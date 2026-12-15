@@ -1,0 +1,12 @@
+// @TYPE_NAME@.h — type ID for the io::@TYPE_NAME@ class
+// GENERATED from include/fkcpp/io/@TYPE_NAME@.h.template - do not edit.
+#pragma once
+
+namespace fkcpp::io {
+
+// Cryptographic hash of "@TYPE_NAME@" split into 64-bit parts to avoid warnings.
+// Combine as: (upper << 64) | lower
+inline constexpr unsigned __int128 @TYPE_NAME@_type_id = 
+    (static_cast<unsigned __int128>(0x@HASH_UPPER@ul) << 64) | 0x@HASH_LOWER@ul;
+
+} // namespace fkcpp::io
