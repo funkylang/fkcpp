@@ -6,7 +6,7 @@
 
 namespace fkcpp::term {
 
-// A symbolic key event (defined in keys.hpp); forward-declared here so the
+// KeyEvent is a lightweight struct (defined in keys.hpp); forward-declared here so the
 // editor API can be used without dragging the full header into every TU.
 struct KeyEvent;
 
@@ -57,7 +57,7 @@ class WordWrapEditor {
   Line visual_line(int y = -1) const;
 
   // Process one key event; returns true when document or cursor changed.
-  bool handle_key(const KeyEvent& key);
+  bool handle_key(const KeyEvent* key);
 
  private:
   // Cursor movement.

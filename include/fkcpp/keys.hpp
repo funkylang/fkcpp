@@ -7,6 +7,8 @@
 #include <string_view>
 #include <vector>
 
+#include <fkcpp/io_object.hpp>  // for io::event base class
+
 namespace fkcpp::term {
 
 // Key codes are simple integers:
@@ -105,28 +107,21 @@ namespace KC {
 // Key type alias for clarity
 using Key = int;
 
-// A single parsed key event: a key code (Unicode or symbolic) with optional
-// window dimensions for NEW_WINDOW_SIZE events.
-struct KeyEvent {
-  Key key = 0;
+// KeyEvent is a proper event that carries key information.
+// It derives from io::event so it can flow through the event system,
+// and contains the parsed key code plus optional window dimensions.
+struct KeyEvent : io::event {
+  Key code = 0;           // Unicode code point or symbolic key (KC::*)
+  int window_width = 0;   // for NEW_WINDOW_SIZE events
+  int window_height = 0;  // for NEW_WINDOW_SIZE events
+
+  // Constructor that calls base class with this event's type_id
+  KeyEvent() : io::event(io::key_event_type_id) {}
   
-  // Window geometry carried by NEW_WINDOW_SIZE events (width, height).
-  int window_width = 0;
-  int window_height = 0;
+  explicit KeyEvent(Key k) : io::event(io::key_event_type_id), code(k) {}
 
-  KeyEvent() = default;
-  explicit KeyEvent(Key k) : key(k) {}
-
-  bool is_symbolic() const { return key > UNICODE_MAX; }
-  bool is_printable() const { return key >= 0 && key <= UNICODE_MAX; }
-
-  bool operator==(const KeyEvent& other) const {
-    return key == other.key &&
-           window_width == other.window_width &&
-           window_height == other.window_height;
-  }
-  
-  bool operator==(Key k) const { return key == k; }
+  bool is_symbolic() const { return code > UNICODE_MAX; }
+  bool is_printable() const { return code >= 0 && code <= UNICODE_MAX; }
 };
 
 // Converts raw terminal input bytes (UTF-8) into symbolic keys and printable

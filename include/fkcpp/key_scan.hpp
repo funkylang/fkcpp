@@ -17,9 +17,9 @@
 
 namespace fkcpp::term {
 
-// The transform handler: feed raw read events, get key_events back.
-// Registered on the input fd for read_event; the returned key_events are
-// re-dispatched by io::handle_events to the key_event handler.
+// The transform handler: feed raw read events, get KeyEvent back.
+// Registered on the input fd for read_event; the returned KeyEvents are
+// re-dispatched by io::handle_events to handlers registered for that event type.
 inline std::vector<std::unique_ptr<io::event>> scan_keys(KeyScanner &scanner,
                                                          const io::event &ev) {
   std::vector<std::unique_ptr<io::event>> out;
@@ -28,10 +28,13 @@ inline std::vector<std::unique_ptr<io::event>> scan_keys(KeyScanner &scanner,
     case io::read_event_type_id: {
       const auto *read = static_cast<const io::read_event *>(&ev);
       if (!read->fd.valid()) break;
-      for (const auto &key : scanner.feed(
-             reinterpret_cast<const uint8_t *>(read->data.data()),
-             read->data.size())) {
-        out.push_back(std::make_unique<io::key_event>(read->fd, key));
+      // KeyScanner now returns KeyEvent directly (which derives from io::event),
+      // so we just move them into the output vector.
+      auto keys = scanner.feed(
+          reinterpret_cast<const uint8_t *>(read->data.data()),
+          read->data.size());
+      for (auto &key : keys) {
+        out.push_back(std::make_unique<KeyEvent>(std::move(key)));
       }
       break;
     }

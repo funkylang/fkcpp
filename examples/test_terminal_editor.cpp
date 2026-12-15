@@ -48,7 +48,7 @@ int main() {
 
       for (const auto& key : keys) {
         // Check for exit key (Ctrl+Q)
-        if (key.key == term::KC::CTRL_Q) {
+        if (key.code == term::KC::CTRL_Q) {
           running = false;
           break;
         }

@@ -162,7 +162,7 @@ void EditWindow::resize() {
   render();
 }
 
-bool EditWindow::handle_key(const KeyEvent& key) {
+bool EditWindow::handle_key(const KeyEvent* key) {
   // Delegate to editor, update scroll if needed, re-render
   bool changed = editor_.handle_key(key);
   

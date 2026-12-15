@@ -21,7 +21,7 @@ class EditWindow {
              GrowDirection grow = GrowDirection::Up);
 
   // Key handling - returns true if document/cursor changed
-  bool handle_key(const KeyEvent& key);
+  bool handle_key(const KeyEvent* key);
 
   // Rendering - updates only changed rows (flicker-free)
   void render();

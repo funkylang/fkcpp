@@ -17,6 +17,7 @@
 //   Arrow keys                      - Move cursor
 //
 // Exit with Ctrl+Q or ESC.
+#include <fkcpp/downcast.hpp>
 #include <fkcpp/edit_window.hpp>
 #include <fkcpp/io_object.hpp>
 #include <fkcpp/terminal.hpp>
@@ -68,16 +69,15 @@ int main() {
     auto events = io::get_events();
     io::handle_events(events);  // filters in place
     
-    // Iterate over survivors (key_events pass through — no handler consumed them).
-    for (auto& ev_ptr : events) {
-      switch (ev_ptr->type_id) {
+    // Iterate over survivors (KeyEvents pass through — no handler consumed them).
+    for (auto& event : events) {
+      switch (event->type_id) {
         case io::key_event_type_id: {
-          const auto* ke = static_cast<const io::key_event*>(ev_ptr.get());
-          if (ke->key.key == term::KC::ESCAPE ||
-              ke->key.key == term::KC::CTRL_Q) {
+          const auto* event = downcast<term::KeyEvent>(event);  // Shadows outer, same object
+          if (event->code == term::KC::ESCAPE || event->code == term::KC::CTRL_Q) {
             running = false;
           }
-          editor.handle_key(ke->key);   // re-renders on change
+          editor.handle_key(event);   // Pass pointer directly
           break;
         }
         default:

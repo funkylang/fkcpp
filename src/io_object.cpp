@@ -192,8 +192,7 @@ void IoObject::unregister_handler(const file_descriptor &fd) {
   handlers_.erase(fd);
 }
 
-// Extract the routing fd from an event via type_id dispatch (key_event
-// carries its source fd; job events carry none).
+// Extract the routing fd from an event via type_id dispatch.
 namespace {
 
 file_descriptor event_fd(const event &ev) {
@@ -204,9 +203,8 @@ file_descriptor event_fd(const event &ev) {
       return static_cast<const write_completed_event *>(&ev)->fd;
     case write_failed_event_type_id:
       return static_cast<const write_failed_event *>(&ev)->fd;
-    case key_event_type_id:
-      return static_cast<const key_event *>(&ev)->fd;
     default:
+      // KeyEvent and job events don't carry fd (they're produced by handlers)
       return posix::invalid_fd;
   }
 }

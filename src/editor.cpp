@@ -326,14 +326,16 @@ bool WordWrapEditor::cursor_down() {
 // -- key handling -----------------------------------------------------------
 
 // Process one key; returns true when document or cursor changed.
-bool WordWrapEditor::handle_key(const KeyEvent& key) {
-  if (key.is_printable()) {
+bool WordWrapEditor::handle_key(const KeyEvent* key) {
+  if (!key) return false;
+  
+  if (key->is_printable()) {
     // A printable single character inserts itself; the scanner never emits
     // control characters as Printable.
-    return insert_char(key.key);
+    return insert_char(key->code);
   }
 
-  switch (key.key) {
+  switch (key->code) {
     case KC::RETURN:
       return insert_newline();
     case KC::BACKSPACE:

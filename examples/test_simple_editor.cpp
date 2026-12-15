@@ -58,13 +58,13 @@ int main() {
 
       for (const auto& key : keys) {
         if (key.is_symbolic()) {
-          if (key.key == term::KC::CTRL_Q ||
-              key.key == term::KC::ESCAPE) {
+          if (key.code == term::KC::CTRL_Q ||
+              key.code == term::KC::ESCAPE) {
             running = false;
             break;
           }
-          if (key.key == term::KC::BACKSPACE ||
-              key.key == term::KC::CTRL_BACKSPACE) {
+          if (key.code == term::KC::BACKSPACE ||
+              key.code == term::KC::CTRL_BACKSPACE) {
             if (!text.empty()) {
               int w = unicode::char_width(text.back());
               text.pop_back();
@@ -73,8 +73,8 @@ int main() {
             changed = true;
           }
         } else if (key.is_printable()) {
-          text.push_back(key.key);
-          cursor_col += unicode::char_width(key.key);
+          text.push_back(key.code);
+          cursor_col += unicode::char_width(key.code);
           changed = true;
         }
       }

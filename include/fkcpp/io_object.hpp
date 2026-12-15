@@ -34,12 +34,14 @@
 #include <fkcpp/io/job_completed_event.h>
 #include <fkcpp/io/job_failed_event.h>
 #include <fkcpp/io/key_event.h>
-#include <fkcpp/keys.hpp>
+
+namespace fkcpp::term {
+  struct KeyEvent;  // Forward declaration - defined in keys.hpp
+}
 
 namespace fkcpp::io {
 
 using fkcpp::posix::file_descriptor; // typed descriptor throughout the API
-using term::KeyEvent;                // key event data (from terminal layer)
 
 // ============================================================================
 // Job — a unit of asynchronous work (e.g. a file load).
@@ -181,20 +183,8 @@ struct job_failed_event : event {
   std::string error;
 };
 
-// A key was pressed (emitted by a library-level READ transform, e.g. the
-// terminal's key scanner). This is a higher-level event that abstracts away
-// raw byte scanning; the fd records where the key came from so dispatch can
-// route it like any other event.
-struct key_event : event {
-  file_descriptor fd; // the descriptor the key bytes arrived on
-  term::KeyEvent key; // the parsed key
-
-  // Constructor that calls base class with this event's type_id
-  key_event() : event(key_event_type_id), fd(posix::invalid_fd) {}
-
-  key_event(const file_descriptor& source, const term::KeyEvent& k)
-    : event(key_event_type_id), fd(source), key(k) {}
-};
+// Legacy key_event wrapper removed - use term::KeyEvent directly.
+// KeyEvent is defined in fkcpp/keys.hpp and derives from io::event.
 
 } // namespace fkcpp::io
 
