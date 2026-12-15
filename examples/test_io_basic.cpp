@@ -9,12 +9,15 @@ using namespace fkcpp;
 int main() {
   std::cout << "Testing fkcpp-io library..." << std::endl;
 
+  // Create IoObject instance (convention: named "io")
+  io::IoObject io;
+
   // Test basic write function.
-  io::write("Hello, World! ");
+  io.write("Hello, World! ");
 
   // Get events (this will execute the queued write), dispatching each by its
   // concrete type via dynamic_cast.
-  auto events = io::get_events(0.1);  // 100ms timeout
+  auto events = io.get_events();
 
   for (const auto& event : events) {
     std::cout << "Event received: ";
@@ -34,11 +37,6 @@ int main() {
     }
     std::cout << std::endl;
   }
-
-  // Test terminal size query.
-  int width, height;
-  term::get_terminal_size(width, height);
-  std::cout << "Terminal size: " << width << "x" << height << std::endl;
 
   std::cout << "Basic I/O test completed successfully!" << std::endl;
 
