@@ -47,9 +47,8 @@ int main() {
       auto keys = scanner.feed(data, read->data.size());
 
       for (const auto& key : keys) {
-        // Check for exit key (Ctrl+Q = 0x11)
-        if (key.kind == term::KeyEvent::Kind::Symbolic &&
-            key.symbolic_key == term::Key::CTRL_Q) {
+        // Check for exit key (Ctrl+Q)
+        if (key.key == term::KC::CTRL_Q) {
           running = false;
           break;
         }

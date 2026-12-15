@@ -40,8 +40,8 @@ int main() {
   // Test 2: Insert character
   {
     WordWrapEditor editor(80);
-    editor.handle_key(KeyEvent::make_printable(U'h'));
-    editor.handle_key(KeyEvent::make_printable(U'i'));
+    editor.handle_key(KeyEvent(U'h'));
+    editor.handle_key(KeyEvent(U'i'));
     
     bool test2 = editor.text().size() == 2 && 
                  editor.cursor_x() == 2 && 
@@ -54,10 +54,10 @@ int main() {
   // Test 3: Cursor movement right
   {
     WordWrapEditor editor(80);
-    editor.handle_key(KeyEvent::make_printable(U'a'));
+    editor.handle_key(KeyEvent(U'a'));
     
     int old_x = editor.cursor_x();
-    editor.handle_key(KeyEvent::make_symbolic(Key::CURSOR_RIGHT));
+    editor.handle_key(KeyEvent(KC::CURSOR_RIGHT));
     
     bool test3 = editor.cursor_x() == old_x + 1;
     std::cout << "\nTest 3: Cursor right" << std::endl;
@@ -68,14 +68,14 @@ int main() {
   // Test 4: Delete left (backspace)
   {
     WordWrapEditor editor(80);
-    editor.handle_key(KeyEvent::make_printable(U'a'));
+    editor.handle_key(KeyEvent(U'a'));
     
     std::cout << "\nTest 4: Delete left" << std::endl;
     std::cout << "  After 'a': text.size=" << editor.text().size() 
               << ", cursor=(" << editor.cursor_x() << "," << editor.cursor_y() << ")" << std::endl;
     
     size_t before_size = editor.text().size();
-    bool changed = editor.handle_key(KeyEvent::make_symbolic(Key::BACKSPACE));
+    bool changed = editor.handle_key(KeyEvent(KC::BACKSPACE));
     
     std::cout << "  After backspace: text.size=" << editor.text().size() 
               << ", changed=" << (changed ? "true" : "false") << std::endl;
@@ -88,10 +88,10 @@ int main() {
   // Test 5: New line insertion
   {
     WordWrapEditor editor(80);
-    editor.handle_key(KeyEvent::make_printable(U'a'));
+    editor.handle_key(KeyEvent(U'a'));
     
     size_t before_lines = editor.lines().size();
-    editor.handle_key(KeyEvent::make_symbolic(Key::RETURN));
+    editor.handle_key(KeyEvent(KC::RETURN));
     
     bool test5 = editor.lines().size() > before_lines;
     std::cout << "\nTest 5: Insert newline" << std::endl;

@@ -73,11 +73,9 @@ int main() {
       switch (ev_ptr->type_id) {
         case io::key_event_type_id: {
           const auto* ke = static_cast<const io::key_event*>(ev_ptr.get());
-          if (ke->key.kind == term::KeyEvent::Kind::Symbolic) {
-            if (ke->key.symbolic_key == term::Key::ESCAPE ||
-                ke->key.symbolic_key == term::Key::CTRL_Q) {
-              running = false;
-            }
+          if (ke->key.key == term::KC::ESCAPE ||
+              ke->key.key == term::KC::CTRL_Q) {
+            running = false;
           }
           editor.handle_key(ke->key);   // re-renders on change
           break;

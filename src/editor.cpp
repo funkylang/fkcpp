@@ -330,39 +330,39 @@ bool WordWrapEditor::handle_key(const KeyEvent& key) {
   if (key.is_printable()) {
     // A printable single character inserts itself; the scanner never emits
     // control characters as Printable.
-    return insert_char(key.character);
+    return insert_char(key.key);
   }
 
-  switch (key.symbolic_key) {
-    case Key::RETURN:
+  switch (key.key) {
+    case KC::RETURN:
       return insert_newline();
-    case Key::BACKSPACE:
+    case KC::BACKSPACE:
       return delete_left();
-    case Key::DELETE:
-    case Key::CTRL_D:
+    case KC::DELETE:
+    case KC::CTRL_D:
       return delete_right();
-    case Key::CTRL_BACKSPACE:
+    case KC::CTRL_BACKSPACE:
       return delete_to_line_start();
-    case Key::CTRL_DELETE:
+    case KC::CTRL_DELETE:
       return delete_to_line_end();
-    case Key::CTRL_K:
+    case KC::CTRL_K:
       return delete_line();
-    case Key::CURSOR_LEFT:
-    case Key::SHIFT_CURSOR_LEFT:
+    case KC::CURSOR_LEFT:
+    case KC::SHIFT_CURSOR_LEFT:
       return move_left();
-    case Key::CURSOR_RIGHT:
-    case Key::SHIFT_CURSOR_RIGHT:
+    case KC::CURSOR_RIGHT:
+    case KC::SHIFT_CURSOR_RIGHT:
       return move_right();
-    case Key::CURSOR_UP:
-    case Key::SHIFT_CURSOR_UP:
+    case KC::CURSOR_UP:
+    case KC::SHIFT_CURSOR_UP:
       return cursor_up();
-    case Key::CURSOR_DOWN:
-    case Key::SHIFT_CURSOR_DOWN:
+    case KC::CURSOR_DOWN:
+    case KC::SHIFT_CURSOR_DOWN:
       return cursor_down();
-    case Key::HOME:
+    case KC::HOME:
       cursor_x_ = 0;
       return true;
-    case Key::END:
+    case KC::END:
       // Python uses len(line.text): the character count.
       cursor_x_ = static_cast<int>(visual_line().text.size());
       return true;

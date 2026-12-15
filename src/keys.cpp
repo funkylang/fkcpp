@@ -12,133 +12,133 @@ namespace {
 
 // Control-character map (0x00..0x1A) matching Python's CTRL_KEYS.
 const Key kControlKeys[0x1B] = {
-    Key::CTRL_SPACE,         // 0x00
-    Key::CTRL_A,             // 0x01
-    Key::CTRL_B,             // 0x02
-    Key::CTRL_C,             // 0x03
-    Key::CTRL_D,             // 0x04
-    Key::CTRL_E,             // 0x05
-    Key::CTRL_F,             // 0x06
-    Key::CTRL_G,             // 0x07
-    Key::CTRL_BACKSPACE,     // 0x08
-    Key::TABULATOR,          // 0x09
-    Key::CTRL_J,             // 0x0A
-    Key::CTRL_K,             // 0x0B
-    Key::CTRL_L,             // 0x0C
-    Key::CTRL_M,             // 0x0D
-    Key::CTRL_N,             // 0x0E
-    Key::CTRL_O,             // 0x0F
-    Key::CTRL_P,             // 0x10
-    Key::CTRL_Q,             // 0x11
-    Key::CTRL_R,             // 0x12
-    Key::CTRL_S,             // 0x13
-    Key::CTRL_T,             // 0x14
-    Key::CTRL_U,             // 0x15
-    Key::CTRL_V,             // 0x16
-    Key::CTRL_W,             // 0x17
-    Key::CTRL_X,             // 0x18
-    Key::CTRL_Y,             // 0x19
-    Key::CTRL_Z,             // 0x1A
+    KC::CTRL_SPACE,         // 0x00
+    KC::CTRL_A,             // 0x01
+    KC::CTRL_B,             // 0x02
+    KC::CTRL_C,             // 0x03
+    KC::CTRL_D,             // 0x04
+    KC::CTRL_E,             // 0x05
+    KC::CTRL_F,             // 0x06
+    KC::CTRL_G,             // 0x07
+    KC::CTRL_BACKSPACE,     // 0x08
+    KC::TABULATOR,          // 0x09
+    KC::CTRL_J,             // 0x0A
+    KC::CTRL_K,             // 0x0B
+    KC::CTRL_L,             // 0x0C
+    KC::CTRL_M,             // 0x0D
+    KC::CTRL_N,             // 0x0E
+    KC::CTRL_O,             // 0x0F
+    KC::CTRL_P,             // 0x10
+    KC::CTRL_Q,             // 0x11
+    KC::CTRL_R,             // 0x12
+    KC::CTRL_S,             // 0x13
+    KC::CTRL_T,             // 0x14
+    KC::CTRL_U,             // 0x15
+    KC::CTRL_V,             // 0x16
+    KC::CTRL_W,             // 0x17
+    KC::CTRL_X,             // 0x18
+    KC::CTRL_Y,             // 0x19
+    KC::CTRL_Z,             // 0x1A
 };
 
 // Simple escape sequences: (sequence-without-ESC -> key), first match wins.
 const std::pair<std::string_view, Key> kSimpleEscapeSequences[] = {
-    {" ",   Key::ALT_SPACE},
-    {"\r",  Key::ALT_RETURN},
-    {"\x01", Key::CTRL_ALT_A},
-    {"\x02", Key::CTRL_ALT_B},
-    {"\x03", Key::CTRL_ALT_C},
-    {"\x04", Key::CTRL_ALT_D},
-    {"\x05", Key::CTRL_ALT_E},
-    {"\x06", Key::CTRL_ALT_F},
-    {"\x07", Key::CTRL_ALT_G},
-    {"\t",   Key::CTRL_ALT_I},
-    {"\n",   Key::CTRL_ALT_J},
-    {"\x0b", Key::CTRL_ALT_K},
-    {"\x0c", Key::CTRL_ALT_L},
-    {"OA",   Key::CURSOR_UP},
-    {"OB",   Key::CURSOR_DOWN},
-    {"OC",   Key::CURSOR_RIGHT},
-    {"OD",   Key::CURSOR_LEFT},
-    {"OF",   Key::END},
-    {"OH",   Key::HOME},
-    {"OP",   Key::F1},
-    {"OQ",   Key::F2},
-    {"OR",   Key::F3},
-    {"OS",   Key::F4},
-    {"a",    Key::ALT_A},
-    {"b",    Key::ALT_B},
-    {"c",    Key::ALT_C},
-    {"d",    Key::ALT_D},
-    {"e",    Key::ALT_E},
-    {"f",    Key::ALT_F},
-    {"g",    Key::ALT_G},
-    {"h",    Key::ALT_H},
-    {"i",    Key::ALT_I},
-    {"j",    Key::ALT_J},
-    {"k",    Key::ALT_K},
-    {"l",    Key::ALT_L},
-    {"m",    Key::ALT_M},
-    {"n",    Key::ALT_N},
-    {"o",    Key::ALT_O},
-    {"p",    Key::ALT_P},
-    {"q",    Key::ALT_Q},
-    {"r",    Key::ALT_R},
-    {"s",    Key::ALT_S},
-    {"t",    Key::ALT_T},
-    {"u",    Key::ALT_U},
-    {"v",    Key::ALT_V},
-    {"w",    Key::ALT_W},
-    {"x",    Key::ALT_X},
-    {"y",    Key::ALT_Y},
-    {"z",    Key::ALT_Z},
-    {"\x7f", Key::ALT_BACKSPACE},
+    {" ",   KC::ALT_SPACE},
+    {"\r",  KC::ALT_RETURN},
+    {"\x01", KC::CTRL_ALT_A},
+    {"\x02", KC::CTRL_ALT_B},
+    {"\x03", KC::CTRL_ALT_C},
+    {"\x04", KC::CTRL_ALT_D},
+    {"\x05", KC::CTRL_ALT_E},
+    {"\x06", KC::CTRL_ALT_F},
+    {"\x07", KC::CTRL_ALT_G},
+    {"\t",   KC::CTRL_ALT_I},
+    {"\n",   KC::CTRL_ALT_J},
+    {"\x0b", KC::CTRL_ALT_K},
+    {"\x0c", KC::CTRL_ALT_L},
+    {"OA",   KC::CURSOR_UP},
+    {"OB",   KC::CURSOR_DOWN},
+    {"OC",   KC::CURSOR_RIGHT},
+    {"OD",   KC::CURSOR_LEFT},
+    {"OF",   KC::END},
+    {"OH",   KC::HOME},
+    {"OP",   KC::F1},
+    {"OQ",   KC::F2},
+    {"OR",   KC::F3},
+    {"OS",   KC::F4},
+    {"a",    KC::ALT_A},
+    {"b",    KC::ALT_B},
+    {"c",    KC::ALT_C},
+    {"d",    KC::ALT_D},
+    {"e",    KC::ALT_E},
+    {"f",    KC::ALT_F},
+    {"g",    KC::ALT_G},
+    {"h",    KC::ALT_H},
+    {"i",    KC::ALT_I},
+    {"j",    KC::ALT_J},
+    {"k",    KC::ALT_K},
+    {"l",    KC::ALT_L},
+    {"m",    KC::ALT_M},
+    {"n",    KC::ALT_N},
+    {"o",    KC::ALT_O},
+    {"p",    KC::ALT_P},
+    {"q",    KC::ALT_Q},
+    {"r",    KC::ALT_R},
+    {"s",    KC::ALT_S},
+    {"t",    KC::ALT_T},
+    {"u",    KC::ALT_U},
+    {"v",    KC::ALT_V},
+    {"w",    KC::ALT_W},
+    {"x",    KC::ALT_X},
+    {"y",    KC::ALT_Y},
+    {"z",    KC::ALT_Z},
+    {"\x7f", KC::ALT_BACKSPACE},
 };
 
 // CSI sequences (body between ESC[ and the final byte -> key).
 const std::pair<std::string_view, Key> kCsiSequences[] = {
-    {"A",     Key::CURSOR_UP},
-    {"B",     Key::CURSOR_DOWN},
-    {"C",     Key::CURSOR_RIGHT},
-    {"D",     Key::CURSOR_LEFT},
-    {"F",     Key::END},
-    {"4~",    Key::END},        // for the "screen" utility
-    {"H",     Key::HOME},
-    {"1~",    Key::HOME},       // for the "screen" utility
-    {"2~",    Key::INSERT},
-    {"3~",    Key::DELETE},
-    {"5~",    Key::PAGE_UP},
-    {"6~",    Key::PAGE_DOWN},
-    {"15~",   Key::F5},
-    {"17~",   Key::F6},
-    {"18~",   Key::F7},
-    {"19~",   Key::F8},
-    {"20~",   Key::F9},
-    {"21~",   Key::F10},
-    {"23~",   Key::F11},
-    {"24~",   Key::F12},
-    {"Z",     Key::SHIFT_TABULATOR},
-    {"1;2A",  Key::SHIFT_CURSOR_UP},
-    {"1;2B",  Key::SHIFT_CURSOR_DOWN},
-    {"1;2C",  Key::SHIFT_CURSOR_RIGHT},
-    {"1;2D",  Key::SHIFT_CURSOR_LEFT},
-    {"1;2F",  Key::SHIFT_END},
-    {"1;2H",  Key::SHIFT_HOME},
-    {"5;2~",  Key::SHIFT_PAGE_UP},
-    {"6;2~",  Key::SHIFT_PAGE_DOWN},
-    {"3;2~",  Key::SHIFT_DELETE},
-    {"1;2P",  Key::SHIFT_F1},
-    {"1;2Q",  Key::SHIFT_F2},
-    {"1;2R",  Key::SHIFT_F3},
-    {"1;2S",  Key::SHIFT_F4},
-    {"15;2~", Key::SHIFT_F5},
-    {"17;2~", Key::SHIFT_F6},
-    {"18;2~", Key::SHIFT_F7},
-    {"19;2~", Key::SHIFT_F8},
-    {"20;2~", Key::SHIFT_F9},
-    {"21;2~", Key::SHIFT_F10},
-    {"23;2~", Key::SHIFT_F11},
-    {"24;2~", Key::SHIFT_F12},
+    {"A",     KC::CURSOR_UP},
+    {"B",     KC::CURSOR_DOWN},
+    {"C",     KC::CURSOR_RIGHT},
+    {"D",     KC::CURSOR_LEFT},
+    {"F",     KC::END},
+    {"4~",    KC::END},        // for the "screen" utility
+    {"H",     KC::HOME},
+    {"1~",    KC::HOME},       // for the "screen" utility
+    {"2~",    KC::INSERT},
+    {"3~",    KC::DELETE},
+    {"5~",    KC::PAGE_UP},
+    {"6~",    KC::PAGE_DOWN},
+    {"15~",   KC::F5},
+    {"17~",   KC::F6},
+    {"18~",   KC::F7},
+    {"19~",   KC::F8},
+    {"20~",   KC::F9},
+    {"21~",   KC::F10},
+    {"23~",   KC::F11},
+    {"24~",   KC::F12},
+    {"Z",     KC::SHIFT_TABULATOR},
+    {"1;2A",  KC::SHIFT_CURSOR_UP},
+    {"1;2B",  KC::SHIFT_CURSOR_DOWN},
+    {"1;2C",  KC::SHIFT_CURSOR_RIGHT},
+    {"1;2D",  KC::SHIFT_CURSOR_LEFT},
+    {"1;2F",  KC::SHIFT_END},
+    {"1;2H",  KC::SHIFT_HOME},
+    {"5;2~",  KC::SHIFT_PAGE_UP},
+    {"6;2~",  KC::SHIFT_PAGE_DOWN},
+    {"3;2~",  KC::SHIFT_DELETE},
+    {"1;2P",  KC::SHIFT_F1},
+    {"1;2Q",  KC::SHIFT_F2},
+    {"1;2R",  KC::SHIFT_F3},
+    {"1;2S",  KC::SHIFT_F4},
+    {"15;2~", KC::SHIFT_F5},
+    {"17;2~", KC::SHIFT_F6},
+    {"18;2~", KC::SHIFT_F7},
+    {"19;2~", KC::SHIFT_F8},
+    {"20;2~", KC::SHIFT_F9},
+    {"21;2~", KC::SHIFT_F10},
+    {"23;2~", KC::SHIFT_F11},
+    {"24;2~", KC::SHIFT_F12},
 };
 
 bool is_csi_terminator(char ch) {
@@ -181,14 +181,14 @@ std::vector<KeyEvent> KeyScanner::feed(const uint8_t* data, std::size_t length) 
 
 std::optional<KeyEvent> KeyScanner::process_regular_char(char32_t code_point) {
   if (code_point == '\r') {
-    return KeyEvent::make_symbolic(Key::RETURN);
+    return KeyEvent(KC::RETURN);
   }
   if (code_point == backspace_character_) {
-    return KeyEvent::make_symbolic(Key::BACKSPACE);
+    return KeyEvent(KC::BACKSPACE);
   }
   // Terminals that swap BACKSPACE and CTRL_BACKSPACE.
   if (code_point == 0x7F) {
-    return KeyEvent::make_symbolic(Key::CTRL_BACKSPACE);
+    return KeyEvent(KC::CTRL_BACKSPACE);
   }
   if (code_point == 0x1B) {
     expecting_escape_ = true;
@@ -199,7 +199,7 @@ std::optional<KeyEvent> KeyScanner::process_regular_char(char32_t code_point) {
 
   // Control characters 0x00..0x1A map to CTRL_KEYS.
   if (code_point <= 0x1A) {
-    return KeyEvent::make_symbolic(kControlKeys[code_point]);
+    return KeyEvent(kControlKeys[code_point]);
   }
 
   // Skip unprintable and zero-width combining characters.
@@ -210,7 +210,7 @@ std::optional<KeyEvent> KeyScanner::process_regular_char(char32_t code_point) {
     return std::nullopt;
   }
 
-  return KeyEvent::make_printable(code_point);
+  return KeyEvent(code_point);
 }
 
 std::optional<KeyEvent> KeyScanner::process_esc_char(char32_t code_point) {
@@ -228,16 +228,19 @@ std::optional<KeyEvent> KeyScanner::process_esc_char(char32_t code_point) {
           std::string_view(escape_buffer_).substr(1);
       int width = 0, height = 0;
       Key key = resolve_csi_sequence(body, &width, &height);
-      if (key == Key::NEW_WINDOW_SIZE) {
+      if (key == KC::NEW_WINDOW_SIZE) {
         expecting_escape_ = false;   // sequence complete
-        return KeyEvent::make_window_size(width, height);
+        KeyEvent ev(KC::NEW_WINDOW_SIZE);
+        ev.window_width = width;
+        ev.window_height = height;
+        return ev;
       }
       // Clear state even when the sequence is unknown so we stay in sync.
       escape_buffer_.clear();
       in_csi_mode_ = false;
       expecting_escape_ = false;   // sequence complete
-      if (key != Key::NONE) {
-        return KeyEvent::make_symbolic(key);
+      if (key != 0) {
+        return KeyEvent(key);
       }
       return std::nullopt;   // unrecognised CSI: drop
     }
@@ -250,7 +253,7 @@ std::optional<KeyEvent> KeyScanner::process_esc_char(char32_t code_point) {
       escape_buffer_.clear();
       in_csi_mode_ = false;
       expecting_escape_ = false;   // sequence complete
-      return KeyEvent::make_symbolic(entry.second);
+      return KeyEvent(entry.second);
     }
   }
 
@@ -273,7 +276,7 @@ Key KeyScanner::resolve_csi_sequence(std::string_view seq_body,
     if (sep != std::string_view::npos) {
       *out_height = std::atoi(middle.substr(0, sep).data());
       *out_width = std::atoi(middle.substr(sep + 1).data());
-      return Key::NEW_WINDOW_SIZE;
+      return KC::NEW_WINDOW_SIZE;
     }
   }
   for (const auto& entry : kCsiSequences) {
@@ -281,7 +284,7 @@ Key KeyScanner::resolve_csi_sequence(std::string_view seq_body,
       return entry.second;
     }
   }
-  return Key::NONE;   // unknown sequences are dropped silently
+  return 0;   // unknown sequences are dropped silently
 }
 
 std::vector<KeyEvent> extract_keys(

@@ -81,16 +81,16 @@ int main(int argc, char** argv) {
 
     switch (op) {
       case 'W': editor.set_max_width(std::atoi(arg.c_str())); break;
-      case 'C': editor.handle_key(KeyEvent::make_printable((char32_t)std::strtol(arg.c_str(), nullptr, 16))); break;
-      case 'N': editor.handle_key(KeyEvent::make_symbolic(Key::RETURN)); break;
-      case 'B': editor.handle_key(KeyEvent::make_symbolic(Key::BACKSPACE)); break;
-      case 'D': editor.handle_key(KeyEvent::make_symbolic(Key::DELETE)); break;
-      case 'L': editor.handle_key(KeyEvent::make_symbolic(Key::CURSOR_LEFT)); break;
-      case 'R': editor.handle_key(KeyEvent::make_symbolic(Key::CURSOR_RIGHT)); break;
-      case 'U': editor.handle_key(KeyEvent::make_symbolic(Key::CURSOR_UP)); break;
-      case 'K': editor.handle_key(KeyEvent::make_symbolic(Key::CURSOR_DOWN)); break;
-      case 'H': editor.handle_key(KeyEvent::make_symbolic(Key::HOME)); break;
-      case 'E': editor.handle_key(KeyEvent::make_symbolic(Key::END)); break;
+      case 'C': editor.handle_key(KeyEvent((char32_t)std::strtol(arg.c_str(), nullptr, 16))); break;
+      case 'N': editor.handle_key(KeyEvent(KC::RETURN)); break;
+      case 'B': editor.handle_key(KeyEvent(KC::BACKSPACE)); break;
+      case 'D': editor.handle_key(KeyEvent(KC::DELETE)); break;
+      case 'L': editor.handle_key(KeyEvent(KC::CURSOR_LEFT)); break;
+      case 'R': editor.handle_key(KeyEvent(KC::CURSOR_RIGHT)); break;
+      case 'U': editor.handle_key(KeyEvent(KC::CURSOR_UP)); break;
+      case 'K': editor.handle_key(KeyEvent(KC::CURSOR_DOWN)); break;
+      case 'H': editor.handle_key(KeyEvent(KC::HOME)); break;
+      case 'E': editor.handle_key(KeyEvent(KC::END)); break;
       case 'S': {
         std::string next_line;
         if (std::getline(std::cin, next_line)) {
@@ -101,9 +101,9 @@ int main(int argc, char** argv) {
       case 'X': { // ctrl bindings by second char
         char b = line[1];
         switch (b) {
-          case 'B': editor.handle_key(KeyEvent::make_symbolic(Key::CTRL_BACKSPACE)); break;
-          case 'D': editor.handle_key(KeyEvent::make_symbolic(Key::CTRL_DELETE)); break;
-          case 'K': editor.handle_key(KeyEvent::make_symbolic(Key::CTRL_K)); break;
+          case 'B': editor.handle_key(KeyEvent(KC::CTRL_BACKSPACE)); break;
+          case 'D': editor.handle_key(KeyEvent(KC::CTRL_DELETE)); break;
+          case 'K': editor.handle_key(KeyEvent(KC::CTRL_K)); break;
         }
         break;
       }
