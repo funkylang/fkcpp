@@ -25,7 +25,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include <fkcpp/posix.hpp> // file_descriptor for the typed API
+#include <fkcpp/posix.hpp>  // file_descriptor for the typed API
 
 // Generated type ID headers (cryptographic hashes, computed at build time)
 #include <fkcpp/io/read_event.h>
@@ -36,12 +36,12 @@
 #include <fkcpp/io/key_event.h>
 
 namespace fkcpp::term {
-  struct KeyEvent;  // Forward declaration - defined in keys.hpp
+struct KeyEvent;  // Forward declaration - defined in keys.hpp
 }
 
 namespace fkcpp::io {
 
-using fkcpp::posix::file_descriptor; // typed descriptor throughout the API
+using fkcpp::posix::file_descriptor;  // typed descriptor throughout the API
 
 // ============================================================================
 // Job — a unit of asynchronous work (e.g. a file load).
@@ -59,23 +59,23 @@ using fkcpp::posix::file_descriptor; // typed descriptor throughout the API
 // ============================================================================
 
 class job {
-  public:
-    job() : id_(next_id()) {}
-    virtual ~job() = default;
+ public:
+  job() : id_(next_id()) {}
+  virtual ~job() = default;
 
-    bool operator==(const job &other) const { return id_ == other.id_; }
-    bool operator!=(const job &other) const { return id_ != other.id_; }
+  bool operator==(const job &other) const { return id_ == other.id_; }
+  bool operator!=(const job &other) const { return id_ != other.id_; }
 
-    // The instance's unique identity (e.g. for logging).
-    uint64_t job_id() const { return id_; }
+  // The instance's unique identity (e.g. for logging).
+  uint64_t job_id() const { return id_; }
 
-  private:
-    static uint64_t next_id() {
-      static std::atomic<uint64_t> counter(0);
-      return ++counter;
-    }
+ private:
+  static uint64_t next_id() {
+    static std::atomic<uint64_t> counter(0);
+    return ++counter;
+  }
 
-    uint64_t id_;
+  uint64_t id_;
 };
 
 // ============================================================================
@@ -94,8 +94,8 @@ class job {
 // ============================================================================
 
 class resource {
-  public:
-    virtual ~resource() = default;
+ public:
+  virtual ~resource() = default;
 };
 
 // Implementation bridge — NOT application API. The attach/data/detach
@@ -121,24 +121,25 @@ void release_resource_impl(resource *resource);
 // ============================================================================
 
 class event {
-  public:
-    // Type identifier for this event (set by concrete event constructors).
-    // Applications use this in switch statements for dispatch.
-    unsigned __int128 type_id;
+ public:
+  // Type identifier for this event (set by concrete event constructors).
+  // Applications use this in switch statements for dispatch.
+  unsigned __int128 type_id;
 
-    event() : type_id(0) {}
-    
-    // Protected constructor for derived classes to initialize with their specific type_id
-    explicit event(unsigned __int128 id) : type_id(id) {}
+  event() : type_id(0) {}
 
-    virtual ~event() = default;
+  // Protected constructor for derived classes to initialize with their specific
+  // type_id
+  explicit event(unsigned __int128 id) : type_id(id) {}
+
+  virtual ~event() = default;
 };
 
 // Data is available on a descriptor (not part of a job).
 struct read_event : event {
   // Constructor that calls base class with this event's type_id
   read_event() : event(read_event_type_id) {}
-  
+
   file_descriptor fd;
   std::string data;
 };
@@ -147,7 +148,7 @@ struct read_event : event {
 struct write_completed_event : event {
   // Constructor that calls base class with this event's type_id
   write_completed_event() : event(write_completed_event_type_id) {}
-  
+
   file_descriptor fd;
 };
 
@@ -155,7 +156,7 @@ struct write_completed_event : event {
 struct write_failed_event : event {
   // Constructor that calls base class with this event's type_id
   write_failed_event() : event(write_failed_event_type_id) {}
-  
+
   file_descriptor fd;
   std::string error;
 };
@@ -164,29 +165,30 @@ struct write_failed_event : event {
 // `data`. The io system never writes into the job itself — the payload
 // travels with the event.
 struct job_completed_event : event {
-  job *job_ptr; // the job whose work completed (dispatch target)
+  job *job_ptr;  // the job whose work completed (dispatch target)
 
   // Constructor that calls base class with this event's type_id
-  job_completed_event() : event(job_completed_event_type_id), job_ptr(nullptr) {}
-  
+  job_completed_event()
+      : event(job_completed_event_type_id), job_ptr(nullptr) {}
+
   std::string data;
 };
 
 // A job's work failed (e.g. the file could not be opened); `error`
 // carries the reason.
 struct job_failed_event : event {
-  job *job_ptr; // the job that failed (dispatch target)
+  job *job_ptr;  // the job that failed (dispatch target)
 
   // Constructor that calls base class with this event's type_id
   job_failed_event() : event(job_failed_event_type_id), job_ptr(nullptr) {}
-  
+
   std::string error;
 };
 
 // Legacy key_event wrapper removed - use term::KeyEvent directly.
 // KeyEvent is defined in fkcpp/keys.hpp and derives from io::event.
 
-} // namespace fkcpp::io
+}  // namespace fkcpp::io
 
 // Identity hashing for io::job (see class doc).
 template <>
@@ -216,7 +218,7 @@ void write(const file_descriptor &fd, const std::string_view data);
 
 // Flush queued writes, then wait for reads and return the resulting events.
 // timeout: seconds; negative blocks until activity.
-std::vector<std::unique_ptr<event> > get_events(double timeout = -1.0);
+std::vector<std::unique_ptr<event>> get_events(double timeout = -1.0);
 
 // Register interest in reading from a descriptor (emits read_events).
 void start_reading(const file_descriptor &fd);
@@ -283,29 +285,29 @@ void log(const std::string &message);
 // A handler callback that receives events and may emit new events.
 // Following the Funky pattern: handlers can return a list of events that
 // get immediately re-dispatched (e.g., raw READ -> protocol-level events).
-using EventHandler = std::function<std::vector<std::unique_ptr<event>>(const event&)>;
+using EventHandler =
+    std::function<std::vector<std::unique_ptr<event>>(const event &)>;
 
 // Register a handler for events on a specific file descriptor.
 // The handler is called whenever events arrive for that fd.
-void register_handler(const file_descriptor& fd, EventHandler handler);
+void register_handler(const file_descriptor &fd, EventHandler handler);
 
 // Register a handler filtered to ONE event type (Funky's
 // `register_handlers &io id TYPE = handler`): the handler only sees events
 // whose type_id matches. This lets library-level transforms (e.g. the
 // terminal's read->key scanner) and application handlers coexist on the
 // same fd — each registered for the type it consumes.
-void register_handler(const file_descriptor& fd,
-                      unsigned __int128 type_id,
+void register_handler(const file_descriptor &fd, unsigned __int128 type_id,
                       EventHandler handler);
 
 // Remove ALL handlers registered for a file descriptor.
-void unregister_handler(const file_descriptor& fd);
+void unregister_handler(const file_descriptor &fd);
 
 // Funky filter semantics: transform events in place, removing consumed events
 // and keeping survivors. When a handler produces new events, those are
 // recursively re-dispatched through this same function, allowing multi-stage
 // transforms (READ → KEY_PRESS → further processing). Events with no matching
 // handler remain unchanged. If no handlers apply, the vector is left untouched.
-void handle_events(std::vector<std::unique_ptr<event>>& events);
+void handle_events(std::vector<std::unique_ptr<event>> &events);
 
 }  // namespace fkcpp::io

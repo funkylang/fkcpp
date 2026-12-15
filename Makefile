@@ -198,6 +198,15 @@ uninstall:
 	rm -f "$(DESTDIR)/usr/local/lib/libfkcpp-term.so"
 	rm -rf "$(DESTDIR)/usr/local/include/fkcpp"
 
+.PHONY: format
+format:
+	clang-format -i examples/*.cpp tests/*.cpp src/*.cpp include/fkcpp/*.hpp
+
+.PHONY: check-format
+check-format:
+	@./check_format.sh
+
+
 .PHONY: clean
 clean:
 	rm -rf build

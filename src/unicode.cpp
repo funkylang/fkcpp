@@ -1,16 +1,16 @@
 #include <fkcpp/unicode.hpp>
 
-#include <unicode/uchar.h>   // ICU: u_charType, u_getIntPropertyValue, EAW enum
+#include <unicode/uchar.h>  // ICU: u_charType, u_getIntPropertyValue, EAW enum
 
 namespace fkcpp::unicode {
 
 namespace {
 
-constexpr char32_t kReplacement = 0xFFFD;   // U+FFFD REPLACEMENT CHARACTER
+constexpr char32_t kReplacement = 0xFFFD;  // U+FFFD REPLACEMENT CHARACTER
 
 // Advance past a single invalid leading byte and signal replacement.
 char32_t consume_invalid(std::size_t* position) {
-  (*position)++;   // drop the one invalid byte so decoding always progresses
+  (*position)++;  // drop the one invalid byte so decoding always progresses
   return kReplacement;
 }
 
@@ -31,8 +31,7 @@ bool in_zero_width_set(char32_t code_point) {
 bool is_combining_mark(char32_t code_point) {
   UCharCategory category = static_cast<UCharCategory>(u_charType(code_point));
   return category == U_NON_SPACING_MARK ||
-         category == U_COMBINING_SPACING_MARK ||
-         category == U_ENCLOSING_MARK;
+         category == U_COMBINING_SPACING_MARK || category == U_ENCLOSING_MARK;
 }
 
 // True for East-Asian Wide (W) or Fullwidth (F): two terminal cells.
@@ -44,7 +43,8 @@ bool is_wide_or_fullwidth(char32_t code_point) {
 
 }  // namespace
 
-// ------------------------------------------------------------------ UTF-8 codec
+// ------------------------------------------------------------------ UTF-8
+// codec
 
 void encode(std::string& out, char32_t code_point) {
   if (code_point > 0x10FFFF || (code_point >= 0xD800 && code_point <= 0xDFFF)) {
@@ -71,7 +71,7 @@ void encode(std::string& out, char32_t code_point) {
 char32_t decode_next(const uint8_t* bytes, std::size_t length,
                      std::size_t* position) {
   if (*position >= length) {
-    return kReplacement;   // nothing left to read
+    return kReplacement;  // nothing left to read
   }
 
   const uint8_t lead = bytes[*position];
@@ -126,7 +126,7 @@ char32_t decode_next(const uint8_t* bytes, std::size_t length,
 
 std::u32string decode(const uint8_t* bytes, std::size_t length) {
   std::u32string result;
-  result.reserve(length / 2 + 1);   // average-case hint
+  result.reserve(length / 2 + 1);  // average-case hint
   std::size_t position = 0;
   while (position < length) {
     result += decode_next(bytes, length, &position);

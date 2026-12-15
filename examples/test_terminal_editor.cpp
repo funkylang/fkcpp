@@ -3,7 +3,7 @@
 #include <fkcpp/edit_window.hpp>
 #include <fkcpp/io_object.hpp>
 #include <fkcpp/keys.hpp>
-#include <cstdlib> // EXIT_SUCCESS, EXIT_FAILURE
+#include <cstdlib>  // EXIT_SUCCESS, EXIT_FAILURE
 
 using namespace fkcpp;
 

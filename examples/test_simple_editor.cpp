@@ -5,7 +5,7 @@
 #include <fkcpp/terminal.hpp>
 #include <fkcpp/unicode.hpp>
 #include <string>
-#include <cstdlib> // EXIT_SUCCESS, EXIT_FAILURE
+#include <cstdlib>  // EXIT_SUCCESS, EXIT_FAILURE
 
 using namespace fkcpp;
 
@@ -17,15 +17,15 @@ int main() {
     // Not a terminal; nothing to test.
     io::exit(EXIT_FAILURE);
   }
-  io::start_reading(0);   // stdin
+  io::start_reading(0);  // stdin
 
   term::KeyScanner scanner;
   std::u32string text;
-  int cursor_col = 0;     // visual column (cells) of the cursor
+  int cursor_col = 0;  // visual column (cells) of the cursor
 
   auto render_frame = [&]() -> std::string {
     std::string out;
-    out += "\x1b[2J\x1b[H";   // clear screen, cursor home
+    out += "\x1b[2J\x1b[H";  // clear screen, cursor home
     out += "Ctrl+Q to quit. Type below:\n";
 
     // Line 3: the text.
@@ -35,16 +35,16 @@ int main() {
       unicode::encode(utf8, cp);
       out += utf8;
     }
-    out += "\x1b[K";   // clear rest of line
+    out += "\x1b[K";  // clear rest of line
 
     // Native cursor position.
     out += "\x1b[3;" + std::to_string(cursor_col + 1) + "H";
-    out += "\x1b[?25h";   // show cursor
+    out += "\x1b[?25h";  // show cursor
     return out;
   };
 
   io::write(render_frame());
-  io::get_events(0.05);   // flush initial frame
+  io::get_events(0.05);  // flush initial frame
 
   bool running = true;
   while (running) {
@@ -58,8 +58,7 @@ int main() {
 
       for (const auto& key : keys) {
         if (key.is_symbolic()) {
-          if (key.code == term::KC::CTRL_Q ||
-              key.code == term::KC::ESCAPE) {
+          if (key.code == term::KC::CTRL_Q || key.code == term::KC::ESCAPE) {
             running = false;
             break;
           }

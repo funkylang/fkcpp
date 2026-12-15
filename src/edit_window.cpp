@@ -29,7 +29,7 @@ int EditWindow::band_first_row(int /*count*/) const {
 void EditWindow::clamp_scroll() {
   // Keep cursor visible in band window
   int n_phys = static_cast<int>(editor_.lines().size());
-  
+
   if (scroll_offset_ > std::max(0, n_phys - max_height_)) {
     scroll_offset_ = std::max(0, n_phys - max_height_);
   }
@@ -46,20 +46,20 @@ std::vector<std::pair<int, std::u32string>> EditWindow::layout() const {
   // Return visible slice of document as (row, text) pairs
   const auto& doc_lines = editor_.lines();
   int total_rows = static_cast<int>(doc_lines.size());
-  
+
   // Calculate visible range
   int start_row = std::max(0, scroll_offset_);
   int end_row = std::min(total_rows, scroll_offset_ + max_height_);
-  
+
   std::vector<std::pair<int, std::u32string>> result;
   int first_visible_screen_row = band_first_row(end_row - start_row);
-  
+
   for (int i = start_row; i < end_row; ++i) {
     // Get visual line text (already wrapped by editor)
-    result.emplace_back(first_visible_screen_row + (i - start_row), 
+    result.emplace_back(first_visible_screen_row + (i - start_row),
                         doc_lines[i].text);
   }
-  
+
   return result;
 }
 
@@ -67,7 +67,7 @@ void EditWindow::render() {
   // Update with minimal writes: only changed rows
   auto new_layout = layout();
   int width = term_->width();
-  
+
   std::unordered_map<int, std::u32string> new_rows;
   for (const auto& [row, text] : new_layout) {
     new_rows[row] = text;
@@ -76,14 +76,14 @@ void EditWindow::render() {
   // Find changed and removed rows
   std::vector<int> changed;
   std::vector<int> removed;
-  
+
   for (const auto& [row, text] : new_layout) {
     auto it = last_rendered_.find(row);
     if (it == last_rendered_.end() || it->second != text) {
       changed.push_back(row);
     }
   }
-  
+
   for (const auto& [row, text] : last_rendered_) {
     if (new_rows.find(row) == new_rows.end()) {
       removed.push_back(row);
@@ -107,24 +107,24 @@ void EditWindow::render() {
   // and operator[] would then default-construct blank rows instead of
   // returning the intended text.
   std::string chunks;
-  
+
   for (int row : changed) {
     const auto& text = new_rows.at(row);
-    
+
     // Move cursor to this position
     chunks += "\x1b[" + std::to_string(row) + ";1H";
-    
+
     // Write text with padding to clear old content
     std::string utf8_text;
     for (char32_t cp : text) {
       unicode::encode(utf8_text, cp);
     }
-    
+
     int text_width = unicode::display_width(text);
     int pad_spaces = std::max(0, width - text_width);
     chunks += utf8_text + std::string(pad_spaces, ' ');
   }
-  
+
   for (int row : removed) {
     // Blank rows the band no longer uses
     chunks += "\x1b[" + std::to_string(row) + ";1H";
@@ -165,12 +165,12 @@ void EditWindow::resize() {
 bool EditWindow::handle_key(const KeyEvent* key) {
   // Delegate to editor, update scroll if needed, re-render
   bool changed = editor_.handle_key(key);
-  
+
   if (changed) {
     clamp_scroll();
     render();
   }
-  
+
   return changed;
 }
 
@@ -178,10 +178,10 @@ int EditWindow::cursor_row() const {
   // Calculate screen row for cursor position
   int first_row = band_first_row(max_height_);
   int cursor_physical_row = editor_.cursor_y();
-  
+
   // Adjust for scroll offset
   int band_index = std::max(0, cursor_physical_row - scroll_offset_);
-  
+
   return first_row + band_index;
 }
 
@@ -196,6 +196,5 @@ void EditWindow::set_text(const std::u32string& new_text) {
   clamp_scroll();
   render();
 }
-
 
 }  // namespace fkcpp::term

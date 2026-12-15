@@ -75,7 +75,7 @@ void test_write_read_pipe() {
 
   const char *message = "hello fkcpp";
   std::size_t written =
-    fkcpp::posix::write(write_end, message, std::strlen(message));
+      fkcpp::posix::write(write_end, message, std::strlen(message));
   check(written == std::strlen(message), "write returns byte count");
 
   char buf[32];
@@ -119,7 +119,7 @@ void test_pselect_readiness() {
   file_descriptor read_end(pipe_fd[0]);
   file_descriptor write_end(pipe_fd[1]);
 
-  fkcpp::posix::write(write_end, "x", 1); // ensure data available
+  fkcpp::posix::write(write_end, "x", 1);  // ensure data available
 
   pselect_result result = fkcpp::posix::pselect({read_end}, {}, -1.0);
 
@@ -211,7 +211,7 @@ void test_terminal_size() {
 
 // ---------------------------------------------------------------------------
 
-} // namespace
+}  // namespace
 
 int main() {
   std::cout << "fkcpp::posix tests\n";

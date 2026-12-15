@@ -10,7 +10,8 @@ namespace fkcpp::unicode {
 // points: UTF-8 codec (byte-level representation) and terminal cell width
 // (rendering metadata from the Unicode standard). No terminal logic here.
 
-// ------------------------------------------------------------------ UTF-8 codec
+// ------------------------------------------------------------------ UTF-8
+// codec
 
 // Maximum bytes one code point may occupy in UTF-8.
 constexpr int kMaxCodePointBytes = 4;

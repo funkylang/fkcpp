@@ -19,7 +19,8 @@ int main() {
     if (dynamic_cast<const fkcpp::io::write_completed_event*>(e.get())) {
       std::cout << "write: completed\n";
     } else if (auto* failed =
-                 dynamic_cast<const fkcpp::io::write_failed_event*>(e.get())) {
+                   dynamic_cast<const fkcpp::io::write_failed_event*>(
+                       e.get())) {
       std::cerr << "write failed: " << failed->error << "\n";
       return 1;
     }

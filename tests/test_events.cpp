@@ -33,11 +33,11 @@ void check(bool condition, const char *what) {
 // A test job: carries metadata, receives no events directly — dispatch is
 // the application's job (TEDI pattern).
 class test_job : public fkcpp::io::job {
-  public:
-    std::string metadata;
+ public:
+  std::string metadata;
 
-    test_job() = default;
-    explicit test_job(std::string meta_in) : metadata(std::move(meta_in)) {}
+  test_job() = default;
+  explicit test_job(std::string meta_in) : metadata(std::move(meta_in)) {}
 };
 
 // Collect job events until one of interest arrives (or timeout).
@@ -63,7 +63,7 @@ job_outcome run_until_job_event(fkcpp::io::job *job, double timeout = 5.0) {
           out.event_seen = true;
         }
       } else if (auto *jf =
-                   dynamic_cast<fkcpp::io::job_failed_event *>(ev.get())) {
+                     dynamic_cast<fkcpp::io::job_failed_event *>(ev.get())) {
         if (jf->job_ptr == job) {
           out.failed = true;
           out.error = jf->error;
@@ -108,7 +108,7 @@ void test_load_file_completes() {
 // behavior), not buffered past it.
 void test_load_file_max_length() {
   const std::string path =
-    make_temp_file("/tmp/fkcpp_test_io_load_ml.txt", "0123456789ABCDEF");
+      make_temp_file("/tmp/fkcpp_test_io_load_ml.txt", "0123456789ABCDEF");
   test_job job;
 
   fkcpp::io::load_file(&job, path, 6);
@@ -153,10 +153,10 @@ void test_job_identity() {
 // replacement in place, and stable pointers across other attaches.
 void test_fd_data_map() {
   using fkcpp::io::attach;
-  using fkcpp::io::detach;
   using fkcpp::io::data;
+  using fkcpp::io::detach;
 
-  const auto fd = fkcpp::posix::stdin_fd; // any fd works; we never read it
+  const auto fd = fkcpp::posix::stdin_fd;  // any fd works; we never read it
 
   check(data<int>(fd) == nullptr, "no data attached yet -> nullptr");
 
@@ -186,7 +186,7 @@ void test_fd_data_map() {
   detach<double>(fkcpp::posix::stdout_fd);
 }
 
-} // namespace
+}  // namespace
 
 int main() {
   std::cout << "fkcpp::io events & jobs tests\n";

@@ -9,23 +9,25 @@
 #include "fkcpp/keys.hpp"
 #include <algorithm>
 
-#include <fkcpp/unicode.hpp>   // display_width / char_width
+#include <fkcpp/unicode.hpp>  // display_width / char_width
 
 namespace fkcpp::term {
 
 namespace {
-  // Display width of a text in cells (ICU-backed, via fkcpp::unicode).
-  int display_width(const std::u32string& text) {
-    return fkcpp::unicode::display_width(text);
-  }
+// Display width of a text in cells (ICU-backed, via fkcpp::unicode).
+int display_width(const std::u32string& text) {
+  return fkcpp::unicode::display_width(text);
 }
+}  // namespace
 
-// --------------------------------------------------------------------------- //
-// Pure layout functions. These operate on plain line lists with no cursor
+// ---------------------------------------------------------------------------
+// // Pure layout functions. These operate on plain line lists with no cursor
 // state, so they can be tested and reused independently of the editor.
-// --------------------------------------------------------------------------- //
+// ---------------------------------------------------------------------------
+// //
 
-// Losslessly rejoin visual lines into logical text (TEDI: remove_all_soft_breaks).
+// Losslessly rejoin visual lines into logical text (TEDI:
+// remove_all_soft_breaks).
 std::u32string to_text(const std::vector<Line>& lines) {
   std::vector<std::u32string> parts;
   size_t n = lines.size();
@@ -51,13 +53,14 @@ std::u32string to_text(const std::vector<Line>& lines) {
 }
 
 // Split text into segments of at most `width` cells.
-std::vector<std::u32string> break_into_lines(const std::u32string& text, int width) {
+std::vector<std::u32string> break_into_lines(const std::u32string& text,
+                                             int width) {
   std::vector<std::u32string> segments;
 
-  size_t start = 0;           // index where the current segment begins
-  int pos = 0;                // running width of the current segment
-  int candidate = -1;         // run-leading space pending as the cut point
-  int candidate_pos = 0;      // width up to and including that space
+  size_t start = 0;       // index where the current segment begins
+  int pos = 0;            // running width of the current segment
+  int candidate = -1;     // run-leading space pending as the cut point
+  int candidate_pos = 0;  // width up to and including that space
 
   for (size_t i = 0; i < text.size(); ++i) {
     int w = fkcpp::unicode::char_width(text[i]);
@@ -76,7 +79,7 @@ std::vector<std::u32string> break_into_lines(const std::u32string& text, int wid
       segments.push_back(text.substr(start, cand_idx - start));
       start = cand_idx + 1;
       candidate = -1;
-      pos -= candidate_pos;   // only text after the break counts now
+      pos -= candidate_pos;  // only text after the break counts now
     }
   }
 
@@ -130,19 +133,18 @@ std::size_t position_in_text(const std::u32string& text, int x) {
   return text.size();
 }
 
-// --------------------------------------------------------------------------- //
-// The editor itself: document plus visual cursor and the key operations an
+// ---------------------------------------------------------------------------
+// // The editor itself: document plus visual cursor and the key operations an
 // input box needs.
-// --------------------------------------------------------------------------- //
+// ---------------------------------------------------------------------------
+// //
 
 WordWrapEditor::WordWrapEditor(int max_width) : max_width_(max_width) {
   // Always starts with one empty line; lines never becomes empty.
   lines_.emplace_back(U"", false);
 }
 
-std::u32string WordWrapEditor::text() const {
-  return to_text(lines_);
-}
+std::u32string WordWrapEditor::text() const { return to_text(lines_); }
 
 Line WordWrapEditor::visual_line(int y) const {
   // Always valid: lines starts with one line and never becomes empty.
@@ -208,8 +210,8 @@ void WordWrapEditor::set_max_width(int width) {
   int target = display_width(prefix);
   idx = par_head;
   while (true) {
-    if (idx >= n ||
-        (idx > par_head && !lines_[static_cast<size_t>(idx)].is_continuation_line)) {
+    if (idx >= n || (idx > par_head &&
+                     !lines_[static_cast<size_t>(idx)].is_continuation_line)) {
       break;  // past this paragraph's lines
     }
     int w = display_width(lines_[static_cast<size_t>(idx)].text);
@@ -234,8 +236,8 @@ void WordWrapEditor::set_text(const std::u32string& new_text) {
   while (true) {
     size_t nl = new_text.find(U'\n', start);
     std::u32string paragraph = (nl == std::u32string::npos)
-        ? new_text.substr(start)
-        : new_text.substr(start, nl - start);
+                                   ? new_text.substr(start)
+                                   : new_text.substr(start, nl - start);
     auto wrapped = wrap_text(paragraph, max_width_);
     lines_.insert(lines_.end(), std::make_move_iterator(wrapped.begin()),
                   std::make_move_iterator(wrapped.end()));
@@ -305,7 +307,8 @@ bool WordWrapEditor::cursor_up() {
 
   --cursor_y_;
   // Python uses len(line.text): the character count.
-  int max_x = static_cast<int>(lines_[static_cast<size_t>(cursor_y_)].text.size());
+  int max_x =
+      static_cast<int>(lines_[static_cast<size_t>(cursor_y_)].text.size());
   cursor_x_ = std::min(cursor_x_, max_x);
   return true;
 }
@@ -318,7 +321,8 @@ bool WordWrapEditor::cursor_down() {
 
   ++cursor_y_;
   // Python uses len(line.text): the character count.
-  int max_x = static_cast<int>(lines_[static_cast<size_t>(cursor_y_)].text.size());
+  int max_x =
+      static_cast<int>(lines_[static_cast<size_t>(cursor_y_)].text.size());
   cursor_x_ = std::min(cursor_x_, max_x);
   return true;
 }
@@ -328,7 +332,7 @@ bool WordWrapEditor::cursor_down() {
 // Process one key; returns true when document or cursor changed.
 bool WordWrapEditor::handle_key(const KeyEvent* key) {
   if (!key) return false;
-  
+
   if (key->is_printable()) {
     // A printable single character inserts itself; the scanner never emits
     // control characters as Printable.
@@ -381,8 +385,8 @@ bool WordWrapEditor::insert_char(char32_t ch) {
   std::u32string joined = paragraph_text(par_y);
   int offset = logical_cursor_offset();
 
-  size_t pos = static_cast<size_t>(
-      std::min(offset, static_cast<int>(joined.size())));
+  size_t pos =
+      static_cast<size_t>(std::min(offset, static_cast<int>(joined.size())));
   std::u32string new_text = joined.substr(0, pos);
   new_text += ch;
   new_text += joined.substr(pos);
@@ -441,9 +445,8 @@ bool WordWrapEditor::insert_newline() {
 
   // Python: head_lines = wrap_text(left.rstrip(), ...) — rstrip()
   // removes all trailing whitespace.
-  while (!left.empty() &&
-         (left.back() == U' ' || left.back() == U'\t' ||
-          left.back() == U'\r')) {
+  while (!left.empty() && (left.back() == U' ' || left.back() == U'\t' ||
+                           left.back() == U'\r')) {
     left.pop_back();
   }
   std::vector<Line> head_lines = wrap_text(left, max_width_);
@@ -503,7 +506,8 @@ bool WordWrapEditor::delete_left() {
                 std::make_move_iterator(rebuilt.begin()),
                 std::make_move_iterator(rebuilt.end()));
 
-  restore_cursor(par_y, std::min(offset - 1, static_cast<int>(new_text.size())));
+  restore_cursor(par_y,
+                 std::min(offset - 1, static_cast<int>(new_text.size())));
   return true;
 }
 
@@ -546,8 +550,8 @@ bool WordWrapEditor::delete_to_line_start() {
   if (offset > 0) {
     // Cut the paragraph's own prefix before the cursor.
     std::u32string joined = paragraph_text(par_y);
-    size_t off = static_cast<size_t>(
-        std::min(offset, static_cast<int>(joined.size())));
+    size_t off =
+        static_cast<size_t>(std::min(offset, static_cast<int>(joined.size())));
     std::u32string suffix = joined.substr(off);
 
     std::vector<Line> rebuilt = wrap_text(suffix, max_width_);
@@ -604,8 +608,8 @@ bool WordWrapEditor::delete_to_line_end() {
     return true;
   }
 
-  size_t off = static_cast<size_t>(
-      std::min(offset, static_cast<int>(joined.size())));
+  size_t off =
+      static_cast<size_t>(std::min(offset, static_cast<int>(joined.size())));
   std::u32string kept = joined.substr(0, off);
   std::vector<Line> rebuilt = wrap_text(kept, max_width_);
   lines_.erase(lines_.begin() + par_y, lines_.begin() + last_y + 1);

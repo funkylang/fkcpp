@@ -12,14 +12,14 @@ void expect(int actual, int expected, const char* label) {
   if (!ok) {
     ++failures;
   }
-  std::printf("%-24s width=%d (expected %d) %s\n",
-              label, actual, expected, ok ? "OK" : "FAIL");
+  std::printf("%-24s width=%d (expected %d) %s\n", label, actual, expected,
+              ok ? "OK" : "FAIL");
 }
 
 void check_width(char32_t cp, int expected, const char* label) {
   expect(fkcpp::unicode::char_width(cp), expected, label);
 }
-}   // namespace
+}  // namespace
 
 int main() {
   // Narrow ASCII.
@@ -45,6 +45,6 @@ int main() {
 
   std::printf("\nchar_width test: %s (%d failures)\n",
               failures == 0 ? "ALL PASS" : "FAILURES", failures);
-  
+
   return failures > 0;
 }

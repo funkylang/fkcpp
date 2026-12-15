@@ -25,15 +25,15 @@ namespace {
   throw posix_error(what, err);
 }
 
-} // namespace
+}  // namespace
 
 // =============================================================================
 // posix_error
 // =============================================================================
 
 posix_error::posix_error(const std::string &message, int errnum)
-  : std::runtime_error(message + ": " + std::strerror(errnum)),
-  errnum(errnum) {}
+    : std::runtime_error(message + ": " + std::strerror(errnum)),
+      errnum(errnum) {}
 
 int posix_error::error_code() const { return errnum; }
 
@@ -143,7 +143,7 @@ std::size_t write(const file_descriptor &fd_in, const char *data,
     ssize_t result = ::write(fd_in.raw(), data + total, length - total);
     if (result < 0) {
       if (errno == EINTR) {
-        continue; // interrupted; retry remaining bytes
+        continue;  // interrupted; retry remaining bytes
       }
       throw_errno("write");
     }
@@ -239,10 +239,10 @@ pselect_result pselect(const std::vector<file_descriptor> &read_fds,
     const timespec *ts_ptr = have_timeout ? &timeout_spec : nullptr;
     rc = ::pselect(max_fd + 1, &read_set, &write_set, nullptr, ts_ptr, nullptr);
     if (rc >= 0) {
-      break; // success or timeout — done
+      break;  // success or timeout — done
     }
     if (errno == EINTR) {
-      break; // interrupted by a caught signal — report it below
+      break;  // interrupted by a caught signal — report it below
     }
     throw_errno("pselect");
   }
@@ -284,6 +284,6 @@ bool is_terminal(const file_descriptor &fd_in) {
   return ::isatty(fd_in.raw()) == 1;
 }
 
-} // namespace posix
+}  // namespace posix
 
-} // namespace fkcpp
+}  // namespace fkcpp

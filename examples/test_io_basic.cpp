@@ -14,18 +14,17 @@ int main() {
 
   // Get events (this will execute the queued write), dispatching each by its
   // concrete type via dynamic_cast.
-  auto events = io::get_events(0.1); // 100ms timeout
+  auto events = io::get_events(0.1);  // 100ms timeout
 
   for (const auto& event : events) {
     std::cout << "Event received: ";
     if (dynamic_cast<const io::write_completed_event*>(event.get())) {
       std::cout << "WRITE_COMPLETED";
     } else if (auto* failed =
-                 dynamic_cast<const io::write_failed_event*>(event.get())) {
+                   dynamic_cast<const io::write_failed_event*>(event.get())) {
       std::cout << "WRITE_FAILED";
       std::cout << " (error: " << failed->error << ")";
-    } else if (auto* read =
-                 dynamic_cast<const io::read_event*>(event.get())) {
+    } else if (auto* read = dynamic_cast<const io::read_event*>(event.get())) {
       std::cout << "READ";
       if (!read->data.empty()) {
         std::cout << " (data: " << read->data << ")";

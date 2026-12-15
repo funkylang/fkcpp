@@ -7,7 +7,7 @@ int main() {
   int width = 0, height = 0;
   fkcpp::term::get_terminal_size(width, height);
 
-  std::string screen = "\x1b[2J\x1b[H";   // clear screen, move home
+  std::string screen = "\x1b[2J\x1b[H";  // clear screen, move home
   screen += "fkcpp::io reports terminal size: ";
   screen += std::to_string(width);
   screen += " x ";
@@ -18,6 +18,6 @@ int main() {
   screen += "\n";
 
   fkcpp::io::write(screen);
-  fkcpp::io::get_events(0.1);   // flush writes
+  fkcpp::io::get_events(0.1);  // flush writes
   return 0;
 }

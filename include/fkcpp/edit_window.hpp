@@ -38,13 +38,13 @@ class EditWindow {
   void set_text(const std::u32string& new_text);
 
   // Geometry
-  int cursor_row() const;   // Screen row (1-based)
-  int cursor_col() const;   // Screen column (1-based)
+  int cursor_row() const;  // Screen row (1-based)
+  int cursor_col() const;  // Screen column (1-based)
 
  private:
   Terminal* term_;
   WordWrapEditor editor_;
-  int scroll_offset_ = 0;    // Physical row at top of visible band
+  int scroll_offset_ = 0;  // Physical row at top of visible band
 
   // Track what we've rendered for change detection
   std::unordered_map<int, std::u32string> last_rendered_;

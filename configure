@@ -434,6 +434,18 @@ echo "${TAB}rm -f \"\$(DESTDIR)$PREFIX/lib/libfkcpp-io$DLL_EXTENSION\""
 echo "${TAB}rm -f \"\$(DESTDIR)$PREFIX/lib/libfkcpp-term$DLL_EXTENSION\""
 echo "${TAB}rm -rf \"\$(DESTDIR)$PREFIX/include/fkcpp\""
 
+# ----------------------------------------------------------------- formatting
+# Fully automatic 80-column enforcement via clang-format (.clang-format).
+echo
+echo '.PHONY: format'
+echo "format:"
+echo "${TAB}clang-format -i examples/*.cpp tests/*.cpp src/*.cpp include/fkcpp/*.hpp"
+echo
+echo '.PHONY: check-format'
+echo "check-format:"
+echo "${TAB}@./check_format.sh"
+echo
+
 # ----------------------------------------------------------------------- clean
 echo
 echo '.PHONY: clean'

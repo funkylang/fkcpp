@@ -6,8 +6,8 @@
 
 namespace fkcpp::term {
 
-// KeyEvent is a lightweight struct (defined in keys.hpp); forward-declared here so the
-// editor API can be used without dragging the full header into every TU.
+// KeyEvent is a lightweight struct (defined in keys.hpp); forward-declared here
+// so the editor API can be used without dragging the full header into every TU.
 struct KeyEvent;
 
 // One visual line of a soft-wrapped document.
@@ -82,8 +82,8 @@ class WordWrapEditor {
   void restore_cursor(int par_y, int target_offset);
 
   std::vector<Line> lines_;
-  int cursor_x_ = 0;   // visual column (cells, 0-based)
-  int cursor_y_ = 0;   // visual line index (0-based)
+  int cursor_x_ = 0;  // visual column (cells, 0-based)
+  int cursor_y_ = 0;  // visual line index (0-based)
   int max_width_ = 80;
 };
 

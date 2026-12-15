@@ -32,7 +32,7 @@ void check(bool condition, const char *what) {
 // produce WRITE_COMPLETED events. The marker goes to real stdout so the
 // harness can verify byte delivery independently.
 void test_write_flush() {
-  fkcpp::io::write("IO-MARKER-42\n");        // const char*
+  fkcpp::io::write("IO-MARKER-42\n");  // const char*
   fkcpp::io::write(std::string("via std::string "));
   fkcpp::io::write(std::string_view{"via string_view"});
 
@@ -60,7 +60,7 @@ void test_raw_mode_round_trip() {
 
   // Baseline: a normal terminal has canonical mode and echo on.
   auto baseline =
-    fkcpp::posix::terminal_attributes::get(fkcpp::posix::stdin_fd);
+      fkcpp::posix::terminal_attributes::get(fkcpp::posix::stdin_fd);
   const bool was_canonical = baseline.use_canonical_mode();
   const bool was_echo = baseline.echo_characters();
 
@@ -68,8 +68,7 @@ void test_raw_mode_round_trip() {
   fkcpp::term::Terminal screen;
   check(screen.enter_raw_mode(), "enter_raw_mode succeeds on TTY");
 
-  auto raw =
-    fkcpp::posix::terminal_attributes::get(fkcpp::posix::stdin_fd);
+  auto raw = fkcpp::posix::terminal_attributes::get(fkcpp::posix::stdin_fd);
   check(!raw.use_canonical_mode(), "raw mode: ICANON cleared on device");
   check(!raw.echo_characters(), "raw mode: ECHO cleared on device");
   check(raw.minimum_characters_for_canonical_read() == 1,
@@ -78,14 +77,14 @@ void test_raw_mode_round_trip() {
   screen.exit_raw_mode();
 
   auto restored =
-    fkcpp::posix::terminal_attributes::get(fkcpp::posix::stdin_fd);
+      fkcpp::posix::terminal_attributes::get(fkcpp::posix::stdin_fd);
   check(restored.use_canonical_mode() == was_canonical,
         "exit_raw_mode restores canonical flag");
   check(restored.echo_characters() == was_echo,
         "exit_raw_mode restores echo flag");
 }
 
-} // namespace
+}  // namespace
 
 int main() {
   std::cout << "fkcpp::io tests\n";
