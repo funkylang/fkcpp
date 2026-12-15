@@ -49,16 +49,34 @@ void resolve_size(const file_descriptor &fd, int &width_out, int &height_out) {
 
 }  // namespace
 
+std::optional<TerminalSize> query_terminal_size(const file_descriptor& fd) {
+  int width = 0, height = 0;
+  resolve_size(fd, width, height);
+  
+  if (width <= 0 || height <= 0) {
+    return std::nullopt;
+  }
+  
+  return TerminalSize{width, height};
+}
+
 // ============================================================================
 // Terminal (Canvas-based with raw mode and key scanning)
 // ============================================================================
 
-Terminal::Terminal(io::IoObject& io, int width, int height, const Options& opts)
-    : Canvas(width, height), io_(io), opts_(opts) {
-  // Query actual terminal size if not specified
-  if (width <= 0 || height <= 0) {
-    resolve_size(opts_.input_fd, width_, height_);
+Terminal::Terminal(io::IoObject& io, TerminalSize size, const Options& opts)
+    : Canvas(size.width, size.height), io_(io), opts_(opts) {
+  // Canvas is now guaranteed to have valid dimensions
+}
+
+std::unique_ptr<Terminal> Terminal::create_auto(io::IoObject& io,
+                                                 const Options& opts) {
+  auto size = query_terminal_size(opts.input_fd);
+  if (!size.has_value()) {
+    return nullptr;  // Failed to query terminal size
   }
+  
+  return std::make_unique<Terminal>(io, *size, opts);
 }
 
 Terminal::~Terminal() {

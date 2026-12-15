@@ -28,28 +28,33 @@ static std::string to_utf8(const std::u32string& text) {
 }
 
 int main() {
-  term::Terminal screen;
-  screen.register_with_io();
-  if (!screen.enter_raw_mode()) {
-    io::log("Cannot enter raw mode");
-    io::exit(EXIT_FAILURE);
+  // Create IoObject instance (convention: named "io")
+  io::IoObject io;
+
+  // Create Terminal using factory (queries size safely)
+  term::Terminal::Options opts;
+  opts.enable_key_scanning = true;
+  
+  auto screen = term::Terminal::create_auto(io, opts);
+  if (!screen) {
+    return EXIT_FAILURE;  // Failed to query terminal size
   }
+  
+  screen->initialize();
 
-  screen.enable_key_scanning();
-
-  term::EditWindow editor(&screen, screen.height(), screen.height() - 1,
+  term::EditWindow editor(screen.get(), screen->height(), screen->height() - 1,
                           term::EditWindow::GrowDirection::Down);
 
-  screen.clear_screen();
-  screen.put("fkcpp editor - Ctrl+Q or ESC to quit", 1, 1);
+  screen->clear();
+  screen->draw_text(0, 0, U"fkcpp editor - Ctrl+Q or ESC to quit");
   editor.render();
   editor.focus();
+  screen->render();
 
   bool running = true;
 
   while (running) {
-    auto events = io::get_events();
-    io::handle_events(events);
+    auto events = io.get_events();
 
     for (auto& event : events) {
       switch (event->type_id) {
@@ -70,13 +75,14 @@ int main() {
   editor.blur();
 
   std::string result = to_utf8(editor.text());
-  io::write("\n=== Editor closed ===\n");
-  io::write("Final text: " + result);
-  io::write("\nCharacters: ");
-  io::write(std::to_string(editor.text().size()));
-  io::write("\n");
+  io.write("\n=== Editor closed ===\n");
+  io.write("Final text: " + result);
+  io.write("\nCharacters: ");
+  io.write(std::to_string(editor.text().size()));
+  io.write("\n");
 
-  io::get_events(0.1);
+  io.get_events();
 
-  io::exit(EXIT_SUCCESS);
+  screen->finalize();
+  return EXIT_SUCCESS;
 }

@@ -8,21 +8,25 @@ int main() {
   // Create IoObject instance (convention: named "io")
   fkcpp::io::IoObject io;
 
-  // Create Terminal with Canvas-based rendering
+  // Create Terminal using factory (queries size safely)
   fkcpp::term::Terminal::Options opts;
   opts.enable_key_scanning = true;
   
-  fkcpp::term::Terminal terminal(io, 0, 0, opts);  // 0,0 = query actual size
-  terminal.initialize();
+  auto terminal = fkcpp::term::Terminal::create_auto(io, opts);
+  if (!terminal) {
+    return EXIT_FAILURE;  // Failed to query terminal size
+  }
+  
+  terminal->initialize();
 
   std::u32string text;
   int cursor_col = 0;
 
   // Draw initial frame
-  terminal.clear();
-  terminal.draw_text(0, 0, U"Ctrl+Q to quit. Type below:");
-  terminal.set_cursor(cursor_col, 2);
-  terminal.render();
+  terminal->clear();
+  terminal->draw_text(0, 0, U"Ctrl+Q to quit. Type below:");
+  terminal->set_cursor(cursor_col, 2);
+  terminal->render();
 
   bool running = true;
   while (running) {
@@ -51,15 +55,15 @@ int main() {
         }
         
         // Redraw with updated text
-        terminal.clear();
-        terminal.draw_text(0, 0, U"Ctrl+Q to quit. Type below:");
-        terminal.draw_text(0, 2, text);
-        terminal.set_cursor(cursor_col, 2);
-        terminal.render();
+        terminal->clear();
+        terminal->draw_text(0, 0, U"Ctrl+Q to quit. Type below:");
+        terminal->draw_text(0, 2, text);
+        terminal->set_cursor(cursor_col, 2);
+        terminal->render();
       }
     }
   }
 
-  terminal.finalize();
+  terminal->finalize();
   return EXIT_SUCCESS;
 }

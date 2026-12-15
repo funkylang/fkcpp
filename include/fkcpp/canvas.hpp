@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+#include <cassert>
 
 namespace fkcpp::term {
 
@@ -28,7 +29,7 @@ struct Cell {
   Cell(char32_t c, uint32_t fg, uint32_t bg)
       : character(c), fg_color(fg), bg_color(bg) {}
   
-  bool operator==(const Cell& other) const {
+  bool operator==(const Cell& other) const noexcept {
     return character == other.character &&
            fg_color == other.fg_color &&
            bg_color == other.bg_color;
@@ -37,7 +38,7 @@ struct Cell {
 
 class Canvas {
  public:
-  Canvas(int width, int height);
+  Canvas(int width, int height) noexcept;
   virtual ~Canvas() = default;
 
   // Non-copyable (owns buffer data)
@@ -45,12 +46,12 @@ class Canvas {
   Canvas& operator=(const Canvas&) = delete;
 
   // Geometry
-  int width() const { return width_; }
-  int height() const { return height_; }
+  [[nodiscard]] int width() const noexcept { return width_; }
+  [[nodiscard]] int height() const noexcept { return height_; }
 
-  // Cell access (0-based coordinates)
+  // Cell access (0-based coordinates) — bounds-checked
   void set_cell(int x, int y, const Cell& cell);
-  const Cell& get_cell(int x, int y) const;
+  [[nodiscard]] const Cell& get_cell(int x, int y) const noexcept;
   void clear_cell(int x, int y);
 
   // Drawing operations (modify the "new" buffer)
@@ -58,15 +59,15 @@ class Canvas {
   void clear();
   
   // Set current drawing colors
-  void set_fg_color(uint32_t rgb) { fg_color_ = rgb; }
-  void set_bg_color(uint32_t rgb) { bg_color_ = rgb; }
-  uint32_t fg_color() const { return fg_color_; }
-  uint32_t bg_color() const { return bg_color_; }
+  void set_fg_color(uint32_t rgb) noexcept { fg_color_ = rgb; }
+  void set_bg_color(uint32_t rgb) noexcept { bg_color_ = rgb; }
+  [[nodiscard]] uint32_t fg_color() const noexcept { return fg_color_; }
+  [[nodiscard]] uint32_t bg_color() const noexcept { return bg_color_; }
 
   // Cursor position (0-based)
-  void set_cursor(int x, int y) { cursor_x_ = x; cursor_y_ = y; }
-  int cursor_x() const { return cursor_x_; }
-  int cursor_y() const { return cursor_y_; }
+  void set_cursor(int x, int y) noexcept { cursor_x_ = x; cursor_y_ = y; }
+  [[nodiscard]] int cursor_x() const noexcept { return cursor_x_; }
+  [[nodiscard]] int cursor_y() const noexcept { return cursor_y_; }
 
   // Generate escape sequences for changes since last update.
   // Returns the output string to be written to the terminal.
@@ -77,19 +78,32 @@ class Canvas {
   int width_;
   int height_;
 
-  // Double buffering: two grids of cells
-  std::vector<std::vector<Cell>> new_buffer_;   // what we're drawing to
-  std::vector<std::vector<Cell>> current_buffer_;  // what's currently displayed
+  // Double buffering: two grids of cells (1D for cache efficiency)
+    std::vector<Cell> new_buffer_;   // what we're drawing to
+    std::vector<Cell> current_buffer_;  // what's currently displayed
 
-  // Current drawing state
-  uint32_t fg_color_ = 0x000000;
-  uint32_t bg_color_ = 0xFFFFFF;
-  int cursor_x_ = 0;
-  int cursor_y_ = 0;
+    // Current drawing state
+    uint32_t fg_color_ = 0x000000;
+    uint32_t bg_color_ = 0xFFFFFF;
+    int cursor_x_ = 0;
+    int cursor_y_ = 0;
 
-  // Internal helpers
-  void init_buffers();
-  bool in_bounds(int x, int y) const;
-};
+    // Internal helpers — bounds-checked indexing (constexpr for compile-time evaluation)
+    [[nodiscard]] constexpr bool in_bounds(int x, int y) const noexcept {
+      return x >= 0 && x < width_ && y >= 0 && y < height_;
+    }
+
+    [[nodiscard]] constexpr std::size_t index(int x, int y) const noexcept {
+      return static_cast<std::size_t>(y) * static_cast<std::size_t>(width_) + 
+             static_cast<std::size_t>(x);
+    }
+
+  private:
+    void init_buffers() noexcept {
+      const auto size = static_cast<std::size_t>(width_) * height_;
+      new_buffer_.resize(size);
+      current_buffer_.resize(size);
+    }
+  };
 
 }  // namespace fkcpp::term
