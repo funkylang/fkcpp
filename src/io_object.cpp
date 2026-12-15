@@ -83,9 +83,11 @@ class IoObject {
                           unsigned __int128 type_id, EventHandler handler);
     void unregister_handler(const file_descriptor &fd);
     
-    // Funky filter semantics: take events, run transforms, return survivors.
-    std::vector<std::unique_ptr<event>> handle_events(
-        std::vector<std::unique_ptr<event>> events);
+    // Funky filter semantics: transform events in place, removing consumed
+    // events and keeping survivors. When a handler produces new events, those
+    // are recursively re-dispatched through this same function. Events with no
+    // matching handler remain in the vector unchanged.
+    void handle_events(std::vector<std::unique_ptr<event>>& events);
 
     // Utilities.
     void log(const std::string &message);
@@ -211,21 +213,23 @@ file_descriptor event_fd(const event &ev) {
 
 } // namespace
 
-// Funky handler-results filter semantics: take events, run registered
-// transforms, and return the SURVIVORS (events not consumed by handlers).
-// When a handler produces new events, those are recursively re-dispatched
-// through this same function — allowing multi-stage transforms (READ →
-// KEY_PRESS → further processing). Events with no matching handler pass
-// through to the returned list.
-std::vector<std::unique_ptr<event>> IoObject::handle_events(
-    std::vector<std::unique_ptr<event>> events) {
+// Funky filter semantics: transform events in place, removing consumed
+// events and keeping survivors. When a handler produces new events, those
+// are recursively re-dispatched through this same function — allowing
+// multi-stage transforms (READ → KEY_PRESS → further processing). Events
+// with no matching handler remain unchanged. If no handlers apply, the
+// vector is left untouched.
+void IoObject::handle_events(std::vector<std::unique_ptr<event>>& events) {
+  if (events.empty()) return;
+
   std::vector<std::unique_ptr<event>> survivors;
+  survivors.reserve(events.size());
 
   for (auto& ev_ptr : events) {
     const event& ev = *ev_ptr;
     file_descriptor fd = event_fd(ev);
     
-    // No fd or no handlers registered → pass through unchanged.
+    // No fd or no handlers registered → keep unchanged.
     if (!fd.valid()) {
       survivors.push_back(std::move(ev_ptr));
       continue;
@@ -254,21 +258,21 @@ std::vector<std::unique_ptr<event>> IoObject::handle_events(
     }
 
     if (!consumed) {
-      // No handler matched → pass through.
+      // No handler matched → keep unchanged.
       survivors.push_back(std::move(ev_ptr));
     } else if (!produced.empty()) {
       // Handler produced events → recursively re-dispatch them and append
       // the results to survivors (they may themselves be consumed or pass
       // through further transforms).
-      auto redispatched = handle_events(std::move(produced));
-      for (auto& ev : redispatched) {
+      handle_events(produced);
+      for (auto& ev : produced) {
         survivors.push_back(std::move(ev));
       }
     }
     // If consumed but produced nothing → event is eaten, not kept.
   }
 
-  return survivors;
+  events = std::move(survivors);
 }
 
 void IoObject::flush_queue() {
@@ -688,9 +692,8 @@ void unregister_handler(const file_descriptor& fd) {
   io_instance.unregister_handler(fd);
 }
 
-std::vector<std::unique_ptr<event>> handle_events(
-    std::vector<std::unique_ptr<event>> events) {
-  return io_instance.handle_events(std::move(events));
+void handle_events(std::vector<std::unique_ptr<event>>& events) {
+  io_instance.handle_events(events);
 }
 
 } // namespace fkcpp::io

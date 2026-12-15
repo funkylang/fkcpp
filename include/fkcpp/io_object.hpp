@@ -311,14 +311,11 @@ void register_handler(const file_descriptor& fd,
 // Remove ALL handlers registered for a file descriptor.
 void unregister_handler(const file_descriptor& fd);
 
-// Funky filter semantics: take a vector of events, run registered transforms
-// (handlers), and return the SURVIVORS — events not consumed by any handler.
-// When a handler produces new events, those are recursively re-dispatched
-// through this same function, allowing multi-stage transforms (READ →
-// KEY_PRESS → further processing). Events with no matching handler pass
-// through to the returned list. Applications iterate over the survivors and
-// handle high-level events directly (no register_handler for those).
-std::vector<std::unique_ptr<event>> handle_events(
-    std::vector<std::unique_ptr<event>> events);
+// Funky filter semantics: transform events in place, removing consumed events
+// and keeping survivors. When a handler produces new events, those are
+// recursively re-dispatched through this same function, allowing multi-stage
+// transforms (READ → KEY_PRESS → further processing). Events with no matching
+// handler remain unchanged. If no handlers apply, the vector is left untouched.
+void handle_events(std::vector<std::unique_ptr<event>>& events);
 
 }  // namespace fkcpp::io
