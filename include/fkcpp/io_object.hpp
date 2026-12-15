@@ -311,8 +311,14 @@ void register_handler(const file_descriptor& fd,
 // Remove ALL handlers registered for a file descriptor.
 void unregister_handler(const file_descriptor& fd);
 
-// Process I/O and dispatch all pending events to their handlers.
-// timeout: seconds; negative blocks until activity.
-void handle_events(double timeout = -1.0);
+// Funky filter semantics: take a vector of events, run registered transforms
+// (handlers), and return the SURVIVORS — events not consumed by any handler.
+// When a handler produces new events, those are recursively re-dispatched
+// through this same function, allowing multi-stage transforms (READ →
+// KEY_PRESS → further processing). Events with no matching handler pass
+// through to the returned list. Applications iterate over the survivors and
+// handle high-level events directly (no register_handler for those).
+std::vector<std::unique_ptr<event>> handle_events(
+    std::vector<std::unique_ptr<event>> events);
 
 }  // namespace fkcpp::io

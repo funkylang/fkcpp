@@ -4,9 +4,11 @@
 // state; EditWindow owns its document, word wrap, cursor,
 // and does flicker-free per-row re-rendering. No manual escape sequences.
 //
-// Key input follows the Funky handler pattern: Terminal::enable_key_scanning()
-// registers a library-level READ transform that decodes bytes into key_events;
-// this application only ever sees key_events - no raw-byte parsing here.
+// Key input follows the Funky event-filter pattern: Terminal::enable_key_scanning()
+// registers a library-level READ→key_event transform. The application main loop
+// calls get_events() then handle_events() (which runs transforms and returns
+// survivors), then iterates over the survivors handling key_events directly —
+// no register_handler for high-level events, no raw-byte parsing here.
 //
 // Key bindings (handled inside WordWrapEditor via handle_key):
 //   Letters / numbers / punctuation - Insert character
@@ -43,9 +45,9 @@ int main() {
     io::exit(EXIT_FAILURE);
   }
 
-  // Library-level key decoding: the Terminal registers a read_event
-  // transform that returns key_events (Funky pattern). The application
-  // handler below only ever sees key_events - no raw bytes here.
+  // Library-level key decoding: the Terminal registers a read_event→key_event
+  // transform (Funky pattern). The application main loop below sees only
+  // key_events — no raw bytes, no register_handler for high-level events.
   screen.enable_key_scanning();
 
   // Editable band grows downward from row 2; row 1 holds the title.
@@ -61,31 +63,29 @@ int main() {
 
   bool running = true;
 
-  // The application handler: type-filtered to key_event - no dynamic_cast,
-  // no raw-byte parsing (TEDI + Funky patterns).
-  io::register_handler(posix::stdin_fd, io::key_event_type_id,
-      [&editor, &running](const io::event& ev) -> std::vector<std::unique_ptr<io::event>> {
-    switch (ev.type_id) {
-      case io::key_event_type_id: {
-        const auto* ke = static_cast<const io::key_event*>(&ev);
-        if (ke->key.kind == term::KeyEvent::Kind::Symbolic) {
-          if (ke->key.symbolic_key == term::Key::ESCAPE ||
-              ke->key.symbolic_key == term::Key::CTRL_Q) {
-            running = false;
-          }
-        }
-        editor.handle_key(ke->key);   // re-renders on change
-        break;
-      }
-      default:
-        break;
-    }
-    return {};  // no fresh events to re-dispatch
-  });
-
-  // Simple main loop - just handle events (TEDI pattern)
+  // Main loop: pump events, run transforms, handle survivors directly.
   while (running) {
-    io::handle_events();
+    auto raw_events = io::get_events(0.1);
+    auto events = io::handle_events(std::move(raw_events));
+    
+    // Iterate over survivors (key_events pass through — no handler consumed them).
+    for (auto& ev_ptr : events) {
+      switch (ev_ptr->type_id) {
+        case io::key_event_type_id: {
+          const auto* ke = static_cast<const io::key_event*>(ev_ptr.get());
+          if (ke->key.kind == term::KeyEvent::Kind::Symbolic) {
+            if (ke->key.symbolic_key == term::Key::ESCAPE ||
+                ke->key.symbolic_key == term::Key::CTRL_Q) {
+              running = false;
+            }
+          }
+          editor.handle_key(ke->key);   // re-renders on change
+          break;
+        }
+        default:
+          break;
+      }
+    }
   }
 
   editor.blur();   // hide the cursor before printing to stdout

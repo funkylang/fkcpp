@@ -82,7 +82,10 @@ class IoObject {
     void register_handler(const file_descriptor &fd,
                           unsigned __int128 type_id, EventHandler handler);
     void unregister_handler(const file_descriptor &fd);
-    void handle_events(double timeout);
+    
+    // Funky filter semantics: take events, run transforms, return survivors.
+    std::vector<std::unique_ptr<event>> handle_events(
+        std::vector<std::unique_ptr<event>> events);
 
     // Utilities.
     void log(const std::string &message);
@@ -208,38 +211,64 @@ file_descriptor event_fd(const event &ev) {
 
 } // namespace
 
-void IoObject::handle_events(double timeout) {
-  auto events = get_events(timeout);
+// Funky handler-results filter semantics: take events, run registered
+// transforms, and return the SURVIVORS (events not consumed by handlers).
+// When a handler produces new events, those are recursively re-dispatched
+// through this same function — allowing multi-stage transforms (READ →
+// KEY_PRESS → further processing). Events with no matching handler pass
+// through to the returned list.
+std::vector<std::unique_ptr<event>> IoObject::handle_events(
+    std::vector<std::unique_ptr<event>> events) {
+  std::vector<std::unique_ptr<event>> survivors;
 
-  // Dispatch each event to its handler(s); handlers may return new events,
-  // which are immediately re-dispatched (Funky handler-results pattern).
-  std::vector<std::unique_ptr<event>> pending;
-  while (true) {
-    for (auto& ev_ptr : events) {
-      const event& ev = *ev_ptr;
-
-      file_descriptor fd = event_fd(ev);
-      if (!fd.valid()) continue;
-
-      auto it = handlers_.find(fd);
-      if (it == handlers_.end()) continue;
-
-      // Deliver to every handler registered for this fd; a handler with a
-      // type filter only receives its own type.
-      for (const auto& entry : it->second) {
-        if (entry.type_id != 0 && entry.type_id != ev.type_id) continue;
-        auto fresh_events = entry.handler(ev);
-        for (auto& fresh : fresh_events) {
-          pending.push_back(std::move(fresh));
-        }
-      }
+  for (auto& ev_ptr : events) {
+    const event& ev = *ev_ptr;
+    file_descriptor fd = event_fd(ev);
+    
+    // No fd or no handlers registered → pass through unchanged.
+    if (!fd.valid()) {
+      survivors.push_back(std::move(ev_ptr));
+      continue;
     }
 
-    // No handler produced new events: dispatching is done.
-    if (pending.empty()) break;
-    events = std::move(pending);
-    pending.clear();
+    auto it = handlers_.find(fd);
+    if (it == handlers_.end()) {
+      survivors.push_back(std::move(ev_ptr));
+      continue;
+    }
+
+    // Look for a handler matching this event's type.
+    bool consumed = false;
+    std::vector<std::unique_ptr<event>> produced;
+    
+    for (const auto& entry : it->second) {
+      if (entry.type_id != 0 && entry.type_id != ev.type_id) continue;
+      
+      // Handler found — call it and collect any produced events.
+      auto fresh_events = entry.handler(ev);
+      for (auto& fresh : fresh_events) {
+        produced.push_back(std::move(fresh));
+      }
+      consumed = true;  // handler exists for this type → event is consumed
+      break;  // Funky uses one handler per (id, type); stop at first match
+    }
+
+    if (!consumed) {
+      // No handler matched → pass through.
+      survivors.push_back(std::move(ev_ptr));
+    } else if (!produced.empty()) {
+      // Handler produced events → recursively re-dispatch them and append
+      // the results to survivors (they may themselves be consumed or pass
+      // through further transforms).
+      auto redispatched = handle_events(std::move(produced));
+      for (auto& ev : redispatched) {
+        survivors.push_back(std::move(ev));
+      }
+    }
+    // If consumed but produced nothing → event is eaten, not kept.
   }
+
+  return survivors;
 }
 
 void IoObject::flush_queue() {
@@ -659,8 +688,9 @@ void unregister_handler(const file_descriptor& fd) {
   io_instance.unregister_handler(fd);
 }
 
-void handle_events(double timeout) {
-  io_instance.handle_events(timeout);
+std::vector<std::unique_ptr<event>> handle_events(
+    std::vector<std::unique_ptr<event>> events) {
+  return io_instance.handle_events(std::move(events));
 }
 
 } // namespace fkcpp::io
