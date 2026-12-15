@@ -65,7 +65,7 @@ int main() {
 
   // Main loop: pump events, run transforms, handle survivors directly.
   while (running) {
-    auto events = io::get_events(0.1);
+    auto events = io::get_events();
     io::handle_events(events);  // filters in place
     
     // Iterate over survivors (key_events pass through — no handler consumed them).
