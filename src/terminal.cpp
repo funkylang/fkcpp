@@ -1,8 +1,9 @@
 //
-//  fkcpp::term::Terminal — the text-terminal device as an io::resource.
+//  fkcpp::term::Terminal — Canvas-based terminal with raw mode and key scanning.
 //
-//  Device state (raw mode) is owned here, not by the io object; all output
-//  goes through the io object. See terminal.hpp and design doc section 11.
+//  Terminal inherits from Canvas for double-buffered rendering. It manages
+//  raw mode state and key scanning, but does NOT perform I/O directly.
+//  Applications must call render() to flush changes via io::IoObject.
 //
 
 #include <fkcpp/key_scan.hpp>
@@ -49,52 +50,65 @@ void resolve_size(const file_descriptor &fd, int &width_out, int &height_out) {
 }  // namespace
 
 // ============================================================================
-// Terminal (the resource)
+// Terminal (Canvas-based with raw mode and key scanning)
 // ============================================================================
 
-Terminal::Terminal() : input_fd(posix::stdin_fd), output_fd(posix::stdout_fd) {
-  query_size();
-}
-
-Terminal::Terminal(const file_descriptor &input, const file_descriptor &output)
-    : input_fd(input), output_fd(output) {
-  query_size();
-}
-
-void Terminal::register_with_io() {
-  // Register this terminal with io (io tracks but doesn't own).
-  io::register_resource(this);
+Terminal::Terminal(io::IoObject& io, int width, int height, const Options& opts)
+    : Canvas(width, height), io_(io), opts_(opts) {
+  // Query actual terminal size if not specified
+  if (width <= 0 || height <= 0) {
+    resolve_size(opts_.input_fd, width_, height_);
+  }
 }
 
 Terminal::~Terminal() {
-  // Unregister from io if registered, then clean up device state.
-  io::unregister_resource(this);
-  exit_raw_mode();
+  // Destructor does NOT perform I/O — finalize() must be called explicitly.
+  // If finalize() wasn't called, we can't do much here anyway.
 }
 
-void Terminal::query_size() { resolve_size(input_fd, width_, height_); }
+void Terminal::initialize() {
+  if (initialized_) return;
+  
+  // Enter raw mode
+  enter_raw_mode();
+  
+  // Set up key scanning if requested
+  if (opts_.enable_key_scanning) {
+    // Start reading the input descriptor so read_events flow at all.
+    io_.start_reading(opts_.input_fd);
 
-void Terminal::resize() { query_size(); }
+    // Library-level READ transform: this handler is filtered to read_event
+    // on our input fd, feeds the bytes through the scanner, and RETURNS
+    // key_events — the dispatch loop re-delivers them to whatever handler
+    // the application registered for key_event.
+    io_.register_handler(
+        opts_.input_fd, io::read_event_type_id,
+        [this](const io::event &ev) { return scan_keys(key_scanner_, ev); });
+    key_scanning_enabled_ = true;
+  }
+  
+  initialized_ = true;
+}
 
-void Terminal::enable_key_scanning() {
-  if (key_scanning_enabled_) return;
-  key_scanning_enabled_ = true;
+void Terminal::finalize() {
+  if (!initialized_) return;
+  
+  // Restore terminal state
+  exit_raw_mode();
+  
+  initialized_ = false;
+}
 
-  // Start reading the input descriptor so read_events flow at all.
-  io::start_reading(input_fd);
-
-  // Library-level READ transform (Funky pattern): this handler is filtered
-  // to read_event on our input fd, feeds the bytes through the scanner, and
-  // RETURNS key_events — the dispatch loop re-delivers them to whatever
-  // handler the application registered for key_event. The application never
-  // parses raw bytes; all escape-sequence buffering lives in the scanner.
-  io::register_handler(
-      input_fd, io::read_event_type_id,
-      [this](const io::event &ev) { return scan_keys(key_scanner_, ev); });
+void Terminal::render() {
+  // Generate escape sequences from Canvas diff and write via io
+  std::string output = update();  // Canvas::update() returns the diff
+  if (!output.empty()) {
+    io_.write(output);
+  }
 }
 
 bool Terminal::is_input_terminal() const {
-  return posix::is_terminal(input_fd);
+  return posix::is_terminal(opts_.input_fd);
 }
 
 bool Terminal::enter_raw_mode() {
@@ -106,7 +120,7 @@ bool Terminal::enter_raw_mode() {
   }
 
   try {
-    terminal_attributes current = posix::terminal_attributes::get(input_fd);
+    terminal_attributes current = posix::terminal_attributes::get(opts_.input_fd);
 
     // Save the original so finalization can restore it.
     if (!owns_device_state) {
@@ -122,14 +136,14 @@ bool Terminal::enter_raw_mode() {
     current.minimum_characters_for_canonical_read(1);
     current.timeout_for_reads(0.0);
 
-    current.set(input_fd);
+    current.set(opts_.input_fd);
   } catch (const posix_error &) {
     return false;
   }
 
   raw_mode_active_ = true;
   // Save cursor position so we can restore it on exit.
-  write_raw("\x1b[33s");  // DECSC - Save Cursor Position
+  io_.write("\x1b[33s");  // DECSC - Save Cursor Position
   return true;
 }
 
@@ -142,7 +156,7 @@ void Terminal::exit_raw_mode() {
   // Restore the saved device state (best effort).
   if (owns_device_state) {
     try {
-      saved_termios.set(input_fd);
+      saved_termios.set(opts_.input_fd);
     } catch (const posix_error &) {
       // Best effort: still emit the visual restore sequences.
     }
@@ -150,66 +164,15 @@ void Terminal::exit_raw_mode() {
   owns_device_state = false;
 
   // Restore terminal appearance for a clean hand-back to the shell.
-  write_raw("\x1b[r");     // DECSTR - Reset Scroll Region
-  write_raw("\x1b[0m");    // SGR Reset
-  write_raw("\x1b[u");     // DECRC - Restore Cursor Position
-  write_raw("\x1b[?25h");  // Show cursor
+  io_.write("\x1b[r");     // DECSTR - Reset Scroll Region
+  io_.write("\x1b[0m");    // SGR Reset
+  io_.write("\x1b[u");     // DECRC - Restore Cursor Position
+  io_.write("\x1b[?25h");  // Show cursor
 }
 
-void Terminal::put(const std::string &text, int col, int row) {
-  reposition(row, col);
-  write_raw(text);
-}
+void Terminal::show_cursor() { io_.write("\x1b[?25h"); }
 
-void Terminal::reposition(int row, int col) {
-  std::string seq =
-      "\x1b[" + std::to_string(row) + ";" + std::to_string(col) + "H";
-  write_raw(seq);
-  cursor_row_ = row;
-  cursor_col_ = col;
-}
-
-void Terminal::write_raw(const std::string &data) {
-  // All output goes through the io-object; it is flushed on the next
-  // get_events() pass (immediately for a running main loop).
-  io::write(data);
-}
-
-void Terminal::clear_screen() {
-  write_raw("\x1b[2J\x1b[H");  // Clear and home
-  cursor_row_ = 1;
-  cursor_col_ = 1;
-}
-
-void Terminal::clear_line() {
-  write_raw("\x1b[2K");  // Clear current line
-}
-
-void Terminal::show_cursor() { write_raw("\x1b[?25h"); }
-
-void Terminal::hide_cursor() { write_raw("\x1b[?25l"); }
-
-void Terminal::set_draw_colour(uint32_t rgb) {
-  uint16_t r = (rgb >> 16) & 0xFFFF;
-  uint16_t g = (rgb >> 8) & 0xFF;
-  uint16_t b = rgb & 0xFF;
-
-  std::string seq = "\x1b[38;2;" + std::to_string(r) + ";" + std::to_string(g) +
-                    ";" + std::to_string(b) + "m";
-  write_raw(seq);
-}
-
-void Terminal::set_clear_colour(uint32_t rgb) {
-  uint16_t r = (rgb >> 16) & 0xFFFF;
-  uint16_t g = (rgb >> 8) & 0xFF;
-  uint16_t b = rgb & 0xFF;
-
-  std::string seq = "\x1b[48;2;" + std::to_string(r) + ";" + std::to_string(g) +
-                    ";" + std::to_string(b) + "m";
-  write_raw(seq);
-}
-
-void Terminal::reset_colours() { write_raw("\x1b[39;49m"); }
+void Terminal::hide_cursor() { io_.write("\x1b[?25l"); }
 
 // ============================================================================
 // Free helper functions (not lazy singletons - just convenience wrappers)
@@ -219,10 +182,7 @@ bool is_tty() { return posix::is_terminal(posix::stdin_fd); }
 
 void get_terminal_size(int &width_out, int &height_out) {
   // Use stdin as the default terminal device
-  Terminal term;
-  term.resize();  // re-query (TIOCGWINSZ, then COLUMNS/LINES, then 80x24)
-  width_out = term.width();
-  height_out = term.height();
+  resolve_size(posix::stdin_fd, width_out, height_out);
 }
 
 }  // namespace fkcpp::term

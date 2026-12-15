@@ -4,7 +4,8 @@
 #include <cstddef>
 #include <cstdint>
 
-#include <fkcpp/io_object.hpp>  // io namespace + io::resource base
+#include <fkcpp/canvas.hpp>      // Canvas base class with double buffering
+#include <fkcpp/io_object.hpp>  // io namespace + IoObject reference
 #include <fkcpp/keys.hpp>       // KeyScanner for key_event transform
 #include <fkcpp/posix.hpp>      // terminal_attributes, file_descriptor
 
@@ -13,21 +14,31 @@ namespace fkcpp::term {
 using fkcpp::posix::file_descriptor;      // typed descriptor in the class below
 using fkcpp::posix::terminal_attributes;  // raw-mode device state
 
-// Terminal: the abstraction of the text-terminal device.
+// Terminal: a Canvas with terminal-specific features (raw mode, key scanning).
 //
-// It is an io::resource: applications explicitly create Terminal instances,
-// optionally bound to specific file descriptors (for multi-client servers).
-// Each terminal manages its own raw mode state and restores it on destruction.
-// Output always goes through the io object.
-class Terminal : public io::resource {
+// Terminal inherits from Canvas for double-buffered rendering. It manages
+// raw mode state and key scanning, but does NOT perform I/O directly.
+// Applications must call render() to flush changes via io::IoObject.
+//
+// Usage pattern:
+//   io::IoObject io;
+//   term::Terminal terminal(io, 80, 24);
+//   terminal.initialize();  // enter raw mode, register with io
+//   terminal.draw_text(0, 0, U"Hello");
+//   terminal.render();      // flush changes to terminal
+//   terminal.finalize();    // restore device state
+class Terminal : public Canvas {
  public:
-  // Default constructor: uses stdin/stdout.
-  Terminal();
+  struct Options {
+    file_descriptor input_fd = posix::stdin_fd;   // for reading key events
+    file_descriptor output_fd = posix::stdout_fd; // for writing escape sequences
+    bool enable_key_scanning = false;             // auto-register key handler
+  };
 
-  // Constructor for specific file descriptors (multi-client support).
-  Terminal(const file_descriptor& input, const file_descriptor& output);
+  // Construct a terminal with given dimensions.
+  Terminal(io::IoObject& io, int width, int height, const Options& opts);
 
-  ~Terminal();  // finalization: restore device state if still owned
+  ~Terminal();  // does NOT perform I/O — finalize() must be called explicitly
 
   // Non-copyable, non-movable (owns terminal state)
   Terminal(const Terminal&) = delete;
@@ -35,62 +46,42 @@ class Terminal : public io::resource {
   Terminal(Terminal&&) = delete;
   Terminal& operator=(Terminal&&) = delete;
 
-  // Register this terminal as an io resource. Call this after construction
-  // if you want the io-object to manage its lifetime (recommended).
-  void register_with_io();
+  // Initialize the terminal: enter raw mode, optionally set up key scanning.
+  // Must be called before using the terminal for I/O operations.
+  void initialize();
 
-  // Geometry
-  int width() const { return width_; }
-  int height() const { return height_; }
-  void resize();  // Re-query terminal size (call on SIGWINCH)
+  // Finalize the terminal: restore device state.
+  // Must be called explicitly — destructor does NOT perform I/O.
+  void finalize();
 
-  // Raw mode control (device state owned by this resource).
+  // Render: generate escape sequences from Canvas::update() and write via io.
+  void render();
+
+  // Raw mode control (device state owned by this terminal).
   bool enter_raw_mode();
   void exit_raw_mode();
-
-  // Positioning and writing
-  void put(const std::string& text, int col, int row);  // 1-based
-  void reposition(int row, int col);        // Move cursor only (1-based)
-  void write_raw(const std::string& data);  // Through the io object
-  void clear_screen();
-  void clear_line();
 
   // Cursor visibility
   void show_cursor();
   void hide_cursor();
 
-  // Colours (truecolor RGB)
-  void set_draw_colour(uint32_t rgb);   // Foreground
-  void set_clear_colour(uint32_t rgb);  // Background
-  void reset_colours();
-
-  // Cursor position tracking
-  int cursor_row() const { return cursor_row_; }
-  int cursor_col() const { return cursor_col_; }
+  // Temporary compatibility method for EditWindow (will be removed later)
+  void write_raw(const std::string& data) { io_.write(data); }
 
   // Is the device input attached to a terminal?
   bool is_input_terminal() const;
 
-  // Enable automatic key scanning: registers an internal READ handler
-  // that scans for keys and emits key_events for each detected key.
-  void enable_key_scanning();
-
  private:
-  file_descriptor input_fd;
-  file_descriptor output_fd;
-
+  io::IoObject& io_;
+  Options opts_;
+  
   // Raw-mode device state (restored on finalization).
   terminal_attributes saved_termios{};
   bool owns_device_state = false;
   bool raw_mode_active_ = false;
+  bool initialized_ = false;
 
-  int width_ = 80;
-  int height_ = 24;
-  int cursor_row_ = 1;  // 1-based terminal row
-  int cursor_col_ = 1;  // 1-based terminal column
-
-  // Library-level key transform state: the scanner (with its buffering of
-  // split escape sequences) and whether enable_key_scanning() has run.
+  // Library-level key transform state.
   KeyScanner key_scanner_;
   bool key_scanning_enabled_ = false;
 

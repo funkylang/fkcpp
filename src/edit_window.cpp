@@ -91,8 +91,8 @@ void EditWindow::render() {
   }
 
   // Check if cursor moved
-  int term_cursor_row = term_->cursor_row();
-  int term_cursor_col = term_->cursor_col();
+  int term_cursor_row = term_->cursor_y();
+  int term_cursor_col = term_->cursor_x();
   int crow = cursor_row();
   int ccol = cursor_col();
   bool cursor_moved = (term_cursor_row != crow || term_cursor_col != ccol);
