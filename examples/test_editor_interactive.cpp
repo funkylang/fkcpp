@@ -1,16 +1,5 @@
 // Interactive test editor built on fkcpp's Terminal + EditWindow widgets.
 //
-// The screen and the editable region are both widgets: Terminal owns device
-// state; EditWindow owns its document, word wrap, cursor,
-// and does flicker-free per-row re-rendering. No manual escape sequences.
-//
-// Key input follows the Funky event-filter pattern:
-// Terminal::enable_key_scanning() registers a library-level READ→key_event
-// transform. The application main loop calls get_events() then handle_events()
-// (which runs transforms and returns survivors), then iterates over the
-// survivors handling key_events directly — no register_handler for high-level
-// events, no raw-byte parsing here.
-//
 // Key bindings (handled inside WordWrapEditor via handle_key):
 //   Letters / numbers / punctuation - Insert character
 //   Backspace                       - Delete character to left
@@ -39,7 +28,6 @@ static std::string to_utf8(const std::u32string& text) {
 }
 
 int main() {
-  // Terminal owns raw mode and restores the shell via io resource cleanup.
   term::Terminal screen;
   screen.register_with_io();
   if (!screen.enter_raw_mode()) {
@@ -47,40 +35,30 @@ int main() {
     io::exit(EXIT_FAILURE);
   }
 
-  // Library-level key decoding: the Terminal registers a read_event→key_event
-  // transform (Funky pattern). The application main loop below sees only
-  // key_events — no raw bytes, no register_handler for high-level events.
   screen.enable_key_scanning();
 
-  // Editable band grows downward from row 2; row 1 holds the title.
   term::EditWindow editor(&screen, screen.height(), screen.height() - 1,
                           term::EditWindow::GrowDirection::Down);
 
-  // Initial frame: title, then an empty editor ready for input.
   screen.clear_screen();
   screen.put("fkcpp editor - Ctrl+Q or ESC to quit", 1, 1);
   editor.render();
-  editor.focus();  // show the native cursor in the edit area
+  editor.focus();
 
   bool running = true;
 
-  // Main loop: pump events, run transforms, handle survivors directly.
   while (running) {
     auto events = io::get_events();
-    io::handle_events(events);  // filters in place
+    io::handle_events(events);
 
-    // Iterate over survivors (KeyEvents pass through — no handler consumed
-    // them).
     for (auto& event : events) {
       switch (event->type_id) {
         case io::key_event_type_id: {
-          const auto* event =
-              downcast<term::KeyEvent>(event);  // Shadows outer, same object
-          if (event->code == term::KC::ESCAPE ||
-              event->code == term::KC::CTRL_Q) {
+          const term::KeyEvent* ke = downcast<term::KeyEvent>(event);
+          if (ke->code == term::KC::ESCAPE || ke->code == term::KC::CTRL_Q) {
             running = false;
           }
-          editor.handle_key(event);  // Pass pointer directly
+          editor.handle_key(ke);
           break;
         }
         default:
@@ -89,7 +67,7 @@ int main() {
     }
   }
 
-  editor.blur();  // hide the cursor before printing to stdout
+  editor.blur();
 
   std::string result = to_utf8(editor.text());
   io::write("\n=== Editor closed ===\n");
@@ -98,7 +76,6 @@ int main() {
   io::write(std::to_string(editor.text().size()));
   io::write("\n");
 
-  // Flush remaining output before exit
   io::get_events(0.1);
 
   io::exit(EXIT_SUCCESS);
