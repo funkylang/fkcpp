@@ -61,6 +61,7 @@ TERM_SRC = \
   src/keys.cpp \
   src/editor.cpp \
   src/color.cpp \
+  src/canvas.cpp \
   src/terminal.cpp \
   src/edit_window.cpp
 IO_OBJ = $(patsubst src/%.cpp,build/%.o,$(IO_SRC))

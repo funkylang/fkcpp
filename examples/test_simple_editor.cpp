@@ -1,89 +1,65 @@
 // Minimal interactive editor: type characters, backspace, ESC to quit.
-// Exercises fkcpp-io (raw mode, events) and fkcpp-term (KeyScanner, cursor).
+// Exercises fkcpp-io (IoObject) and fkcpp-term (Canvas-based Terminal).
 #include <fkcpp/io_object.hpp>
-#include <fkcpp/keys.hpp>
 #include <fkcpp/terminal.hpp>
-#include <fkcpp/unicode.hpp>
-#include <string>
 #include <cstdlib>  // EXIT_SUCCESS, EXIT_FAILURE
 
-using namespace fkcpp;
-
 int main() {
-  // Create terminal explicitly and register with io
-  term::Terminal screen;
-  screen.register_with_io();
-  if (!screen.enter_raw_mode()) {
-    // Not a terminal; nothing to test.
-    io::exit(EXIT_FAILURE);
-  }
-  io::start_reading(0);  // stdin
+  // Create IoObject instance (convention: named "io")
+  fkcpp::io::IoObject io;
 
-  term::KeyScanner scanner;
+  // Create Terminal with Canvas-based rendering
+  fkcpp::term::Terminal::Options opts;
+  opts.enable_key_scanning = true;
+  
+  fkcpp::term::Terminal terminal(io, 0, 0, opts);  // 0,0 = query actual size
+  terminal.initialize();
+
   std::u32string text;
-  int cursor_col = 0;  // visual column (cells) of the cursor
+  int cursor_col = 0;
 
-  auto render_frame = [&]() -> std::string {
-    std::string out;
-    out += "\x1b[2J\x1b[H";  // clear screen, cursor home
-    out += "Ctrl+Q to quit. Type below:\n";
-
-    // Line 3: the text.
-    out += "\x1b[3;1H";
-    for (char32_t cp : text) {
-      std::string utf8;
-      unicode::encode(utf8, cp);
-      out += utf8;
-    }
-    out += "\x1b[K";  // clear rest of line
-
-    // Native cursor position.
-    out += "\x1b[3;" + std::to_string(cursor_col + 1) + "H";
-    out += "\x1b[?25h";  // show cursor
-    return out;
-  };
-
-  io::write(render_frame());
-  io::get_events(0.05);  // flush initial frame
+  // Draw initial frame
+  terminal.clear();
+  terminal.draw_text(0, 0, U"Ctrl+Q to quit. Type below:");
+  terminal.set_cursor(cursor_col, 2);
+  terminal.render();
 
   bool running = true;
   while (running) {
-    auto events = io::get_events(0.1);
+    auto events = io.get_events();
+    
     for (const auto& ev : events) {
-      if (ev.type != io::EventType::READ || ev.fd != 0) continue;
-
-      const uint8_t* data = reinterpret_cast<const uint8_t*>(ev.data.data());
-      auto keys = scanner.feed(data, ev.data.size());
-      bool changed = false;
-
-      for (const auto& key : keys) {
-        if (key.is_symbolic()) {
-          if (key.code == term::KC::CTRL_Q || key.code == term::KC::ESCAPE) {
+      if (ev->type_id == fkcpp::io::key_event_type_id) {
+        const auto* ke = static_cast<const fkcpp::term::KeyEvent*>(ev.get());
+        
+        if (ke->is_symbolic()) {
+          if (ke->code == fkcpp::term::KC::CTRL_Q || 
+              ke->code == fkcpp::term::KC::ESCAPE) {
             running = false;
             break;
           }
-          if (key.code == term::KC::BACKSPACE ||
-              key.code == term::KC::CTRL_BACKSPACE) {
+          if (ke->code == fkcpp::term::KC::BACKSPACE ||
+              ke->code == fkcpp::term::KC::CTRL_BACKSPACE) {
             if (!text.empty()) {
-              int w = unicode::char_width(text.back());
               text.pop_back();
-              cursor_col = std::max(0, cursor_col - w);
+              cursor_col = std::max(0, cursor_col - 1);
             }
-            changed = true;
           }
-        } else if (key.is_printable()) {
-          text.push_back(key.code);
-          cursor_col += unicode::char_width(key.code);
-          changed = true;
+        } else if (ke->is_printable()) {
+          text.push_back(ke->code);
+          cursor_col++;
         }
-      }
-
-      if (changed && running) {
-        io::write(render_frame());
+        
+        // Redraw with updated text
+        terminal.clear();
+        terminal.draw_text(0, 0, U"Ctrl+Q to quit. Type below:");
+        terminal.draw_text(0, 2, text);
+        terminal.set_cursor(cursor_col, 2);
+        terminal.render();
       }
     }
   }
 
-  screen.exit_raw_mode();
-  io::exit(EXIT_SUCCESS);
+  terminal.finalize();
+  return EXIT_SUCCESS;
 }
