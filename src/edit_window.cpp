@@ -64,81 +64,26 @@ std::vector<std::pair<int, std::u32string>> EditWindow::layout() const {
 }
 
 void EditWindow::render() {
-  // Update with minimal writes: only changed rows
+  // Use Canvas-based rendering instead of manual escape sequences
   auto new_layout = layout();
-  int width = term_->width();
 
-  std::unordered_map<int, std::u32string> new_rows;
+  // Clear the visible area first
   for (const auto& [row, text] : new_layout) {
-    new_rows[row] = text;
+    term_->clear_cell(0, row - 1);  // Canvas is 0-based
   }
 
-  // Find changed and removed rows
-  std::vector<int> changed;
-  std::vector<int> removed;
-
+  // Draw each line using Canvas
   for (const auto& [row, text] : new_layout) {
-    auto it = last_rendered_.find(row);
-    if (it == last_rendered_.end() || it->second != text) {
-      changed.push_back(row);
-    }
+    term_->draw_text(0, row - 1, text);  // Canvas is 0-based
   }
 
-  for (const auto& [row, text] : last_rendered_) {
-    if (new_rows.find(row) == new_rows.end()) {
-      removed.push_back(row);
-    }
-  }
-
-  // Check if cursor moved
-  int term_cursor_row = term_->cursor_y();
-  int term_cursor_col = term_->cursor_x();
+  // Update cursor position if it moved
   int crow = cursor_row();
   int ccol = cursor_col();
-  bool cursor_moved = (term_cursor_row != crow || term_cursor_col != ccol);
+  term_->set_cursor(ccol - 1, crow - 1);  // Convert to 0-based
 
-  // Early exit if nothing changed
-  if (changed.empty() && removed.empty() && !cursor_moved) {
-    return;
-  }
-
-  // Build output chunks. Read every row's text from new_rows BEFORE it is
-  // moved into the cache below: after std::move the source map is emptied,
-  // and operator[] would then default-construct blank rows instead of
-  // returning the intended text.
-  std::string chunks;
-
-  for (int row : changed) {
-    const auto& text = new_rows.at(row);
-
-    // Move cursor to this position
-    chunks += "\x1b[" + std::to_string(row) + ";1H";
-
-    // Write text with padding to clear old content
-    std::string utf8_text;
-    for (char32_t cp : text) {
-      unicode::encode(utf8_text, cp);
-    }
-
-    int text_width = unicode::display_width(text);
-    int pad_spaces = std::max(0, width - text_width);
-    chunks += utf8_text + std::string(pad_spaces, ' ');
-  }
-
-  for (int row : removed) {
-    // Blank rows the band no longer uses
-    chunks += "\x1b[" + std::to_string(row) + ";1H";
-    chunks += std::string(width, ' ');
-  }
-
-  if (cursor_moved) {
-    chunks += "\x1b[" + std::to_string(crow) + ";" + std::to_string(ccol) + "H";
-  }
-
-  term_->write_raw(chunks);
-
-  // Now that the write is done, hand new_rows to the cache for the next diff.
-  last_rendered_ = std::move(new_rows);
+  // Now flush via Terminal's render (which calls Canvas::update)
+  term_->render();
 }
 
 void EditWindow::focus() {

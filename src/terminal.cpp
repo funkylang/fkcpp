@@ -87,8 +87,10 @@ Terminal::~Terminal() {
 void Terminal::initialize() {
   if (initialized_) return;
   
-  // Enter raw mode
-  enter_raw_mode();
+  // Enter raw mode — fail explicitly if not a TTY
+  if (!enter_raw_mode()) {
+    throw std::runtime_error("Failed to enter raw mode (stdin is not a terminal?)");
+  }
   
   // Set up key scanning if requested
   if (opts_.enable_key_scanning) {
