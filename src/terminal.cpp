@@ -125,10 +125,66 @@ void Terminal::finalize() {
 }
 
 void Terminal::render() {
-  // Generate escape sequences from Canvas diff and write via io
-  std::string output = update();  // Canvas::update() returns the diff
-  if (!output.empty()) {
-    io_.write(output);
+  // Initialize current_buffer on first render (sentinel forces full redraw)
+  if (!buffer_initialized_) {
+    init_current_buffer();
+  }
+  
+  std::ostringstream output;
+  
+  // Track cursor position for smart movement (Funky algorithm)
+  int current_x = 0;
+  int current_y = 0;
+  bool cursor_position_valid = false;
+  
+  // Compare canvas (desired) vs current_buffer_ (actual) and emit differences
+  for (int y = 0; y < height_; ++y) {
+    for (int x = 0; x < width_; ++x) {
+      const std::size_t idx = static_cast<std::size_t>(y) * width_ + x;
+      const Cell& desired = cells_[idx];      // Canvas base class buffer
+      const Cell& actual = current_buffer_[idx];
+      
+      // Skip if unchanged
+      if (desired.character == actual.character &&
+          desired.fg_color == actual.fg_color &&
+          desired.bg_color == actual.bg_color) {
+        continue;
+      }
+      
+      // Move cursor to this position if needed
+      if (!cursor_position_valid || x != current_x || y != current_y) {
+        output << "\x1b[" << (y + 1) << ";" << (x + 1) << "H";
+        cursor_position_valid = true;
+      }
+      
+      // Emit colors and character
+      output << "\x1b[38;2;" 
+             << ((desired.fg_color >> 16) & 0xFF) << ";"
+             << ((desired.fg_color >> 8) & 0xFF) << ";"
+             << (desired.fg_color & 0xFF) << "m";
+      output << "\x1b[48;2;" 
+             << ((desired.bg_color >> 16) & 0xFF) << ";"
+             << ((desired.bg_color >> 8) & 0xFF) << ";"
+             << (desired.bg_color & 0xFF) << "m";
+      
+      // Output character (UTF-8 encoded)
+      if (desired.character < 0x80) {
+        output << static_cast<char>(desired.character);
+      } else {
+        output << "?";  // TODO: proper UTF-8 encoding
+      }
+      
+      // Update tracking state
+      current_x = x + 1;  // Cursor advances after writing
+      current_y = y;
+      
+      // Update current_buffer to reflect what's now on screen
+      current_buffer_[idx] = desired;
+    }
+  }
+  
+  if (!output.str().empty()) {
+    io_.write(output.str());
   }
 }
 

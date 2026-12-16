@@ -1,15 +1,14 @@
 #pragma once
 
 //
-//  fkcpp::term::Canvas — base class for terminal rendering.
+//  fkcpp::term::Canvas — simple single-buffer drawing surface.
 //
 //  Canvas represents a rectangular grid of cells, each containing a character
-//  with foreground and background colors. It provides double buffering: you
-//  draw to the canvas, then call update() to generate minimal escape sequences
-//  for changes since the last update.
+//  with foreground and background colors. It is a passive data structure that
+//  holds the DESIRED state of what should be displayed.
 //
-//  This is a passive data structure — it does NOT perform I/O. The application
-//  is responsible for writing the generated escape sequences via io::IoObject.
+//  Terminal owns the two-buffer logic: it compares this canvas against its
+//  current_buffer and generates minimal escape sequences for changes.
 //
 
 #include <cstdint>
@@ -54,7 +53,7 @@ class Canvas {
   [[nodiscard]] const Cell& get_cell(int x, int y) const noexcept;
   void clear_cell(int x, int y);
 
-  // Drawing operations (modify the "new" buffer)
+  // Drawing operations
   void draw_text(int x, int y, const std::u32string& text);
   void clear();
   
@@ -69,46 +68,34 @@ class Canvas {
   [[nodiscard]] int cursor_x() const noexcept { return cursor_x_; }
   [[nodiscard]] int cursor_y() const noexcept { return cursor_y_; }
 
-  // Generate escape sequences for changes since last update.
-  // Returns the output string to be written to the terminal.
-  // After calling this, the current buffer matches the new buffer.
-  std::string update();
-
  protected:
   int width_;
   int height_;
 
-  // Double buffering: two grids of cells (1D for cache efficiency)
-    std::vector<Cell> new_buffer_;   // what we're drawing to
-    std::vector<Cell> current_buffer_;  // what's currently displayed
+  // Single buffer: what we want the screen to be
+  std::vector<Cell> cells_;
 
-    // Current drawing state
-    uint32_t fg_color_ = 0x000000;
-    uint32_t bg_color_ = 0xFFFFFF;
-    int cursor_x_ = 0;
-    int cursor_y_ = 0;
+  // Current drawing state
+  uint32_t fg_color_ = 0x000000;
+  uint32_t bg_color_ = 0xFFFFFF;
+  int cursor_x_ = 0;
+  int cursor_y_ = 0;
 
-    // Internal helpers — bounds-checked indexing (constexpr for compile-time evaluation)
-    [[nodiscard]] constexpr bool in_bounds(int x, int y) const noexcept {
-      return x >= 0 && x < width_ && y >= 0 && y < height_;
-    }
+  // Internal helpers — bounds-checked indexing
+  [[nodiscard]] constexpr bool in_bounds(int x, int y) const noexcept {
+    return x >= 0 && x < width_ && y >= 0 && y < height_;
+  }
 
-    [[nodiscard]] constexpr std::size_t index(int x, int y) const noexcept {
-      return static_cast<std::size_t>(y) * static_cast<std::size_t>(width_) + 
-             static_cast<std::size_t>(x);
-    }
+  [[nodiscard]] constexpr std::size_t index(int x, int y) const noexcept {
+    return static_cast<std::size_t>(y) * static_cast<std::size_t>(width_) + 
+           static_cast<std::size_t>(x);
+  }
 
-  private:
-    void init_buffers() noexcept {
-      const auto size = static_cast<std::size_t>(width_) * height_;
-      new_buffer_.resize(size);
-      // Sentinel-initialize current_buffer_ with an impossible character so
-      // the first update() emits EVERY cell (full redraw). Without this,
-      // cells matching the default state are never sent, and the terminal
-      // keeps stale colors/content from previous programs.
-      const Cell invalid{static_cast<char32_t>(0xFFFFFFFFu), 0, 0};
-      current_buffer_.assign(size, invalid);
-    }
-  };
+ private:
+  void init_buffer() noexcept {
+    const auto size = static_cast<std::size_t>(width_) * height_;
+    cells_.assign(size, Cell{});
+  }
+};
 
 }  // namespace fkcpp::term

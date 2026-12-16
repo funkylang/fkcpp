@@ -7,7 +7,7 @@
 #include <optional>
 #include <stdexcept>
 
-#include <fkcpp/canvas.hpp>      // Canvas base class with double buffering
+#include <fkcpp/canvas.hpp>      // Canvas base class (single-buffer drawing surface)
 #include <fkcpp/io_object.hpp>  // io namespace + IoObject reference
 #include <fkcpp/keys.hpp>       // KeyScanner for key_event transform
 #include <fkcpp/posix.hpp>      // terminal_attributes, file_descriptor
@@ -35,9 +35,9 @@ std::optional<TerminalSize> query_terminal_size(const file_descriptor& fd);
 
 // Terminal: a Canvas with terminal-specific features (raw mode, key scanning).
 //
-// Terminal inherits from Canvas for double-buffered rendering. It manages
-// raw mode state and key scanning, but does NOT perform I/O directly.
-// Applications must call render() to flush changes via io::IoObject.
+// Terminal inherits from Canvas for rendering. It manages raw mode state
+// and key scanning, but does NOT perform I/O directly. Applications must
+// call render() to flush changes via io::IoObject.
 //
 // Usage pattern:
 //   io::IoObject io;
@@ -101,6 +101,12 @@ class Terminal : public Canvas {
   io::IoObject& io_;
   Options opts_;
   
+  // Two-buffer rendering: current_buffer_ tracks what's actually on screen.
+  // render() compares this against the Canvas base (desired state) and emits
+  // only the differences as escape sequences.
+  std::vector<Cell> current_buffer_;
+  bool buffer_initialized_ = false;
+  
   // Raw-mode device state (restored on finalization).
   terminal_attributes saved_termios{};
   bool owns_device_state = false;
@@ -110,6 +116,15 @@ class Terminal : public Canvas {
   // Library-level key transform state.
   KeyScanner key_scanner_;
   bool key_scanning_enabled_ = false;
+  
+  // Initialize current_buffer_ to match canvas dimensions.
+  void init_current_buffer() noexcept {
+    const auto size = static_cast<std::size_t>(width_) * height_;
+    // Sentinel: impossible character forces full redraw on first render.
+    const Cell sentinel{static_cast<char32_t>(0xFFFFFFFFu), 0, 0};
+    current_buffer_.assign(size, sentinel);
+    buffer_initialized_ = true;
+  }
 };
 
 // ============================================================================
