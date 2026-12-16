@@ -105,8 +105,11 @@ std::string Canvas::update() {
     }
   }
   
-  output << "\x1b[0m";
-  
+  // NOTE: do NOT emit \x1b[0m (SGR reset) here. Every emitted cell carries
+  // its own fg+bg, so a reset is unnecessary — and it would flip unchanged
+  // cells to the terminal's default colors, causing whole-screen inversion
+  // on alternating frames (only changed cells get re-emitted each frame).
+
   // Swap buffers instead of copying (more efficient)
   std::swap(current_buffer_, new_buffer_);
   
