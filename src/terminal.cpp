@@ -136,8 +136,8 @@ void Terminal::render() {
   std::ostringstream output;
   
   // Funky algorithm state: track cursor position and colors to emit minimal sequences
-  int current_x = 0;
-  int current_y = 0;
+  int current_x = -1;  // Invalid: forces absolute positioning on first move
+  int current_y = -1;
   uint32_t current_draw_colour = 0xFFFFFFFF;  // sentinel: no color set yet
   uint32_t current_clear_colour = 0xFFFFFFFF;
   
