@@ -55,6 +55,8 @@ int main() {
 
   while (running) {
     auto events = io.get_events();
+    io.handle_events(events);   // runs registered transforms in place:
+                                // read_events → key_events; survivors remain
 
     for (auto& event : events) {
       switch (event->type_id) {

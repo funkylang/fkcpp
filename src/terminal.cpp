@@ -92,6 +92,11 @@ void Terminal::initialize() {
     throw std::runtime_error("Failed to enter raw mode (stdin is not a terminal?)");
   }
   
+  // Start from a known state: clear screen, home cursor, reset colors.
+  // Previous programs (or crashes) may have left the terminal in an
+  // arbitrary state; this guarantees deterministic rendering.
+  io_.write("\x1b[2J\x1b[H\x1b[0m");
+  
   // Set up key scanning if requested
   if (opts_.enable_key_scanning) {
     // Start reading the input descriptor so read_events flow at all.

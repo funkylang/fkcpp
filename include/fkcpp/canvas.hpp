@@ -102,7 +102,12 @@ class Canvas {
     void init_buffers() noexcept {
       const auto size = static_cast<std::size_t>(width_) * height_;
       new_buffer_.resize(size);
-      current_buffer_.resize(size);
+      // Sentinel-initialize current_buffer_ with an impossible character so
+      // the first update() emits EVERY cell (full redraw). Without this,
+      // cells matching the default state are never sent, and the terminal
+      // keeps stale colors/content from previous programs.
+      const Cell invalid{static_cast<char32_t>(0xFFFFFFFFu), 0, 0};
+      current_buffer_.assign(size, invalid);
     }
   };
 

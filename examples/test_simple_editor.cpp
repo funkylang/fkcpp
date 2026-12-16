@@ -31,6 +31,8 @@ int main() {
   bool running = true;
   while (running) {
     auto events = io.get_events();
+    io.handle_events(events);   // runs registered transforms in place:
+                                // read_events → key_events; survivors remain
     
     for (const auto& ev : events) {
       if (ev->type_id == fkcpp::io::key_event_type_id) {

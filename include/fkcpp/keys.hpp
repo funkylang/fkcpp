@@ -245,8 +245,8 @@ struct KeyEvent : io::event {
 };
 
 // Converts raw terminal input bytes (UTF-8) into symbolic keys and printable
-// characters. Maintains internal state so escape sequences fragmented across
-// reads are reassembled correctly.
+// characters. Follows Funky's production-proven model: process each chunk
+// independently with no persistent escape state across calls.
 
 class KeyScanner {
  public:
@@ -257,7 +257,15 @@ class KeyScanner {
 
  private:
   std::optional<KeyEvent> process_regular_char(char32_t code_point);
-  std::optional<KeyEvent> process_esc_char(char32_t code_point);
+  
+  // Try to parse an escape sequence starting at pos (which points to ESC).
+  // Returns the parsed key event, or nullopt if incomplete/unknown.
+  std::optional<KeyEvent> try_parse_escape_sequence(
+      const std::u32string& text, std::size_t pos) const;
+  
+  // Try to parse a CSI sequence (ESC [ ... final-byte).
+  std::optional<KeyEvent> try_parse_csi_sequence(
+      const std::u32string& text, std::size_t pos) const;
 
   // Look up a complete CSI body; returns the key plus window dims for
   // NEW_WINDOW_SIZE.
@@ -265,11 +273,6 @@ class KeyScanner {
                            int* out_height) const;
 
   char32_t backspace_character_;
-
-  // Escape-sequence accumulation state.
-  std::string escape_buffer_;
-  bool expecting_escape_ = false;  // saw ESC, awaiting continuation
-  bool in_csi_mode_ = false;       // saw '[' -> collecting CSI params
 };
 
 // Convenience: one-shot extraction from complete input (for testing).

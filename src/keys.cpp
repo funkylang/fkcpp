@@ -133,22 +133,41 @@ std::vector<KeyEvent> KeyScanner::feed(const uint8_t* data,
                                        std::size_t length) {
   std::vector<KeyEvent> keys;
 
-  // Decode UTF-8 bytes into code points, processing each.
+  // Funky model: process the entire input chunk independently.
+  // No persistent escape state across calls — if a sequence is incomplete
+  // at the end of this chunk, drop it. This matches Funky's production-proven
+  // behavior where terminals reliably send complete escape sequences per read.
+  
+  // Decode UTF-8 bytes into code points.
   const std::u32string text = fkcpp::unicode::decode(data, length);
-  for (const char32_t code_point : text) {
-    if (expecting_escape_) {
-      std::optional<KeyEvent> event = process_esc_char(code_point);
-      if (event.has_value()) {
-        keys.push_back(std::move(*event));
+  
+  std::size_t i = 0;
+  while (i < text.size()) {
+    char32_t code_point = text[i];
+    
+    // Check for escape sequence start
+    if (code_point == 0x1B) {
+      // Try to parse escape sequence from remaining input
+      std::optional<KeyEvent> ev = try_parse_escape_sequence(text, i);
+      if (ev.has_value()) {
+        keys.push_back(std::move(*ev));
+      } else {
+        // Incomplete or unknown sequence at end of input — emit as ESCAPE
+        // (Funky behavior: bare ESC becomes ESCAPE key)
+        keys.push_back(KeyEvent(KC::ESCAPE));
+        ++i;  // consume just the ESC
       }
       continue;
     }
-
+    
+    // Regular character
     std::optional<KeyEvent> event = process_regular_char(code_point);
     if (event.has_value()) {
       keys.push_back(std::move(*event));
     }
+    ++i;
   }
+  
   return keys;
 }
 
@@ -164,10 +183,8 @@ std::optional<KeyEvent> KeyScanner::process_regular_char(char32_t code_point) {
     return KeyEvent(KC::CTRL_BACKSPACE);
   }
   if (code_point == 0x1B) {
-    expecting_escape_ = true;
-    escape_buffer_.clear();
-    in_csi_mode_ = false;
-    return std::nullopt;  // no event yet; awaiting continuation
+    // Should not reach here — feed() handles ESC before calling this
+    return std::nullopt;
   }
 
   // Control characters 0x00..0x1A map to CTRL_KEYS.
@@ -186,57 +203,89 @@ std::optional<KeyEvent> KeyScanner::process_regular_char(char32_t code_point) {
   return KeyEvent(code_point);
 }
 
-std::optional<KeyEvent> KeyScanner::process_esc_char(char32_t code_point) {
-  escape_buffer_ += static_cast<char>(code_point);
+// Try to parse an escape sequence starting at position `pos` (which points to ESC).
+// Returns the parsed key event, or nullopt if incomplete/unknown.
+// Does NOT advance pos — caller decides how much to consume.
+std::optional<KeyEvent> KeyScanner::try_parse_escape_sequence(
+    const std::u32string& text, std::size_t pos) const {
+  // pos points to ESC (0x1B). Look at what follows.
+  if (pos + 1 >= text.size()) {
+    return std::nullopt;  // bare ESC with nothing after — caller emits ESCAPE
+  }
+  
+  char32_t next = text[pos + 1];
+  
+  // CSI sequence: ESC [ ...
+  if (next == '[') {
+    return try_parse_csi_sequence(text, pos);
+  }
+  
+  // Simple escape sequences: ESC + one or two chars
+  std::string seq;
+  seq += static_cast<char>(next);
+  
+  // Check single-char sequences first
+  for (const auto& entry : kSimpleEscapeSequences) {
+    if (entry.first.size() == 1 && entry.first[0] == seq[0]) {
+      return KeyEvent(entry.second);
+    }
+  }
+  
+  // Check two-char sequences if available
+  if (pos + 2 < text.size()) {
+    seq += static_cast<char>(text[pos + 2]);
+    for (const auto& entry : kSimpleEscapeSequences) {
+      if (entry.first == seq) {
+        return KeyEvent(entry.second);
+      }
+    }
+  }
+  
+  // Unknown or incomplete sequence
+  return std::nullopt;
+}
 
-  // CSI mode: ESC [ params final-byte. Once '[' is seen with at least one more
-  // character, keep collecting until the terminator byte arrives.
-  bool is_csi =
-      in_csi_mode_ || (escape_buffer_.size() >= 2 && escape_buffer_[0] == '[');
-  if (is_csi) {
-    in_csi_mode_ = true;
-    if (is_csi_terminator(escape_buffer_.back())) {
-      // Sequence complete: drop the leading '[' and resolve.
-      std::string_view body = std::string_view(escape_buffer_).substr(1);
+// Try to parse a CSI sequence (ESC [ ... final-byte).
+std::optional<KeyEvent> KeyScanner::try_parse_csi_sequence(
+    const std::u32string& text, std::size_t pos) const {
+  // pos points to ESC, pos+1 should be '['
+  if (pos + 2 >= text.size()) {
+    return std::nullopt;  // ESC [ with nothing after — incomplete
+  }
+  
+  // Collect characters until we hit a CSI terminator
+  std::string body;
+  std::size_t i = pos + 2;  // skip ESC and '['
+  
+  while (i < text.size()) {
+    char32_t ch = text[i];
+    body += static_cast<char>(ch);
+    
+    if (is_csi_terminator(static_cast<char>(ch))) {
+      // Sequence complete — resolve it
       int width = 0, height = 0;
       Key key = resolve_csi_sequence(body, &width, &height);
+      
       if (key == KC::NEW_WINDOW_SIZE) {
-        expecting_escape_ = false;  // sequence complete
         KeyEvent ev(KC::NEW_WINDOW_SIZE);
         ev.window_width = width;
         ev.window_height = height;
         return ev;
       }
-      // Clear state even when the sequence is unknown so we stay in sync.
-      escape_buffer_.clear();
-      in_csi_mode_ = false;
-      expecting_escape_ = false;  // sequence complete
+      
       if (key != 0) {
         return KeyEvent(key);
       }
-      return std::nullopt;  // unrecognised CSI: drop
+      
+      // Unknown CSI sequence — caller will emit ESCAPE and skip the whole sequence
+      return std::nullopt;
     }
-    return std::nullopt;  // still collecting parameters
+    
+    ++i;
   }
-
-  // Simple sequences (ESC + char(s)): ALT keys, app-mode arrows OA..OS.
-  for (const auto& entry : kSimpleEscapeSequences) {
-    if (escape_buffer_ == entry.first) {
-      escape_buffer_.clear();
-      in_csi_mode_ = false;
-      expecting_escape_ = false;  // sequence complete
-      return KeyEvent(entry.second);
-    }
-  }
-
-  // The longest simple pattern is 2 chars; beyond that nothing can match.
-  if (escape_buffer_.size() < 2) {
-    return std::nullopt;  // may still become e.g. "OA"
-  }
-  escape_buffer_.clear();
-  in_csi_mode_ = false;
-  expecting_escape_ = false;  // sequence complete (unrecognised)
-  return std::nullopt;        // unrecognised — drop
+  
+  // Ran out of input before terminator — incomplete
+  return std::nullopt;
 }
 
 Key KeyScanner::resolve_csi_sequence(std::string_view seq_body, int* out_width,
