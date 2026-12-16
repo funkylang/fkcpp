@@ -135,67 +135,105 @@ void Terminal::render() {
   
   std::ostringstream output;
   
-  // Track cursor position for smart movement (Funky algorithm)
+  // Funky algorithm state: track cursor position and colors to emit minimal sequences
   int current_x = 0;
   int current_y = 0;
-  bool cursor_position_valid = false;
+  uint32_t current_draw_colour = 0xFFFFFFFF;  // sentinel: no color set yet
+  uint32_t current_clear_colour = 0xFFFFFFFF;
   
-  // Compare canvas (desired) vs current_buffer_ (actual) and emit differences
+  // Helper lambdas matching Funky's move_to, use_draw_colour, use_clear_colour
+  auto move_to = [&](int x, int y) {
+    if (current_y != y) {
+      if (current_x != x) {
+        // Both coordinates changed: absolute positioning
+        output << "\x1b[" << (y + 1) << ";" << (x + 1) << "H";
+        current_y = y;
+        current_x = x;
+      } else if (y > current_y) {
+        // Move down
+        int delta = y - current_y;
+        current_y = y;
+        output << "\x1b[" << delta << "B";
+      } else {
+        // Move up
+        int delta = current_y - y;
+        current_y = y;
+        output << "\x1b[" << delta << "A";
+      }
+    } else if (current_x != x) {
+      // Same row, different column
+      if (x > current_x) {
+        int delta = x - current_x;
+        current_x = x;
+        output << "\x1b[" << delta << "C";
+      } else {
+        int delta = current_x - x;
+        current_x = x;
+        output << "\x1b[" << delta << "D";
+      }
+    }
+  };
+  
+  auto use_draw_colour = [&](uint32_t color) {
+    if (color != current_draw_colour) {
+      current_draw_colour = color;
+      output << "\x1b[38;2;"
+             << ((color >> 16) & 0xFF) << ";"
+             << ((color >> 8) & 0xFF) << ";"
+             << (color & 0xFF) << "m";
+    }
+  };
+  
+  auto use_clear_colour = [&](uint32_t color) {
+    if (color != current_clear_colour) {
+      current_clear_colour = color;
+      output << "\x1b[48;2;"
+             << ((color >> 16) & 0xFF) << ";"
+             << ((color >> 8) & 0xFF) << ";"
+             << (color & 0xFF) << "m";
+    }
+  };
+  
+  // Main update loop: compare each cell, emit only changes
   for (int y = 0; y < height_; ++y) {
     for (int x = 0; x < width_; ++x) {
       const std::size_t idx = static_cast<std::size_t>(y) * width_ + x;
-      const Cell& desired = cells_[idx];      // Canvas base class buffer
-      const Cell& actual = current_buffer_[idx];
+      const Cell& new_cell = cells_[idx];        // desired state (Canvas base)
+      const Cell& cur_cell = current_buffer_[idx];  // actual state on screen
       
       // Skip if unchanged
-      if (desired.character == actual.character &&
-          desired.fg_color == actual.fg_color &&
-          desired.bg_color == actual.bg_color) {
+      if (new_cell.character == cur_cell.character &&
+          new_cell.fg_color == cur_cell.fg_color &&
+          new_cell.bg_color == cur_cell.bg_color) {
         continue;
       }
       
-      // Move cursor to this position if needed
-      if (!cursor_position_valid || x != current_x || y != current_y) {
-        output << "\x1b[" << (y + 1) << ";" << (x + 1) << "H";
-        cursor_position_valid = true;
-      }
+      // Move cursor to this position
+      move_to(x, y);
       
-      // Emit colors and character
-      output << "\x1b[38;2;" 
-             << ((desired.fg_color >> 16) & 0xFF) << ";"
-             << ((desired.fg_color >> 8) & 0xFF) << ";"
-             << (desired.fg_color & 0xFF) << "m";
-      output << "\x1b[48;2;" 
-             << ((desired.bg_color >> 16) & 0xFF) << ";"
-             << ((desired.bg_color >> 8) & 0xFF) << ";"
-             << (desired.bg_color & 0xFF) << "m";
+      // Emit colors if changed
+      use_draw_colour(new_cell.fg_color);
+      use_clear_colour(new_cell.bg_color);
       
-      // Output character (UTF-8 encoded)
-      if (desired.character < 0x80) {
-        output << static_cast<char>(desired.character);
+      // Emit character (UTF-8 encoded)
+      if (new_cell.character < 0x80) {
+        output << static_cast<char>(new_cell.character);
       } else {
         output << "?";  // TODO: proper UTF-8 encoding
       }
       
-      // Update tracking state
-      current_x = x + 1;  // Cursor advances after writing
-      current_y = y;
+      // Update tracking: cursor advances after writing character
+      current_x = x + 1;
       
       // Update current_buffer to reflect what's now on screen
-      current_buffer_[idx] = desired;
+      current_buffer_[idx] = new_cell;
     }
   }
   
-  if (!output.str().empty()) {
-    io_.write(output.str());
+  std::string out = output.str();
+  if (!out.empty()) {
+    io_.write(out);
   }
-  
-  // Position cursor at the Canvas cursor location (for input indication)
-  int cx = cursor_x_;
-  int cy = cursor_y_;
-  output.str("");  // Clear and reuse buffer
-  output << "\x1b[" << (cy + 1) << ";" << (cx + 1) << "H";
-  io_.write(output.str());
 }
 
 bool Terminal::is_input_terminal() const {
