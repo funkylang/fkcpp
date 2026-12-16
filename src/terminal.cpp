@@ -97,6 +97,9 @@ void Terminal::initialize() {
   // arbitrary state; this guarantees deterministic rendering.
   io_.write("\x1b[2J\x1b[H\x1b[0m");
   
+  // Show cursor for input indication
+  io_.write("\x1b[?25h");
+  
   // Set up key scanning if requested
   if (opts_.enable_key_scanning) {
     // Start reading the input descriptor so read_events flow at all.
@@ -186,6 +189,13 @@ void Terminal::render() {
   if (!output.str().empty()) {
     io_.write(output.str());
   }
+  
+  // Position cursor at the Canvas cursor location (for input indication)
+  int cx = cursor_x_;
+  int cy = cursor_y_;
+  output.str("");  // Clear and reuse buffer
+  output << "\x1b[" << (cy + 1) << ";" << (cx + 1) << "H";
+  io_.write(output.str());
 }
 
 bool Terminal::is_input_terminal() const {
