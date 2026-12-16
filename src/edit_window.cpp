@@ -67,9 +67,11 @@ void EditWindow::render() {
   // Use Canvas-based rendering instead of manual escape sequences
   auto new_layout = layout();
 
-  // Clear the visible area first
-  for (const auto& [row, text] : new_layout) {
-    term_->clear_cell(0, row - 1);  // Canvas is 0-based
+  // Clear the ENTIRE visible area (not just column 0)
+  for (int row = 0; row < term_->height(); ++row) {
+    for (int col = 0; col < term_->width(); ++col) {
+      term_->clear_cell(col, row);
+    }
   }
 
   // Draw each line using Canvas
@@ -82,7 +84,7 @@ void EditWindow::render() {
   int ccol = cursor_col();
   term_->set_cursor(ccol - 1, crow - 1);  // Convert to 0-based
 
-  // Now flush via Terminal's render (which calls Canvas::update)
+  // Now flush via Terminal's render (compares canvas vs current_buffer)
   term_->render();
 }
 
