@@ -10,108 +10,108 @@ namespace {
 
 // Control-character map (0x00..0x1A) matching Python's CTRL_KEYS.
 const Key kControlKeys[0x1B] = {
-    KC::CTRL_SPACE,      // 0x00
-    KC::CTRL_A,          // 0x01
-    KC::CTRL_B,          // 0x02
-    KC::CTRL_C,          // 0x03
-    KC::CTRL_D,          // 0x04
-    KC::CTRL_E,          // 0x05
-    KC::CTRL_F,          // 0x06
-    KC::CTRL_G,          // 0x07
-    KC::CTRL_BACKSPACE,  // 0x08
-    KC::TABULATOR,       // 0x09
-    KC::CTRL_J,          // 0x0A
-    KC::CTRL_K,          // 0x0B
-    KC::CTRL_L,          // 0x0C
-    KC::CTRL_M,          // 0x0D
-    KC::CTRL_N,          // 0x0E
-    KC::CTRL_O,          // 0x0F
-    KC::CTRL_P,          // 0x10
-    KC::CTRL_Q,          // 0x11
-    KC::CTRL_R,          // 0x12
-    KC::CTRL_S,          // 0x13
-    KC::CTRL_T,          // 0x14
-    KC::CTRL_U,          // 0x15
-    KC::CTRL_V,          // 0x16
-    KC::CTRL_W,          // 0x17
-    KC::CTRL_X,          // 0x18
-    KC::CTRL_Y,          // 0x19
-    KC::CTRL_Z,          // 0x1A
+  KC::CTRL_SPACE,        // 0x00
+  KC::CTRL_A,            // 0x01
+  KC::CTRL_B,            // 0x02
+  KC::CTRL_C,            // 0x03
+  KC::CTRL_D,            // 0x04
+  KC::CTRL_E,            // 0x05
+  KC::CTRL_F,            // 0x06
+  KC::CTRL_G,            // 0x07
+  KC::CTRL_BACKSPACE,    // 0x08
+  KC::TABULATOR,         // 0x09
+  KC::CTRL_J,            // 0x0A
+  KC::CTRL_K,            // 0x0B
+  KC::CTRL_L,            // 0x0C
+  KC::CTRL_M,            // 0x0D
+  KC::CTRL_N,            // 0x0E
+  KC::CTRL_O,            // 0x0F
+  KC::CTRL_P,            // 0x10
+  KC::CTRL_Q,            // 0x11
+  KC::CTRL_R,            // 0x12
+  KC::CTRL_S,            // 0x13
+  KC::CTRL_T,            // 0x14
+  KC::CTRL_U,            // 0x15
+  KC::CTRL_V,            // 0x16
+  KC::CTRL_W,            // 0x17
+  KC::CTRL_X,            // 0x18
+  KC::CTRL_Y,            // 0x19
+  KC::CTRL_Z,            // 0x1A
 };
 
 // Simple escape sequences: (sequence-without-ESC -> key), first match wins.
 const std::pair<std::string_view, Key> kSimpleEscapeSequences[] = {
-    {" ", KC::ALT_SPACE},     {"\r", KC::ALT_RETURN},
-    {"\x01", KC::CTRL_ALT_A}, {"\x02", KC::CTRL_ALT_B},
-    {"\x03", KC::CTRL_ALT_C}, {"\x04", KC::CTRL_ALT_D},
-    {"\x05", KC::CTRL_ALT_E}, {"\x06", KC::CTRL_ALT_F},
-    {"\x07", KC::CTRL_ALT_G}, {"\t", KC::CTRL_ALT_I},
-    {"\n", KC::CTRL_ALT_J},   {"\x0b", KC::CTRL_ALT_K},
-    {"\x0c", KC::CTRL_ALT_L}, {"OA", KC::CURSOR_UP},
-    {"OB", KC::CURSOR_DOWN},  {"OC", KC::CURSOR_RIGHT},
-    {"OD", KC::CURSOR_LEFT},  {"OF", KC::END},
-    {"OH", KC::HOME},         {"OP", KC::F1},
-    {"OQ", KC::F2},           {"OR", KC::F3},
-    {"OS", KC::F4},           {"a", KC::ALT_A},
-    {"b", KC::ALT_B},         {"c", KC::ALT_C},
-    {"d", KC::ALT_D},         {"e", KC::ALT_E},
-    {"f", KC::ALT_F},         {"g", KC::ALT_G},
-    {"h", KC::ALT_H},         {"i", KC::ALT_I},
-    {"j", KC::ALT_J},         {"k", KC::ALT_K},
-    {"l", KC::ALT_L},         {"m", KC::ALT_M},
-    {"n", KC::ALT_N},         {"o", KC::ALT_O},
-    {"p", KC::ALT_P},         {"q", KC::ALT_Q},
-    {"r", KC::ALT_R},         {"s", KC::ALT_S},
-    {"t", KC::ALT_T},         {"u", KC::ALT_U},
-    {"v", KC::ALT_V},         {"w", KC::ALT_W},
-    {"x", KC::ALT_X},         {"y", KC::ALT_Y},
-    {"z", KC::ALT_Z},         {"\x7f", KC::ALT_BACKSPACE},
+  {" ", KC::ALT_SPACE},     {"\r", KC::ALT_RETURN},
+  {"\x01", KC::CTRL_ALT_A}, {"\x02", KC::CTRL_ALT_B},
+  {"\x03", KC::CTRL_ALT_C}, {"\x04", KC::CTRL_ALT_D},
+  {"\x05", KC::CTRL_ALT_E}, {"\x06", KC::CTRL_ALT_F},
+  {"\x07", KC::CTRL_ALT_G}, {"\t", KC::CTRL_ALT_I},
+  {"\n", KC::CTRL_ALT_J},   {"\x0b", KC::CTRL_ALT_K},
+  {"\x0c", KC::CTRL_ALT_L}, {"OA", KC::CURSOR_UP},
+  {"OB", KC::CURSOR_DOWN},  {"OC", KC::CURSOR_RIGHT},
+  {"OD", KC::CURSOR_LEFT},  {"OF", KC::END},
+  {"OH", KC::HOME},         {"OP", KC::F1},
+  {"OQ", KC::F2},           {"OR", KC::F3},
+  {"OS", KC::F4},           {"a", KC::ALT_A},
+  {"b", KC::ALT_B},         {"c", KC::ALT_C},
+  {"d", KC::ALT_D},         {"e", KC::ALT_E},
+  {"f", KC::ALT_F},         {"g", KC::ALT_G},
+  {"h", KC::ALT_H},         {"i", KC::ALT_I},
+  {"j", KC::ALT_J},         {"k", KC::ALT_K},
+  {"l", KC::ALT_L},         {"m", KC::ALT_M},
+  {"n", KC::ALT_N},         {"o", KC::ALT_O},
+  {"p", KC::ALT_P},         {"q", KC::ALT_Q},
+  {"r", KC::ALT_R},         {"s", KC::ALT_S},
+  {"t", KC::ALT_T},         {"u", KC::ALT_U},
+  {"v", KC::ALT_V},         {"w", KC::ALT_W},
+  {"x", KC::ALT_X},         {"y", KC::ALT_Y},
+  {"z", KC::ALT_Z},         {"\x7f", KC::ALT_BACKSPACE},
 };
 
 // CSI sequences (body between ESC[ and the final byte -> key).
 const std::pair<std::string_view, Key> kCsiSequences[] = {
-    {"A", KC::CURSOR_UP},
-    {"B", KC::CURSOR_DOWN},
-    {"C", KC::CURSOR_RIGHT},
-    {"D", KC::CURSOR_LEFT},
-    {"F", KC::END},
-    {"4~", KC::END},  // for the "screen" utility
-    {"H", KC::HOME},
-    {"1~", KC::HOME},  // for the "screen" utility
-    {"2~", KC::INSERT},
-    {"3~", KC::DELETE},
-    {"5~", KC::PAGE_UP},
-    {"6~", KC::PAGE_DOWN},
-    {"15~", KC::F5},
-    {"17~", KC::F6},
-    {"18~", KC::F7},
-    {"19~", KC::F8},
-    {"20~", KC::F9},
-    {"21~", KC::F10},
-    {"23~", KC::F11},
-    {"24~", KC::F12},
-    {"Z", KC::SHIFT_TABULATOR},
-    {"1;2A", KC::SHIFT_CURSOR_UP},
-    {"1;2B", KC::SHIFT_CURSOR_DOWN},
-    {"1;2C", KC::SHIFT_CURSOR_RIGHT},
-    {"1;2D", KC::SHIFT_CURSOR_LEFT},
-    {"1;2F", KC::SHIFT_END},
-    {"1;2H", KC::SHIFT_HOME},
-    {"5;2~", KC::SHIFT_PAGE_UP},
-    {"6;2~", KC::SHIFT_PAGE_DOWN},
-    {"3;2~", KC::SHIFT_DELETE},
-    {"1;2P", KC::SHIFT_F1},
-    {"1;2Q", KC::SHIFT_F2},
-    {"1;2R", KC::SHIFT_F3},
-    {"1;2S", KC::SHIFT_F4},
-    {"15;2~", KC::SHIFT_F5},
-    {"17;2~", KC::SHIFT_F6},
-    {"18;2~", KC::SHIFT_F7},
-    {"19;2~", KC::SHIFT_F8},
-    {"20;2~", KC::SHIFT_F9},
-    {"21;2~", KC::SHIFT_F10},
-    {"23;2~", KC::SHIFT_F11},
-    {"24;2~", KC::SHIFT_F12},
+  {"A", KC::CURSOR_UP},
+  {"B", KC::CURSOR_DOWN},
+  {"C", KC::CURSOR_RIGHT},
+  {"D", KC::CURSOR_LEFT},
+  {"F", KC::END},
+  {"4~", KC::END},    // for the "screen" utility
+  {"H", KC::HOME},
+  {"1~", KC::HOME},    // for the "screen" utility
+  {"2~", KC::INSERT},
+  {"3~", KC::DELETE},
+  {"5~", KC::PAGE_UP},
+  {"6~", KC::PAGE_DOWN},
+  {"15~", KC::F5},
+  {"17~", KC::F6},
+  {"18~", KC::F7},
+  {"19~", KC::F8},
+  {"20~", KC::F9},
+  {"21~", KC::F10},
+  {"23~", KC::F11},
+  {"24~", KC::F12},
+  {"Z", KC::SHIFT_TABULATOR},
+  {"1;2A", KC::SHIFT_CURSOR_UP},
+  {"1;2B", KC::SHIFT_CURSOR_DOWN},
+  {"1;2C", KC::SHIFT_CURSOR_RIGHT},
+  {"1;2D", KC::SHIFT_CURSOR_LEFT},
+  {"1;2F", KC::SHIFT_END},
+  {"1;2H", KC::SHIFT_HOME},
+  {"5;2~", KC::SHIFT_PAGE_UP},
+  {"6;2~", KC::SHIFT_PAGE_DOWN},
+  {"3;2~", KC::SHIFT_DELETE},
+  {"1;2P", KC::SHIFT_F1},
+  {"1;2Q", KC::SHIFT_F2},
+  {"1;2R", KC::SHIFT_F3},
+  {"1;2S", KC::SHIFT_F4},
+  {"15;2~", KC::SHIFT_F5},
+  {"17;2~", KC::SHIFT_F6},
+  {"18;2~", KC::SHIFT_F7},
+  {"19;2~", KC::SHIFT_F8},
+  {"20;2~", KC::SHIFT_F9},
+  {"21;2~", KC::SHIFT_F10},
+  {"23;2~", KC::SHIFT_F11},
+  {"24;2~", KC::SHIFT_F12},
 };
 
 bool is_csi_terminator(char ch) {
@@ -127,39 +127,50 @@ bool is_combining_code_point(char32_t cp) {
 }  // namespace
 
 KeyScanner::KeyScanner(char32_t backspace_character)
-    : backspace_character_(backspace_character) {}
+  : backspace_character_(backspace_character) {}
 
 std::vector<KeyEvent> KeyScanner::feed(const uint8_t* data,
                                        std::size_t length) {
   std::vector<KeyEvent> keys;
 
-  // Funky model: process the entire input chunk independently.
-  // No persistent escape state across calls — if a sequence is incomplete
-  // at the end of this chunk, drop it. This matches Funky's production-proven
-  // behavior where terminals reliably send complete escape sequences per read.
-  
+  // Funky model (keys.fky extract_keys): process the entire input chunk
+  // independently — no persistent escape state across calls. If a sequence
+  // is incomplete at the end of this chunk it is dropped (terminals reliably
+  // send complete escape sequences per read). CRITICAL: every consumed
+  // character MUST advance the scan position — an unknown-but-complete
+  // sequence is dropped WHOLE (Funky's add_csi_key consumes the range, then
+  // pushes only if the table has an entry); a bare ESC becomes ESCAPE.
+
   // Decode UTF-8 bytes into code points.
   const std::u32string text = fkcpp::unicode::decode(data, length);
-  
+
   std::size_t i = 0;
   while (i < text.size()) {
     char32_t code_point = text[i];
-    
+
     // Check for escape sequence start
     if (code_point == 0x1B) {
       // Try to parse escape sequence from remaining input
-      std::optional<KeyEvent> ev = try_parse_escape_sequence(text, i);
+      std::size_t consumed = 1;
+      std::optional<KeyEvent> ev =
+        try_parse_escape_sequence(text, i, &consumed);
       if (ev.has_value()) {
         keys.push_back(std::move(*ev));
-      } else {
-        // Incomplete or unknown sequence at end of input — emit as ESCAPE
-        // (Funky behavior: bare ESC becomes ESCAPE key)
+        i += consumed;  // advance past the whole sequence
+      } else if (consumed == 1) {
+        // Bare ESC or unknown non-CSI follower — Funky emits ESCAPE for the
+        // ESC and re-processes the next character as its own input.
         keys.push_back(KeyEvent(KC::ESCAPE));
-        ++i;  // consume just the ESC
+        ++i;
+      } else {
+        // Complete-but-unknown CSI (Funky: csi_table miss pushes nothing)
+        // or incomplete at end of chunk (Funky: "i > len -> keys") —
+        // dropped silently, whole.
+        i += consumed;
       }
       continue;
     }
-    
+
     // Regular character
     std::optional<KeyEvent> event = process_regular_char(code_point);
     if (event.has_value()) {
@@ -167,7 +178,7 @@ std::vector<KeyEvent> KeyScanner::feed(const uint8_t* data,
     }
     ++i;
   }
-  
+
   return keys;
 }
 
@@ -204,87 +215,105 @@ std::optional<KeyEvent> KeyScanner::process_regular_char(char32_t code_point) {
 }
 
 // Try to parse an escape sequence starting at position `pos` (which points to ESC).
-// Returns the parsed key event, or nullopt if incomplete/unknown.
-// Does NOT advance pos — caller decides how much to consume.
+// On success sets *consumed (code points, ESC included) and returns the key.
+// On nullopt: either incomplete at end of chunk (consumed set to the rest,
+// caller drops silently — Funky: "i > len -> keys") or a bare ESC / unknown
+// non-CSI sequence (consumed = 1, caller emits ESCAPE and re-processes the
+// follower — Funky's escape_sequences mismatch path).
 std::optional<KeyEvent> KeyScanner::try_parse_escape_sequence(
-    const std::u32string& text, std::size_t pos) const {
+  const std::u32string& text, std::size_t pos, std::size_t* consumed) const {
   // pos points to ESC (0x1B). Look at what follows.
   if (pos + 1 >= text.size()) {
-    return std::nullopt;  // bare ESC with nothing after — caller emits ESCAPE
+    *consumed = 1;  // bare ESC at end of chunk -> caller emits ESCAPE
+    return std::nullopt;
   }
-  
+
   char32_t next = text[pos + 1];
-  
+
   // CSI sequence: ESC [ ...
   if (next == '[') {
-    return try_parse_csi_sequence(text, pos);
+    return try_parse_csi_sequence(text, pos, consumed);
   }
-  
+
   // Simple escape sequences: ESC + one or two chars
   std::string seq;
   seq += static_cast<char>(next);
-  
+
   // Check single-char sequences first
   for (const auto& entry : kSimpleEscapeSequences) {
     if (entry.first.size() == 1 && entry.first[0] == seq[0]) {
+      *consumed = 2;  // ESC + char
       return KeyEvent(entry.second);
     }
   }
-  
+
   // Check two-char sequences if available
   if (pos + 2 < text.size()) {
     seq += static_cast<char>(text[pos + 2]);
     for (const auto& entry : kSimpleEscapeSequences) {
       if (entry.first == seq) {
+        *consumed = 3;  // ESC + two chars
         return KeyEvent(entry.second);
       }
     }
   }
-  
-  // Unknown or incomplete sequence
+
+  // Unknown or incomplete simple sequence: caller emits ESCAPE for the ESC
+  // and processes the follower as its own input (Funky behaviour).
+  *consumed = 1;
   return std::nullopt;
 }
 
 // Try to parse a CSI sequence (ESC [ ... final-byte).
+// Funky add_csi_key semantics: the sequence is consumed WHOLE once the
+// terminator is found — known bodies resolve to a key, unknown bodies are
+// dropped silently (no ESCAPE). Incomplete at end of chunk: everything
+// remaining is dropped silently.
 std::optional<KeyEvent> KeyScanner::try_parse_csi_sequence(
-    const std::u32string& text, std::size_t pos) const {
+  const std::u32string& text, std::size_t pos, std::size_t* consumed) const {
   // pos points to ESC, pos+1 should be '['
   if (pos + 2 >= text.size()) {
-    return std::nullopt;  // ESC [ with nothing after — incomplete
+    *consumed = text.size() - pos;  // incomplete: drop the remainder
+    return std::nullopt;
   }
-  
+
   // Collect characters until we hit a CSI terminator
   std::string body;
   std::size_t i = pos + 2;  // skip ESC and '['
-  
+
   while (i < text.size()) {
     char32_t ch = text[i];
     body += static_cast<char>(ch);
-    
+
     if (is_csi_terminator(static_cast<char>(ch))) {
-      // Sequence complete — resolve it
+      // Sequence complete — consume through the terminator, whatever the
+      // outcome of the table lookup.
+      *consumed = i - pos + 1;
+
       int width = 0, height = 0;
       Key key = resolve_csi_sequence(body, &width, &height);
-      
+
       if (key == KC::NEW_WINDOW_SIZE) {
         KeyEvent ev(KC::NEW_WINDOW_SIZE);
         ev.window_width = width;
         ev.window_height = height;
         return ev;
       }
-      
+
       if (key != 0) {
         return KeyEvent(key);
       }
-      
-      // Unknown CSI sequence — caller will emit ESCAPE and skip the whole sequence
+
+      // Unknown CSI sequence — dropped silently (Funky: csi_table lookup
+      // miss pushes nothing; the range was already consumed).
       return std::nullopt;
     }
-    
+
     ++i;
   }
-  
-  // Ran out of input before terminator — incomplete
+
+  // Ran out of input before terminator — incomplete: drop the remainder.
+  *consumed = text.size() - pos;
   return std::nullopt;
 }
 

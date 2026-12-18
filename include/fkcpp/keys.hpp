@@ -245,34 +245,41 @@ struct KeyEvent : io::event {
 };
 
 // Converts raw terminal input bytes (UTF-8) into symbolic keys and printable
-// characters. Follows Funky's production-proven model: process each chunk
-// independently with no persistent escape state across calls.
+// characters. Follows Funky's production-proven model (keys.fky extract_keys):
+// each chunk is processed independently — no persistent escape state across
+// calls — but EVERY consumed character advances the scan position, and a
+// complete-but-unknown sequence is dropped whole (Funky: add_csi_key
+// consumes the range, then pushes only if the table has an entry).
 
 class KeyScanner {
- public:
-  explicit KeyScanner(char32_t backspace_character = 0x7F);
+  public:
+    explicit KeyScanner(char32_t backspace_character = 0x7F);
 
-  // Feed raw bytes from a terminal read(); returns the parsed keys/characters.
-  std::vector<KeyEvent> feed(const uint8_t* data, std::size_t length);
+    // Feed raw bytes from a terminal read(); returns the parsed keys/characters.
+    std::vector<KeyEvent> feed(const uint8_t* data, std::size_t length);
 
- private:
-  std::optional<KeyEvent> process_regular_char(char32_t code_point);
-  
-  // Try to parse an escape sequence starting at pos (which points to ESC).
-  // Returns the parsed key event, or nullopt if incomplete/unknown.
-  std::optional<KeyEvent> try_parse_escape_sequence(
-      const std::u32string& text, std::size_t pos) const;
-  
-  // Try to parse a CSI sequence (ESC [ ... final-byte).
-  std::optional<KeyEvent> try_parse_csi_sequence(
-      const std::u32string& text, std::size_t pos) const;
+  private:
+    std::optional<KeyEvent> process_regular_char(char32_t code_point);
 
-  // Look up a complete CSI body; returns the key plus window dims for
-  // NEW_WINDOW_SIZE.
-  Key resolve_csi_sequence(std::string_view seq_body, int* out_width,
-                           int* out_height) const;
+    // Try to parse an escape sequence starting at pos (which points to ESC).
+    // On success sets *consumed to the number of code points the sequence
+    // occupies (ESC included) and returns the key event. On failure (incomplete
+    // or unknown) returns nullopt; the caller then emits ESCAPE and consumes
+    // just the ESC (Funky behaviour for a bare ESC).
+    std::optional<KeyEvent> try_parse_escape_sequence(
+      const std::u32string& text, std::size_t pos, std::size_t* consumed) const;
 
-  char32_t backspace_character_;
+    // Try to parse a CSI sequence (ESC [ ... final-byte). Same contract: on
+    // success *consumed covers ESC '[' body terminator.
+    std::optional<KeyEvent> try_parse_csi_sequence(
+      const std::u32string& text, std::size_t pos, std::size_t* consumed) const;
+
+    // Look up a complete CSI body; returns the key plus window dims for
+    // NEW_WINDOW_SIZE.
+    Key resolve_csi_sequence(std::string_view seq_body, int* out_width,
+                             int* out_height) const;
+
+    char32_t backspace_character_;
 };
 
 // Convenience: one-shot extraction from complete input (for testing).
