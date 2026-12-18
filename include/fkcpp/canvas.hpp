@@ -18,16 +18,24 @@
 
 namespace fkcpp::term {
 
-// A single cell in the canvas: character + colors
+// A single cell in the canvas: character + colors.
+//
+// EMPTY convention (ported from Funky's terminal.fky): a cell holding
+// U' ' is "empty". Empty cells are not emitted as characters; trailing
+// empties of a row are cleared with CSI K (clear-to-end-of-line) instead,
+// so the screen never accumulates trailing spaces (design doc Rule 2 —
+// terminals copy trailing spaces into mouse selections).
 struct Cell {
   char32_t character = U' ';
   uint32_t fg_color = 0x000000;  // RGB
   uint32_t bg_color = 0xFFFFFF;  // RGB
-  
+
   Cell() = default;
   Cell(char32_t c, uint32_t fg, uint32_t bg)
-      : character(c), fg_color(fg), bg_color(bg) {}
-  
+    : character(c), fg_color(fg), bg_color(bg) {}
+
+  [[nodiscard]] bool is_empty() const noexcept { return character == U' '; }
+
   bool operator==(const Cell& other) const noexcept {
     return character == other.character &&
            fg_color == other.fg_color &&
@@ -36,66 +44,66 @@ struct Cell {
 };
 
 class Canvas {
- public:
-  Canvas(int width, int height) noexcept;
-  virtual ~Canvas() = default;
+  public:
+    Canvas(int width, int height) noexcept;
+    virtual ~Canvas() = default;
 
-  // Non-copyable (owns buffer data)
-  Canvas(const Canvas&) = delete;
-  Canvas& operator=(const Canvas&) = delete;
+    // Non-copyable (owns buffer data)
+    Canvas(const Canvas&) = delete;
+    Canvas& operator=(const Canvas&) = delete;
 
-  // Geometry
-  [[nodiscard]] int width() const noexcept { return width_; }
-  [[nodiscard]] int height() const noexcept { return height_; }
+    // Geometry
+    [[nodiscard]] int width() const noexcept { return width_; }
+    [[nodiscard]] int height() const noexcept { return height_; }
 
-  // Cell access (0-based coordinates) — bounds-checked
-  void set_cell(int x, int y, const Cell& cell);
-  [[nodiscard]] const Cell& get_cell(int x, int y) const noexcept;
-  void clear_cell(int x, int y);
+    // Cell access (0-based coordinates) — bounds-checked
+    void set_cell(int x, int y, const Cell& cell);
+    [[nodiscard]] const Cell& get_cell(int x, int y) const noexcept;
+    void clear_cell(int x, int y);
 
-  // Drawing operations
-  void draw_text(int x, int y, const std::u32string& text);
-  void clear();
-  
-  // Set current drawing colors
-  void set_fg_color(uint32_t rgb) noexcept { fg_color_ = rgb; }
-  void set_bg_color(uint32_t rgb) noexcept { bg_color_ = rgb; }
-  [[nodiscard]] uint32_t fg_color() const noexcept { return fg_color_; }
-  [[nodiscard]] uint32_t bg_color() const noexcept { return bg_color_; }
+    // Drawing operations
+    void draw_text(int x, int y, const std::u32string& text);
+    void clear();
 
-  // Cursor position (0-based)
-  void set_cursor(int x, int y) noexcept { cursor_x_ = x; cursor_y_ = y; }
-  [[nodiscard]] int cursor_x() const noexcept { return cursor_x_; }
-  [[nodiscard]] int cursor_y() const noexcept { return cursor_y_; }
+    // Set current drawing colors
+    void set_fg_color(uint32_t rgb) noexcept { fg_color_ = rgb; }
+    void set_bg_color(uint32_t rgb) noexcept { bg_color_ = rgb; }
+    [[nodiscard]] uint32_t fg_color() const noexcept { return fg_color_; }
+    [[nodiscard]] uint32_t bg_color() const noexcept { return bg_color_; }
 
- protected:
-  int width_;
-  int height_;
+    // Cursor position (0-based)
+    void set_cursor(int x, int y) noexcept { cursor_x_ = x; cursor_y_ = y; }
+    [[nodiscard]] int cursor_x() const noexcept { return cursor_x_; }
+    [[nodiscard]] int cursor_y() const noexcept { return cursor_y_; }
 
-  // Single buffer: what we want the screen to be
-  std::vector<Cell> cells_;
+  protected:
+    int width_;
+    int height_;
 
-  // Current drawing state
-  uint32_t fg_color_ = 0x000000;
-  uint32_t bg_color_ = 0xFFFFFF;
-  int cursor_x_ = 0;
-  int cursor_y_ = 0;
+    // Single buffer: what we want the screen to be
+    std::vector<Cell> cells_;
 
-  // Internal helpers — bounds-checked indexing
-  [[nodiscard]] constexpr bool in_bounds(int x, int y) const noexcept {
-    return x >= 0 && x < width_ && y >= 0 && y < height_;
-  }
+    // Current drawing state
+    uint32_t fg_color_ = 0x000000;
+    uint32_t bg_color_ = 0xFFFFFF;
+    int cursor_x_ = 0;
+    int cursor_y_ = 0;
 
-  [[nodiscard]] constexpr std::size_t index(int x, int y) const noexcept {
-    return static_cast<std::size_t>(y) * static_cast<std::size_t>(width_) + 
-           static_cast<std::size_t>(x);
-  }
+    // Internal helpers — bounds-checked indexing
+    [[nodiscard]] constexpr bool in_bounds(int x, int y) const noexcept {
+      return x >= 0 && x < width_ && y >= 0 && y < height_;
+    }
 
- private:
-  void init_buffer() noexcept {
-    const auto size = static_cast<std::size_t>(width_) * height_;
-    cells_.assign(size, Cell{});
-  }
+    [[nodiscard]] constexpr std::size_t index(int x, int y) const noexcept {
+      return static_cast<std::size_t>(y) * static_cast<std::size_t>(width_) +
+             static_cast<std::size_t>(x);
+    }
+
+  private:
+    void init_buffer() noexcept {
+      const auto size = static_cast<std::size_t>(width_) * height_;
+      cells_.assign(size, Cell{});
+    }
 };
 
 }  // namespace fkcpp::term
