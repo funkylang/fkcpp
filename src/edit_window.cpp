@@ -5,12 +5,90 @@
 
 namespace fkcpp::term {
 
+// Split text into physical screen rows of at most `width` cells (faithful
+// port of pyterm's physical_rows, edit_window.py:35-64). Display-only
+// projection: an overflowing line is hard-cut so no physical row exceeds
+// the terminal; a fitting line passes through as a single row. A single
+// glyph wider than the whole row is emitted alone.
+std::vector<std::u32string> physical_rows(const std::u32string& text,
+                                          int width) {
+  if (text.empty() || unicode::display_width(text) <= width) {
+    return {text};
+  }
+  std::vector<std::u32string> rows;
+  std::size_t pos = 0;
+  const std::size_t n = text.size();
+  while (pos < n) {
+    int w = 0;
+    std::size_t i = pos;
+    while (i < n) {
+      int cw = unicode::char_width(text[i]);
+      if (w + cw > width) {
+        break;
+      }
+      w += cw;
+      ++i;
+    }
+    if (i == pos) {
+      // A single glyph wider than the whole row: emit it alone.
+      rows.emplace_back(1, text[pos]);
+      ++pos;
+      continue;
+    }
+    rows.emplace_back(text.substr(pos, i - pos));
+    pos = i;
+  }
+  return rows;
+}
+
+// All physical rows of the document, top to bottom (pyterm _physical_doc):
+// every visual line hard-split so no row exceeds the terminal width.
+std::vector<std::u32string> EditWindow::physical_doc() const {
+  const int width = term_->width();
+  std::vector<std::u32string> phys;
+  for (const auto& line : editor_.lines()) {
+    for (auto& row : physical_rows(line.text, width)) {
+      phys.push_back(std::move(row));
+    }
+  }
+  return phys;
+}
+
+// Index of the cursor's physical row within the whole document (pyterm
+// _cursor_physical_row): walk the lines, counting chunks; on the cursor's
+// line find the chunk covering cursor_x — a floating cursor stays on its
+// line's last chunk.
+int EditWindow::cursor_physical_row() const {
+  const int width = term_->width();
+  int row = 0;
+  const auto& lines = editor_.lines();
+  for (int y = 0; y < static_cast<int>(lines.size()); ++y) {
+    auto chunks = physical_rows(lines[y].text, width);
+    if (y > editor_.cursor_y()) {
+      break;
+    }
+    if (y == editor_.cursor_y()) {
+      int x = editor_.cursor_x();
+      for (int i = 0; i < static_cast<int>(chunks.size()); ++i) {
+        int cw = unicode::display_width(chunks[i]);
+        if (x <= cw) {
+          return row + i;
+        }
+        x -= cw;
+      }
+      return row + static_cast<int>(chunks.size()) - 1;
+    }
+    row += static_cast<int>(chunks.size());
+  }
+  return std::max(row - 1, 0);
+}
+
 EditWindow::EditWindow(Terminal* term, int anchor_row, int max_height,
                        GrowDirection grow)
-    : term_(term),
-      editor_(term->width()),
-      max_height_(max_height),
-      grow_direction_(grow) {
+  : term_(term),
+  editor_(term->width()),
+  max_height_(max_height),
+  grow_direction_(grow) {
   // Initialize scroll offset to bottom for "up" growth
   if (grow == GrowDirection::Up && anchor_row > 0) {
     // For now, start at 0; clamp_scroll will adjust as needed
@@ -27,37 +105,40 @@ int EditWindow::band_first_row(int /*count*/) const {
 }
 
 void EditWindow::clamp_scroll() {
-  // Keep cursor visible in band window
-  int n_phys = static_cast<int>(editor_.lines().size());
+  // Keep the cursor's PHYSICAL row inside the visible band window
+  // (pyterm _clamp_scroll).
+  int n_phys = static_cast<int>(physical_doc().size());
 
   if (scroll_offset_ > std::max(0, n_phys - max_height_)) {
     scroll_offset_ = std::max(0, n_phys - max_height_);
   }
 
-  int cursor_row = editor_.cursor_y();
+  int cursor_row = cursor_physical_row();
   if (cursor_row < scroll_offset_) {
+    // Typed/deleted our way back above the window: follow up.
     scroll_offset_ = cursor_row;
   } else if (cursor_row >= scroll_offset_ + max_height_) {
+    // Reached or passed the window's bottom edge: scroll so the cursor
+    // row becomes the band's last row.
     scroll_offset_ = cursor_row - max_height_ + 1;
   }
 }
 
-std::vector<std::pair<int, std::u32string>> EditWindow::layout() const {
-  // Return visible slice of document as (row, text) pairs
-  const auto& doc_lines = editor_.lines();
-  int total_rows = static_cast<int>(doc_lines.size());
-
-  // Calculate visible range
+std::vector<std::pair<int, std::u32string> > EditWindow::layout() const {
+  // Current visual state as (row, text) pairs — the visible slice of the
+  // document's PHYSICAL-row projection (pyterm layout). Each row is at
+  // most `width` cells, so nothing is clipped when drawn.
+  auto doc_rows = physical_doc();
   int start_row = std::max(0, scroll_offset_);
-  int end_row = std::min(total_rows, scroll_offset_ + max_height_);
+  int end_row = std::min(static_cast<int>(doc_rows.size()),
+                         scroll_offset_ + max_height_);
 
-  std::vector<std::pair<int, std::u32string>> result;
+  std::vector<std::pair<int, std::u32string> > result;
   int first_visible_screen_row = band_first_row(end_row - start_row);
 
   for (int i = start_row; i < end_row; ++i) {
-    // Get visual line text (already wrapped by editor)
     result.emplace_back(first_visible_screen_row + (i - start_row),
-                        doc_lines[i].text);
+                        doc_rows[i]);
   }
 
   return result;
@@ -122,18 +203,23 @@ bool EditWindow::handle_key(const KeyEvent* key) {
 }
 
 int EditWindow::cursor_row() const {
-  // Calculate screen row for cursor position
-  int first_row = band_first_row(max_height_);
-  int cursor_physical_row = editor_.cursor_y();
-
-  // Adjust for scroll offset
-  int band_index = std::max(0, cursor_physical_row - scroll_offset_);
-
+  // (row, col) of the cursor in screen coordinates (pyterm
+  // cursor_position): the band's first row for the visible count, plus
+  // the cursor's physical row clamped into the band window.
+  int count = std::min(static_cast<int>(physical_doc().size()), max_height_);
+  int first_row = band_first_row(count);
+  int band_index = std::max(0, std::min(cursor_physical_row() - scroll_offset_,
+                                        std::max(count - 1, 0)));
   return first_row + band_index;
 }
 
 int EditWindow::cursor_col() const {
-  // Cursor column (1-based)
+  // Faithful to pyterm cursor_position (edit_window.py:171): the RAW
+  // visual column + 1. NOTE: for a visual line overflowing the terminal
+  // width the hardware cursor therefore addresses a column past the end
+  // of the chunk's screen row and the terminal clamps it — pyterm has
+  // the same behaviour; a chunk-relative column would be a deliberate
+  // divergence and is NOT done here (flagged to Michael).
   return editor_.cursor_x() + 1;
 }
 
