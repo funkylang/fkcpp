@@ -37,7 +37,7 @@ bool is_combining_mark(char32_t code_point) {
 // True for East-Asian Wide (W) or Fullwidth (F): two terminal cells.
 bool is_wide_or_fullwidth(char32_t code_point) {
   int east_asian_width =
-      u_getIntPropertyValue(code_point, UCHAR_EAST_ASIAN_WIDTH);
+    u_getIntPropertyValue(code_point, UCHAR_EAST_ASIAN_WIDTH);
   return east_asian_width == U_EA_WIDE || east_asian_width == U_EA_FULLWIDTH;
 }
 
@@ -66,6 +66,14 @@ void encode(std::string& out, char32_t code_point) {
     out += static_cast<char>(0x80 | ((code_point >> 6) & 0x3F));
     out += static_cast<char>(0x80 | (code_point & 0x3F));
   }
+}
+
+std::string encode(const std::u32string& text) {
+  std::string result;
+  for (const char32_t code_point : text) {
+    encode(result, code_point);
+  }
+  return result;
 }
 
 char32_t decode_next(const uint8_t* bytes, std::size_t length,

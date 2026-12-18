@@ -300,7 +300,7 @@ echo """"
 
 # ---------------------------------------------------------------- source lists
 IO_SRC='src/io_object.cpp src/posix.cpp'
-TERM_SRC='src/unicode.cpp src/keys.cpp src/editor.cpp src/color.cpp src/terminal.cpp src/edit_window.cpp'
+TERM_SRC='src/unicode.cpp src/keys.cpp src/editor.cpp src/color.cpp src/canvas.cpp src/terminal.cpp src/edit_window.cpp'
 
 printf 'IO_SRC ='
 for FILENAME in $IO_SRC
@@ -388,13 +388,13 @@ make_test_target() {
 make_test_target test_posix tests/test_posix.cpp
 make_test_target test_io tests/test_io.cpp term
 make_test_target test_events tests/test_events.cpp
+make_test_target test_unicode tests/test_unicode.cpp term
+make_test_target test_exit tests/test_exit.cpp
 make_test_target smoke_io examples/smoke_io.cpp term
 make_test_target test_char_width examples/test_char_width.cpp term
 make_test_target keyscan_check examples/keyscan_check.cpp term
 make_test_target test_editor examples/test_editor.cpp term
-make_test_target test_terminal_editor examples/test_terminal_editor.cpp term
 make_test_target test_editor_interactive examples/test_editor_interactive.cpp term
-make_test_target test_io_terminal examples/test_io_terminal.cpp term
 
 # the differential harness is driven by test/difftest.py (needs a pyterm
 # checkout); it is built but never run by make itself
@@ -410,7 +410,7 @@ echo "${TAB}  \$(RPATH_OPTIONS) \$(LDFLAGS) \$(LIBS)"
 # ------------------------------------------------------------------ test runner
 echo
 echo '.PHONY: test'
-echo "test: test_posix test_io test_events"
+echo "test: test_posix test_io test_events test_unicode test_exit"
 echo
 
 # --------------------------------------------------------------------- install

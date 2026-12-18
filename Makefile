@@ -116,6 +116,22 @@ build/test_events: tests/test_events.cpp build/libfkcpp-io.so | build
 	$(CXX) $(CXXFLAGS) -o $@ $< -Lbuild -lfkcpp-io $(ICU_LIBS) \
 	  $(RPATH_OPTIONS) $(LDFLAGS) $(LIBS)
 
+.PHONY: test_unicode
+test_unicode: build/test_unicode
+	./build/test_unicode
+
+build/test_unicode: tests/test_unicode.cpp build/libfkcpp-io.so build/libfkcpp-term.so | build
+	$(CXX) $(CXXFLAGS) -o $@ $< -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LIBS) \
+	  $(RPATH_OPTIONS) $(LDFLAGS) $(LIBS)
+
+.PHONY: test_exit
+test_exit: build/test_exit
+	./build/test_exit
+
+build/test_exit: tests/test_exit.cpp build/libfkcpp-io.so | build
+	$(CXX) $(CXXFLAGS) -o $@ $< -Lbuild -lfkcpp-io $(ICU_LIBS) \
+	  $(RPATH_OPTIONS) $(LDFLAGS) $(LIBS)
+
 .PHONY: smoke_io
 smoke_io: build/smoke_io
 	./build/smoke_io
@@ -148,27 +164,11 @@ build/test_editor: examples/test_editor.cpp build/libfkcpp-io.so build/libfkcpp-
 	$(CXX) $(CXXFLAGS) -o $@ $< -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LIBS) \
 	  $(RPATH_OPTIONS) $(LDFLAGS) $(LIBS)
 
-.PHONY: test_terminal_editor
-test_terminal_editor: build/test_terminal_editor
-	./build/test_terminal_editor
-
-build/test_terminal_editor: examples/test_terminal_editor.cpp build/libfkcpp-io.so build/libfkcpp-term.so | build
-	$(CXX) $(CXXFLAGS) -o $@ $< -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LIBS) \
-	  $(RPATH_OPTIONS) $(LDFLAGS) $(LIBS)
-
 .PHONY: test_editor_interactive
 test_editor_interactive: build/test_editor_interactive
 	./build/test_editor_interactive
 
 build/test_editor_interactive: examples/test_editor_interactive.cpp build/libfkcpp-io.so build/libfkcpp-term.so | build
-	$(CXX) $(CXXFLAGS) -o $@ $< -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LIBS) \
-	  $(RPATH_OPTIONS) $(LDFLAGS) $(LIBS)
-
-.PHONY: test_io_terminal
-test_io_terminal: build/test_io_terminal
-	./build/test_io_terminal
-
-build/test_io_terminal: examples/test_io_terminal.cpp build/libfkcpp-io.so build/libfkcpp-term.so | build
 	$(CXX) $(CXXFLAGS) -o $@ $< -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LIBS) \
 	  $(RPATH_OPTIONS) $(LDFLAGS) $(LIBS)
 
@@ -181,7 +181,7 @@ build/difftest_editor: examples/difftest_editor.cpp \
 	  $(RPATH_OPTIONS) $(LDFLAGS) $(LIBS)
 
 .PHONY: test
-test: test_posix test_io test_events
+test: test_posix test_io test_events test_unicode test_exit
 
 
 .PHONY: install

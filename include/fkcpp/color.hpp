@@ -8,7 +8,7 @@ namespace fkcpp::term {
 /**
  * @brief Color utilities for terminal output with true color support
  *
- * Colors are packed as 24-bit RGB values (0-65535 per channel).
+ * Colors are packed as 24-bit RGB values (0-255 per channel = 16 M colours).
  * Uses modern escape sequences that work with contemporary terminals.
  */
 
@@ -32,12 +32,12 @@ constexpr uint32_t DARK_GREY = 0xA9A9A9;
 /**
  * @brief Create a color from RGB components
  *
- * @param r Red component (0-65535)
- * @param g Green component (0-65535)
- * @param b Blue component (0-65535)
+ * @param r Red component (0-255)
+ * @param g Green component (0-255)
+ * @param b Blue component (0-255)
  * @return Packed 24-bit color value
  */
-constexpr uint32_t make_color(uint16_t r, uint16_t g, uint16_t b) {
+constexpr uint32_t make_color(uint8_t r, uint8_t g, uint8_t b) {
   return (static_cast<uint32_t>(r) << 16) | (static_cast<uint32_t>(g) << 8) |
          static_cast<uint32_t>(b);
 }

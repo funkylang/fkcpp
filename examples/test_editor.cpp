@@ -9,6 +9,12 @@ void print_test_result(const std::string& test_name, bool passed) {
   std::cout << (passed ? "PASS" : "FAIL") << ": " << test_name << std::endl;
 }
 
+// Feed one key event to the editor — handle_key takes a pointer (the event
+// system's dispatch shape), so tests need a named object to point at.
+bool press(WordWrapEditor& editor, const KeyEvent& key) {
+  return editor.handle_key(&key);
+}
+
 void print_editor_state(const WordWrapEditor& editor) {
   std::cout << "  Lines: " << editor.lines().size() << std::endl;
   std::cout << "  Cursor: (" << editor.cursor_x() << ", " << editor.cursor_y()
@@ -46,8 +52,8 @@ int main() {
   // Test 2: Insert character
   {
     WordWrapEditor editor(80);
-    editor.handle_key(KeyEvent(U'h'));
-    editor.handle_key(KeyEvent(U'i'));
+    press(editor, KeyEvent(U'h'));
+    press(editor, KeyEvent(U'i'));
 
     bool test2 = editor.text().size() == 2 && editor.cursor_x() == 2 &&
                  editor.cursor_y() == 0;
@@ -62,10 +68,10 @@ int main() {
   // Test 3: Cursor movement right
   {
     WordWrapEditor editor(80);
-    editor.handle_key(KeyEvent(U'a'));
+    press(editor, KeyEvent(U'a'));
 
     int old_x = editor.cursor_x();
-    editor.handle_key(KeyEvent(KC::CURSOR_RIGHT));
+    press(editor, KeyEvent(KC::CURSOR_RIGHT));
 
     bool test3 = editor.cursor_x() == old_x + 1;
     std::cout << "\nTest 3: Cursor right" << std::endl;
@@ -79,7 +85,7 @@ int main() {
   // Test 4: Delete left (backspace)
   {
     WordWrapEditor editor(80);
-    editor.handle_key(KeyEvent(U'a'));
+    press(editor, KeyEvent(U'a'));
 
     std::cout << "\nTest 4: Delete left" << std::endl;
     std::cout << "  After 'a': text.size=" << editor.text().size()
@@ -87,7 +93,7 @@ int main() {
               << ")" << std::endl;
 
     size_t before_size = editor.text().size();
-    bool changed = editor.handle_key(KeyEvent(KC::BACKSPACE));
+    bool changed = press(editor, KeyEvent(KC::BACKSPACE));
 
     std::cout << "  After backspace: text.size=" << editor.text().size()
               << ", changed=" << (changed ? "true" : "false") << std::endl;
@@ -103,10 +109,10 @@ int main() {
   // Test 5: New line insertion
   {
     WordWrapEditor editor(80);
-    editor.handle_key(KeyEvent(U'a'));
+    press(editor, KeyEvent(U'a'));
 
     size_t before_lines = editor.lines().size();
-    editor.handle_key(KeyEvent(KC::RETURN));
+    press(editor, KeyEvent(KC::RETURN));
 
     bool test5 = editor.lines().size() > before_lines;
     std::cout << "\nTest 5: Insert newline" << std::endl;

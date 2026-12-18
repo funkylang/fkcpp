@@ -20,6 +20,9 @@ constexpr int kMaxCodePointBytes = 4;
 // (surrogates, > U+10FFFF) are encoded as U+FFFD so callers stay total.
 void encode(std::string& out, char32_t code_point);
 
+// Encode an entire code-point string as UTF-8 bytes.
+std::string encode(const std::u32string& text);
+
 // Decode the longest valid code point at the start of a byte buffer.
 // Returns the code point and advances *position past it (returns U+FFFD when
 // none remain or on an invalid leading sequence).

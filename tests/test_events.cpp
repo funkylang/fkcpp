@@ -1,15 +1,18 @@
 //
-//  Tests for fkcpp::io events and jobs (the 2026-12-13 agreed design).
+//  Tests for fkcpp::io events and jobs (the 2026-12-13 agreed design,
+//  migrated to the regular-object IoObject API of 2026-12-15).
 //
 //  Covers: the event class hierarchy + dynamic_cast dispatch, load_file
 //  with io-side accumulation (Funky load_buffer pattern), max_length,
-//  job_failed on open error, job hashability, and the per-fd attach /
-//  data / detach map including pointer stability.
+//  job_failed on open error, job hashability, and the per-fd
+//  attach_data / retrieve_data / detach_data map including pointer
+//  stability.
 //
 
 #include <fkcpp/io_object.hpp>
 #include <fkcpp/posix.hpp>
 
+#include <chrono>
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -33,11 +36,20 @@ void check(bool condition, const char *what) {
 // A test job: carries metadata, receives no events directly — dispatch is
 // the application's job (TEDI pattern).
 class test_job : public fkcpp::io::job {
- public:
-  std::string metadata;
+  public:
+    std::string metadata;
 
-  test_job() = default;
-  explicit test_job(std::string meta_in) : metadata(std::move(meta_in)) {}
+    test_job() = default;
+    explicit test_job(std::string meta_in) : metadata(std::move(meta_in)) {}
+};
+
+// A recording resource: counts finalize() calls (the shutdown hook of
+// design doc section 13).
+class recording_resource : public fkcpp::io::resource {
+  public:
+    int finalize_calls = 0;
+
+    void finalize() override { ++finalize_calls; }
 };
 
 // Collect job events until one of interest arrives (or timeout).
@@ -49,11 +61,16 @@ struct job_outcome {
   bool event_seen = false;
 };
 
-job_outcome run_until_job_event(fkcpp::io::job *job, double timeout = 5.0) {
+job_outcome run_until_job_event(fkcpp::io::IoObject &io,
+                                fkcpp::io::job *job,
+                                double timeout = 5.0) {
   job_outcome out;
   double elapsed = 0.0;
   while (elapsed < timeout) {
-    auto events = fkcpp::io::get_events(0.1);
+    // Per-call wait bound: set_timeout is an absolute deadline, so it is
+    // refreshed each pass to keep the ~100 ms pacing of get_events(0.1).
+    io.set_timeout(std::chrono::milliseconds(100));
+    auto events = io.get_events();
     elapsed += 0.1;
     for (const auto &ev : events) {
       if (auto *jc = dynamic_cast<fkcpp::io::job_completed_event *>(ev.get())) {
@@ -63,7 +80,7 @@ job_outcome run_until_job_event(fkcpp::io::job *job, double timeout = 5.0) {
           out.event_seen = true;
         }
       } else if (auto *jf =
-                     dynamic_cast<fkcpp::io::job_failed_event *>(ev.get())) {
+                   dynamic_cast<fkcpp::io::job_failed_event *>(ev.get())) {
         if (jf->job_ptr == job) {
           out.failed = true;
           out.error = jf->error;
@@ -94,11 +111,12 @@ void test_load_file_completes() {
   const std::string path = make_temp_file("/tmp/fkcpp_test_io_load.txt",
                                           "the quick brown fox\njumps.\n");
   test_job job("window-3");
+  fkcpp::io::IoObject io;
 
-  auto fd = fkcpp::io::load_file(&job, path);
+  auto fd = io.load_file(&job, path);
   check(fd.valid(), "load_file opens and returns a valid descriptor");
 
-  job_outcome out = run_until_job_event(&job);
+  job_outcome out = run_until_job_event(io, &job);
   check(out.completed, "load emits job_completed_event for its job");
   check(out.data == "the quick brown fox\njumps.\n",
         "job completion carries the full accumulated text");
@@ -108,12 +126,13 @@ void test_load_file_completes() {
 // behavior), not buffered past it.
 void test_load_file_max_length() {
   const std::string path =
-      make_temp_file("/tmp/fkcpp_test_io_load_ml.txt", "0123456789ABCDEF");
+    make_temp_file("/tmp/fkcpp_test_io_load_ml.txt", "0123456789ABCDEF");
   test_job job;
+  fkcpp::io::IoObject io;
 
-  fkcpp::io::load_file(&job, path, 6);
+  io.load_file(&job, path, 6);
 
-  job_outcome out = run_until_job_event(&job);
+  job_outcome out = run_until_job_event(io, &job);
   check(out.completed, "max_length load completes");
   check(out.data == "012345", "payload truncated to max_length");
 }
@@ -122,11 +141,12 @@ void test_load_file_max_length() {
 // job_failed_event with the reason.
 void test_load_file_missing_fails() {
   test_job job;
+  fkcpp::io::IoObject io;
 
-  auto fd = fkcpp::io::load_file(&job, "/tmp/fkcpp_does_not_exist_42.txt");
+  auto fd = io.load_file(&job, "/tmp/fkcpp_does_not_exist_42.txt");
   check(!fd.valid(), "open failure returns an invalid descriptor");
 
-  job_outcome out = run_until_job_event(&job);
+  job_outcome out = run_until_job_event(io, &job);
   check(out.failed, "missing file emits job_failed_event for its job");
 }
 
@@ -149,41 +169,74 @@ void test_job_identity() {
         "jobs key a hash table by identity (slice-safe)");
 }
 
-// The per-fd attach<T>/data<T>/detach<T> map: independent types per fd,
-// replacement in place, and stable pointers across other attaches.
+// The per-fd attach_data<T>/retrieve_data<T>/detach_data<T> map:
+// independent types per fd, replacement in place, and stable pointers
+// across other attaches.
 void test_fd_data_map() {
-  using fkcpp::io::attach;
-  using fkcpp::io::data;
-  using fkcpp::io::detach;
-
+  fkcpp::io::IoObject io;
   const auto fd = fkcpp::posix::stdin_fd;  // any fd works; we never read it
 
-  check(data<int>(fd) == nullptr, "no data attached yet -> nullptr");
+  check(io.retrieve_data<int>(fd) == nullptr,
+        "no data attached yet -> nullptr");
 
-  attach<int>(fd, 42);
-  attach<std::string>(fd, "hello");
-  check(data<int>(fd) && *data<int>(fd) == 42, "attached int retrievable");
-  check(data<std::string>(fd) && *data<std::string>(fd) == "hello",
+  io.attach_data<int>(fd, 42);
+  io.attach_data<std::string>(fd, "hello");
+  check(io.retrieve_data<int>(fd) && *io.retrieve_data<int>(fd) == 42,
+        "attached int retrievable");
+  check(io.retrieve_data<std::string>(fd) &&
+        *io.retrieve_data<std::string>(fd) == "hello",
         "a second type on the same fd is independent");
 
   // Replacement keeps any existing pointer valid (in-place).
-  auto *stable = data<int>(fd);
-  attach<int>(fd, 43);
+  auto *stable = io.retrieve_data<int>(fd);
+  io.attach_data<int>(fd, 43);
   check(stable && *stable == 43, "re-attach replaces in place; pointer valid");
-  check(*data<int>(fd) == 43, "replacement visible via a fresh lookup");
+  check(*io.retrieve_data<int>(fd) == 43,
+        "replacement visible via a fresh lookup");
 
   // Unrelated attaches elsewhere do not disturb it.
-  attach<double>(fkcpp::posix::stdout_fd, 1.5);
+  io.attach_data<double>(fkcpp::posix::stdout_fd, 1.5);
   check(stable && *stable == 43,
         "unrelated attach does not invalidate an existing pointer");
 
-  detach<int>(fd);
-  check(data<int>(fd) == nullptr, "detach removes that type only");
-  check(data<std::string>(fd) != nullptr, "other types survive the detach");
+  io.detach_data<int>(fd);
+  check(io.retrieve_data<int>(fd) == nullptr, "detach removes that type only");
+  check(io.retrieve_data<std::string>(fd) != nullptr,
+        "other types survive the detach");
 
   // Clean up so nothing leaks into later tests.
-  detach<std::string>(fd);
-  detach<double>(fkcpp::posix::stdout_fd);
+  io.detach_data<std::string>(fd);
+  io.detach_data<double>(fkcpp::posix::stdout_fd);
+}
+
+// The shutdown hook: ~IoObject finalizes every registered resource exactly
+// once; unregistered resources are not finalized at all.
+void test_resource_finalize_hook() {
+  recording_resource first;
+  recording_resource second;
+
+  // Scope exit runs ~IoObject — with both resources still registered.
+  {
+    fkcpp::io::IoObject io;
+    io.register_resource(&first);
+    io.register_resource(&second);
+    check(first.finalize_calls == 0 && second.finalize_calls == 0,
+          "resources not finalized while the io object is alive");
+  }
+  check(first.finalize_calls == 1,
+        "~IoObject finalizes the first resource once");
+  check(second.finalize_calls == 1,
+        "~IoObject finalizes the second resource once");
+
+  // Unregister removes tracking before shutdown.
+  recording_resource untracked;
+  {
+    fkcpp::io::IoObject io;
+    io.register_resource(&untracked);
+    io.unregister_resource(&untracked);
+  }
+  check(untracked.finalize_calls == 0,
+        "unregistered resource is not finalized at shutdown");
 }
 
 }  // namespace
@@ -195,6 +248,7 @@ int main() {
   test_load_file_missing_fails();
   test_job_identity();
   test_fd_data_map();
+  test_resource_finalize_hook();
 
   if (failures == 0) {
     std::cout << "\nall events/jobs tests passed\n";

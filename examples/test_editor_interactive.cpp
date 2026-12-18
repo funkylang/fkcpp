@@ -18,15 +18,6 @@
 
 using namespace fkcpp;
 
-// Encode a code-point string to UTF-8 for stdout.
-static std::string to_utf8(const std::u32string& text) {
-  std::string out;
-  for (char32_t cp : text) {
-    unicode::encode(out, cp);
-  }
-  return out;
-}
-
 int main() {
   // Create IoObject instance (convention: named "io")
   io::IoObject io;
@@ -34,22 +25,23 @@ int main() {
   // Create Terminal using factory (queries size safely)
   term::Terminal::Options opts;
   opts.enable_key_scanning = true;
-  
-  auto screen = term::Terminal::create_auto(io, opts);
-  if (!screen) {
+
+  auto terminal = term::Terminal::create_auto(io, opts);
+  if (!terminal) {
     return EXIT_FAILURE;  // Failed to query terminal size
   }
-  
-  screen->initialize();
 
-  term::EditWindow editor(screen.get(), screen->height(), screen->height() - 1,
+  terminal->initialize();
+
+  term::EditWindow editor(terminal.get(), terminal->height(),
+                          terminal->height() - 1,
                           term::EditWindow::GrowDirection::Down);
 
-  screen->clear();
-  screen->draw_text(0, 0, U"fkcpp editor - Ctrl+Q or ESC to quit");
+  terminal->clear();
+  terminal->draw_text(0, 0, U"fkcpp editor - Ctrl+Q or ESC to quit");
   editor.render();
   editor.focus();
-  screen->render();
+  terminal->render();
 
   bool running = true;
 
@@ -60,23 +52,23 @@ int main() {
 
     for (auto& event : events) {
       switch (event->type_id) {
-        case io::key_event_type_id: {
-          const term::KeyEvent* ke = downcast<term::KeyEvent>(event);
-          if (ke->code == term::KC::ESCAPE || ke->code == term::KC::CTRL_Q) {
-            running = false;
-          }
-          editor.handle_key(ke);
-          break;
+      case io::key_event_type_id: {
+        const term::KeyEvent* ke = downcast<term::KeyEvent>(event);
+        if (ke->code == term::KC::ESCAPE || ke->code == term::KC::CTRL_Q) {
+          running = false;
         }
-        default:
-          break;
+        editor.handle_key(ke);
+        break;
+      }
+      default:
+        break;
       }
     }
   }
 
   editor.blur();
 
-  std::string result = to_utf8(editor.text());
+  std::string result = unicode::encode(editor.text());
   io.write("\n=== Editor closed ===\n");
   io.write("Final text: " + result);
   io.write("\nCharacters: ");
@@ -85,6 +77,6 @@ int main() {
 
   io.get_events();
 
-  screen->finalize();
+  terminal->finalize();
   return EXIT_SUCCESS;
 }

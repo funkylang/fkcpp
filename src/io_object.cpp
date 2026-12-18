@@ -33,15 +33,23 @@ using fkcpp::posix::stdout_fd;
 IoObject::IoObject() : timeout_{} {}
 
 IoObject::~IoObject() {
-  // Shutdown order (agreed protocol, design doc section 11):
+  // Shutdown order (agreed protocol, design doc sections 11 and 13):
   // 1) deliver all pending writes (while device state still applies),
-  // 2) finalize the registered resources — their destructors may queue
-  //    more output (e.g. terminal restore sequences) while the io object
-  //    is still usable,
+  // 2) finalize the registered resources — their finalize() may do direct
+  //    io (device restore) or queue more output while the io object is
+  //    still usable,
   // 3) deliver that finalization output.
   // Best effort: the process is usually exiting at this point, and
   // throwing would terminate it.
   flush_queue();
+  for (auto *tracked : resources_) {
+    try {
+      tracked->finalize();
+    } catch (...) {
+      // Never throw from a destructor; finalization is best effort here.
+      // The normal exit path finalizes via attempt_exit instead (section 13).
+    }
+  }
   resources_.clear();
   flush_queue();
   for (auto &load : loads_) {
@@ -73,7 +81,12 @@ void IoObject::queue_write(const file_descriptor &fd, const std::string &data) {
 // Event loop
 // ============================================================================
 
-std::vector<std::unique_ptr<event>> IoObject::get_events() {
+std::vector<std::unique_ptr<event> > IoObject::get_events() {
+  // Exit handling at the TOP of every pass (Funky io_events.fky:608): an
+  // exit requested earlier, with everything already drained, fires without
+  // extra work — possibly terminating the process from inside this call.
+  attempt_exit();
+
   // Calculate timeout for pselect from the configured deadline
   double timeout_seconds = -1.0;  // default: block indefinitely
 
@@ -87,7 +100,7 @@ std::vector<std::unique_ptr<event>> IoObject::get_events() {
     }
   }
 
-  std::vector<std::unique_ptr<event>> events;
+  std::vector<std::unique_ptr<event> > events;
 
   // 1) Flush pending writes (non-blocking: only write when writable).
   for (auto &[fd, data] : write_queue) {
@@ -173,6 +186,11 @@ std::vector<std::unique_ptr<event>> IoObject::get_events() {
   }
   queued_events.clear();
 
+  // Exit handling at the END of every pass (Funky io_events.fky:860's
+  // pass-ending branch): completion is detected in the SAME pass that
+  // drained the last queue — no extra pump needed.
+  attempt_exit();
+
   return events;
 }
 
@@ -182,6 +200,60 @@ std::vector<std::unique_ptr<event>> IoObject::get_events() {
 
 void IoObject::set_timeout(std::chrono::system_clock::time_point deadline) {
   timeout_ = deadline;
+}
+
+// ============================================================================
+// Exit handling (design doc section 13)
+// ============================================================================
+
+void IoObject::exit(int status, std::string_view error) {
+  exit_requested_ = true;
+  exit_code_ = status;
+
+  // Funky parity (io_events.fky:544-556): a read-interest clearing — no new
+  // reads will be serviced. Write queues are deliberately kept: attempt_exit
+  // delivers them before termination.
+  read_fds.clear();
+
+  if (!error.empty()) {
+    log(std::string("ERROR: ") + std::string(error) + " - exiting");
+  } else {
+    log("exiting");
+  }
+}
+
+void IoObject::attempt_exit() {
+  if (!exit_requested_) {
+    return;
+  }
+
+  // Drain-first gate (design doc section 13.2): resource finalization does
+  // DIRECT io that bypasses every queue, so nothing may be finalized while
+  // content is still queued — teardown would land before undelivered content.
+  // Keep pumping instead; the next pass retries.
+  if (!write_queue.empty() || !loads_.empty()) {
+    return;
+  }
+
+  // Finalize all registered resources one by one, emptying the registry
+  // (Funky: attempt_exit via `finalize! resource &io`, then resources_of
+  // emptied). Best effort per resource: a failing finalize is reported to
+  // stderr but must not block the termination of the remaining resources.
+  for (auto *tracked : resources_) {
+    try {
+      tracked->finalize();
+    } catch (const std::exception &e) {
+      log(std::string("ERROR: resource finalize failed: ") + e.what());
+    } catch (...) {
+      log("ERROR: resource finalize failed (unknown exception)");
+    }
+  }
+  resources_.clear();
+
+  // Deliver whatever finalization queued (contract: finalize may queue
+  // output while the io object is still usable), then terminate.
+  flush_queue();
+  ::exit(exit_code_);
 }
 
 // ============================================================================
@@ -294,7 +366,7 @@ void IoObject::service_load_read(const file_descriptor &fd) {
   load->buffer.append(buffer.data(), bytes_read);
 
   const bool limit_reached =
-      load->max_length > 0 && load->buffer.size() >= load->max_length;
+    load->max_length > 0 && load->buffer.size() >= load->max_length;
   if (limit_reached) {
     // Truncate to the requested length: extra bytes are discarded, like
     // Funky's max_length completion.
@@ -451,15 +523,15 @@ namespace {
 
 file_descriptor event_fd(const event &ev) {
   switch (ev.type_id) {
-    case read_event_type_id:
-      return static_cast<const read_event *>(&ev)->fd;
-    case write_completed_event_type_id:
-      return static_cast<const write_completed_event *>(&ev)->fd;
-    case write_failed_event_type_id:
-      return static_cast<const write_failed_event *>(&ev)->fd;
-    default:
-      // KeyEvent and job events don't carry fd (they're produced by handlers)
-      return posix::invalid_fd;
+  case read_event_type_id:
+    return static_cast<const read_event *>(&ev)->fd;
+  case write_completed_event_type_id:
+    return static_cast<const write_completed_event *>(&ev)->fd;
+  case write_failed_event_type_id:
+    return static_cast<const write_failed_event *>(&ev)->fd;
+  default:
+    // KeyEvent and job events don't carry fd (they're produced by handlers)
+    return posix::invalid_fd;
   }
 }
 
@@ -471,10 +543,10 @@ file_descriptor event_fd(const event &ev) {
 // multi-stage transforms (READ → KEY_PRESS → further processing). Events
 // with no matching handler remain unchanged. If no handlers apply, the
 // vector is left untouched.
-void IoObject::handle_events(std::vector<std::unique_ptr<event>> &events) {
+void IoObject::handle_events(std::vector<std::unique_ptr<event> > &events) {
   if (events.empty()) return;
 
-  std::vector<std::unique_ptr<event>> survivors;
+  std::vector<std::unique_ptr<event> > survivors;
   survivors.reserve(events.size());
 
   for (auto &ev_ptr : events) {
@@ -495,7 +567,7 @@ void IoObject::handle_events(std::vector<std::unique_ptr<event>> &events) {
 
     // Look for a handler matching this event's type.
     bool consumed = false;
-    std::vector<std::unique_ptr<event>> produced;
+    std::vector<std::unique_ptr<event> > produced;
 
     for (const auto &entry : it->second) {
       if (entry.type_id != 0 && entry.type_id != ev.type_id) continue;
