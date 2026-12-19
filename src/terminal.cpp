@@ -1,12 +1,13 @@
 //
-//  fkcpp::term::Terminal — Canvas-based terminal with raw mode and key scanning.
+//  fkcpp::term::Terminal — canvas-based terminal model + device-state
+//  management (design doc §12-13).
 //
-//  Terminal inherits from Canvas for double-buffered rendering. It manages
-//  raw mode state and key scanning, but does NOT perform I/O directly.
-//  Applications must call render() to flush changes via io::IoObject.
+//  The application is in full control of io: the Terminal holds no io-object
+//  reference. Content flows through pure state (Canvas + render diff); device
+//  transitions (raw mode, setup/teardown escapes) happen in initialize() /
+//  finalize() via posix and direct io on the fds given at initialize.
 //
 
-#include <fkcpp/key_scan.hpp>
 #include <fkcpp/terminal.hpp>
 #include <fkcpp/unicode.hpp>  // char_width, encode (Funky emit_character port)
 
@@ -64,73 +65,101 @@ std::optional<TerminalSize> query_terminal_size(const file_descriptor& fd) {
 }
 
 // ============================================================================
-// Terminal (Canvas-based with raw mode and key scanning)
+// Terminal (canvas model + device-state management; design doc §12-13)
 // ============================================================================
 
-Terminal::Terminal(io::IoObject& io, TerminalSize size, const Options& opts)
-  : Canvas(size.width, size.height), io_(io), opts_(opts) {
-  // Canvas is now guaranteed to have valid dimensions
-}
-
-std::unique_ptr<Terminal> Terminal::create_auto(io::IoObject& io,
-                                                const Options& opts) {
-  auto size = query_terminal_size(opts.input_fd);
-  if (!size.has_value()) {
-    return nullptr;  // Failed to query terminal size
-  }
-
-  return std::make_unique<Terminal>(io, *size, opts);
-}
-
 Terminal::~Terminal() {
-  // Destructor does NOT perform I/O — finalize() must be called explicitly.
-  // If finalize() wasn't called, we can't do much here anyway.
+  // RAII safety net for early-return/unwinding paths. On the normal exit
+  // path the process terminates via attempt_exit (design doc §13) and this
+  // destructor may never run — finalize is idempotent, so the overlap is
+  // harmless either way.
+  finalize();
 }
 
-void Terminal::initialize() {
-  if (initialized_) return;
-
-  // Enter raw mode — fail explicitly if not a TTY
-  if (!enter_raw_mode()) {
-    throw std::runtime_error(
-            "Failed to enter raw mode (stdin is not a terminal?)");
+void Terminal::initialize(io::IoObject& io, const file_descriptor& input_fd,
+                          const file_descriptor& output_fd) {
+  if (initialized_) {
+    return;  // idempotent
   }
 
-  // Start from a known state: clear screen, home cursor, reset colors.
-  // Previous programs (or crashes) may have left the terminal in an
-  // arbitrary state; this guarantees deterministic rendering.
-  io_.write("\x1b[2J\x1b[H\x1b[0m");
+  // Store the device fds up front — every step below can throw, and a
+  // throw must leave the object cleanly destructible.
+  input_fd_ = input_fd;
+  output_fd_ = output_fd;
 
-  // Show cursor for input indication
-  io_.write("\x1b[?25h");
-
-  // Set up key scanning if requested
-  if (opts_.enable_key_scanning) {
-    // Start reading the input descriptor so read_events flow at all.
-    io_.start_reading(opts_.input_fd);
-
-    // Library-level READ transform: this handler is filtered to read_event
-    // on our input fd, feeds the bytes through the scanner, and RETURNS
-    // key_events — the dispatch loop re-delivers them to whatever handler
-    // the application registered for key_event.
-    io_.register_handler(
-      opts_.input_fd, io::read_event_type_id,
-      [this](const io::event &ev) {
-        return scan_keys(key_scanner_, ev);
-      });
-    key_scanning_enabled_ = true;
+  // Query the size ourselves (posix ioctl on input_fd, environment fallbacks
+  // — Funky's initialize_terminal does the same: terminal.fky:849).
+  auto size = query_terminal_size(input_fd_);
+  if (!size.has_value()) {
+    throw std::runtime_error("initialize: cannot determine terminal size");
   }
+
+  // Allocate canvas + tracking buffers for the queried size.
+  resize(size->width, size->height);
+  init_current_buffer();
+
+  // Enter raw mode — throws when stdin is not a terminal (all errors are
+  // exceptions, design doc §12 ruling 6).
+  enter_raw_mode();
+
+  // Setup escapes via DIRECT io (design doc §13.2): immediate posix writes,
+  // never the app's queued channel. Start from a known state: clear screen,
+  // home cursor, reset colors — previous programs (or crashes) may have left
+  // the terminal in an arbitrary state. Then store the cursor position and
+  // show it for input indication (Funky initialize_terminal: [33s + ?25h).
+  write_direct("\x1b[2J\x1b[H\x1b[0m");
+  write_direct("\x1b[33s");
+  write_direct("\x1b[?25h");
+
+  // Register LAST: the transient io reference is used only for this call and
+  // never stored (no object holds an io reference; design doc §12 ruling 1).
+  // Doing it after every throwing step guarantees "registered ⇒ fully
+  // initialized" — a failure above leaves us out of the registry, so neither
+  // attempt_exit nor ~IoObject can ever reach a half-built terminal. The
+  // exit protocol finalizes us through the resource registry (§13).
+  io.register_resource(this);
 
   initialized_ = true;
 }
 
 void Terminal::finalize() {
-  if (!initialized_) return;
+  if (!initialized_) {
+    // Not fully initialized — but raw mode may still be active when a later
+    // initialize step threw after enter_raw_mode succeeded; restore it
+    // anyway (idempotent no-op otherwise). Teardown escapes are skipped:
+    // with a failed initialize the screen state is not ours to restore.
+    exit_raw_mode();
+    return;
+  }
 
-  // Restore terminal state
+  // Teardown escapes via DIRECT io, restoring the appearance for a clean
+  // hand-back to the shell (Funky finalize, terminal.fky:946-964: restore
+  // cursor, default colours, reset CURSOR COLOUR via OSC 112, switch cursor
+  // on).
+  write_direct("\x1b[r");        // DECSTR - Reset Scroll Region
+  write_direct("\x1b[0m");       // SGR Reset
+  write_direct("\x1b]112\x07");  // OSC 112 - reset cursor colour to default
+  write_direct("\x1b[u");        // DECRC - Restore Cursor Position
+  write_direct("\x1b[?25h");     // Show cursor
+
+  // Restore the physical terminal state (termios via posix — never io).
   exit_raw_mode();
 
   initialized_ = false;
+}
+
+void Terminal::write_direct(const std::string& data) {
+  // Immediate posix write on output_fd_ — the DIRECT channel (design doc
+  // §13.2). Used by initialize/finalize for their device-transition escapes
+  // and, in the interim shape of this step, by render(); step B makes the
+  // content path pure (update() returns a string) so that only device
+  // transitions keep direct io afterwards.
+  try {
+    posix::write(output_fd_, data);
+  } catch (const posix_error&) {
+    throw std::runtime_error(
+            std::string("Terminal direct write failed: ") + data);
+  }
 }
 
 void Terminal::render() {
@@ -367,49 +396,48 @@ void Terminal::render() {
 
   std::string out = output.str();
   if (!out.empty()) {
-    io_.write(out);
+    write_direct(out);
   }
 }
 
 bool Terminal::is_input_terminal() const {
-  return posix::is_terminal(opts_.input_fd);
+  return posix::is_terminal(input_fd_);
 }
 
-bool Terminal::enter_raw_mode() {
+void Terminal::enter_raw_mode() {
   if (raw_mode_active_) {
-    return true;  // Already in raw mode.
+    return;  // Already in raw mode.
   }
   if (!is_input_terminal()) {
-    return false;
+    throw std::runtime_error(
+            "Terminal::enter_raw_mode: input is not a terminal");
   }
 
+  terminal_attributes current = posix::terminal_attributes::get(input_fd_);
+
+  // Save the original so finalization can restore it.
+  if (!owns_device_state) {
+    saved_termios = current;
+    owns_device_state = true;
+  }
+
+  // Raw mode: no CR->LF translation, no echo, no flow control.
+  current.use_canonical_mode(false);
+  current.echo_characters(false);
+  current.map_cr_to_lf_on_input(false);
+  current.enable_xon_xoff_for_output(false);
+  current.minimum_characters_for_canonical_read(1);
+  current.timeout_for_reads(0.0);
+
   try {
-    terminal_attributes current =
-      posix::terminal_attributes::get(opts_.input_fd);
-
-    // Save the original so finalization can restore it.
-    if (!owns_device_state) {
-      saved_termios = current;
-      owns_device_state = true;
-    }
-
-    // Raw mode: no CR->LF translation, no echo, no flow control.
-    current.use_canonical_mode(false);
-    current.echo_characters(false);
-    current.map_cr_to_lf_on_input(false);
-    current.enable_xon_xoff_for_output(false);
-    current.minimum_characters_for_canonical_read(1);
-    current.timeout_for_reads(0.0);
-
-    current.set(opts_.input_fd);
-  } catch (const posix_error &) {
-    return false;
+    current.set(input_fd_);
+  } catch (const posix_error &e) {
+    throw std::runtime_error(std::string("Terminal::enter_raw_mode: "
+                                         "tcsetattr failed: ") +
+                             e.what());
   }
 
   raw_mode_active_ = true;
-  // Save cursor position so we can restore it on exit.
-  io_.write("\x1b[33s");  // DECSC - Save Cursor Position
-  return true;
 }
 
 void Terminal::exit_raw_mode() {
@@ -418,24 +446,19 @@ void Terminal::exit_raw_mode() {
   }
   raw_mode_active_ = false;
 
-  // Restore the saved device state (best effort).
+  // Restore the saved device state — best effort: this runs from finalize /
+  // ~Terminal where throwing is not an option, and a failed restore leaves
+  // the shell to reset the terminal itself. The teardown ESCAPES are written
+  // by finalize() via direct io, not here: this function is pure device
+  // state (termios), no content.
   if (owns_device_state) {
     try {
-      saved_termios.set(opts_.input_fd);
+      saved_termios.set(input_fd_);
     } catch (const posix_error &) {
-      // Best effort: still emit the visual restore sequences.
+      // Best effort — see comment above.
     }
   }
   owns_device_state = false;
-
-  // Restore terminal appearance for a clean hand-back to the shell.
-  // (Funky finalize, terminal.fky:950-955: restore cursor, default screen,
-  // colours, reset CURSOR COLOUR via OSC 112, switch cursor on.)
-  io_.write("\x1b[r");     // DECSTR - Reset Scroll Region
-  io_.write("\x1b[0m");    // SGR Reset
-  io_.write("\x1b]112\x07");  // OSC 112 - reset cursor colour to default
-  io_.write("\x1b[u");     // DECRC - Restore Cursor Position
-  io_.write("\x1b[?25h");  // Show cursor
 }
 
 // Funky style: visibility is desired state; render() emits the change

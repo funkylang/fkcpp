@@ -1,5 +1,12 @@
 // Interactive test editor built on fkcpp's Terminal + EditWindow widgets.
 //
+// Usage pattern per design doc §12.2/§13 (fkcpp-terminal-design.md): the
+// application owns io and NEVER leaves the event loop — exit is REQUESTED via
+// io.exit(), and get_events() terminates the process once all queued content
+// has drained and the terminal has been finalized through the resource
+// registry. Key handling is wired by the APP (scan_keys transform on read
+// events), not by the Terminal (design doc §12 ruling 7).
+//
 // Key bindings (handled inside WordWrapEditor via handle_key):
 //   Letters / numbers / punctuation - Insert character
 //   Backspace                       - Delete character to left
@@ -10,6 +17,7 @@
 #include <fkcpp/downcast.hpp>
 #include <fkcpp/edit_window.hpp>
 #include <fkcpp/io_object.hpp>
+#include <fkcpp/key_scan.hpp>
 #include <fkcpp/terminal.hpp>
 #include <fkcpp/unicode.hpp>
 
@@ -19,43 +27,64 @@
 using namespace fkcpp;
 
 int main() {
-  // Create IoObject instance (convention: named "io")
+  // Create IoObject instance (convention: named "io") — the app owns io.
   io::IoObject io;
 
-  // Create Terminal using factory (queries size safely)
-  term::Terminal::Options opts;
-  opts.enable_key_scanning = true;
-
-  auto terminal = term::Terminal::create_auto(io, opts);
-  if (!terminal) {
-    return EXIT_FAILURE;  // Failed to query terminal size
+  // Terminal: pure state until initialize (design doc §12). initialize
+  // queries the size, enters raw mode, writes the setup escapes via direct
+  // io, and registers itself with io as a resource (transient reference —
+  // never stored). Throws on any failure.
+  term::Terminal terminal;
+  try {
+    terminal.initialize(io);
+  } catch (const std::exception &error) {
+    io.log(std::string("editor failed to initialize: ") + error.what());
+    return EXIT_FAILURE;
   }
 
-  terminal->initialize();
+  // App-side key wiring: feed our own KeyScanner from read events; the io
+  // dispatch re-delivers the produced key_events (TEDI pattern).
+  term::KeyScanner scanner;
+  io.start_reading(terminal.input_fd());
+  io.register_handler(terminal.input_fd(), io::read_event_type_id,
+                      [&scanner](const io::event &event) {
+    return scan_keys(scanner, event);
+  });
 
-  term::EditWindow editor(terminal.get(), terminal->height(),
-                          terminal->height() - 1,
+  term::EditWindow editor(&terminal, terminal.height(), terminal.height() - 1,
                           term::EditWindow::GrowDirection::Down);
 
-  terminal->clear();
-  terminal->draw_text(0, 0, U"fkcpp editor - Ctrl+Q or ESC to quit");
-  editor.render();
+  terminal.clear();
+  terminal.draw_text(0, 0, U"fkcpp editor - Ctrl+Q or ESC to quit");
+  editor.render();  // paints Canvas rows (interim: still flushes via Terminal)
   editor.focus();
-  terminal->render();
+  terminal.render();
 
-  bool running = true;
+  // The event loop is NEVER left (design doc §13): exit is requested through
+  // io, and get_events() terminates the process from inside once the queues
+  // drained and the terminal finalized as a resource.
+  for (;;) {
+    auto events = io.get_events();  // may terminate the process from inside
+    io.handle_events(events);       // runs the read->key transform in place
 
-  while (running) {
-    auto events = io.get_events();
-    io.handle_events(events);   // runs registered transforms in place:
-                                // read_events → key_events; survivors remain
-
-    for (auto& event : events) {
+    for (auto &event : events) {
       switch (event->type_id) {
       case io::key_event_type_id: {
-        const term::KeyEvent* ke = downcast<term::KeyEvent>(event);
+        const term::KeyEvent *ke = downcast<term::KeyEvent>(event);
         if (ke->code == term::KC::ESCAPE || ke->code == term::KC::CTRL_Q) {
-          running = false;
+          // Exit sequence: hide the cursor and emit it, queue the summary
+          // through io (drained BEFORE finalization — design doc §13.2), then
+          // request exit. The loop keeps pumping; termination happens inside
+          // a later get_events().
+          editor.blur();
+          terminal.render();
+          std::string result = unicode::encode(editor.text());
+          io.write("\n=== Editor closed ===\n");
+          io.write("Final text: " + result);
+          io.write("\nCharacters: ");
+          io.write(std::to_string(editor.text().size()));
+          io.write("\n");
+          io.exit(EXIT_SUCCESS);
         }
         editor.handle_key(ke);
         break;
@@ -65,18 +94,5 @@ int main() {
       }
     }
   }
-
-  editor.blur();
-
-  std::string result = unicode::encode(editor.text());
-  io.write("\n=== Editor closed ===\n");
-  io.write("Final text: " + result);
-  io.write("\nCharacters: ");
-  io.write(std::to_string(editor.text().size()));
-  io.write("\n");
-
-  io.get_events();
-
-  terminal->finalize();
-  return EXIT_SUCCESS;
+  return EXIT_SUCCESS;  // unreachable: the loop is never left (design §13)
 }

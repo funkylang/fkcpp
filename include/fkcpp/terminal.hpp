@@ -7,9 +7,8 @@
 #include <optional>
 #include <stdexcept>
 
-#include <fkcpp/canvas.hpp>      // Canvas base class (single-buffer drawing surface)
-#include <fkcpp/io_object.hpp>  // io namespace + IoObject reference
-#include <fkcpp/keys.hpp>       // KeyScanner for key_event transform
+#include <fkcpp/canvas.hpp>     // Canvas base class (single-buffer drawing surface)
+#include <fkcpp/io_object.hpp>  // io::IoObject + io::resource (transient initialize arg)
 #include <fkcpp/posix.hpp>      // terminal_attributes, file_descriptor
 
 namespace fkcpp::term {
@@ -33,38 +32,31 @@ struct TerminalSize {
 // Query terminal size from a file descriptor. Returns nullopt on failure.
 std::optional<TerminalSize> query_terminal_size(const file_descriptor& fd);
 
-// Terminal: a Canvas with terminal-specific features (raw mode, key scanning).
+// Terminal: canvas-based terminal model + device-state management.
 //
-// Terminal inherits from Canvas for rendering. It manages raw mode state
-// and key scanning, but does NOT perform I/O directly. Applications must
-// call render() to flush changes via io::IoObject.
+// Design doc §12-13 (fkcpp-terminal-design.md): the application is in full
+// control of io — the Terminal holds NO io-object reference. Content flows
+// through pure state (draw on the Canvas; render() emits the diff), while
+// device transitions happen in initialize()/finalize(): raw mode via posix
+// termios, setup/teardown escapes via DIRECT io (immediate posix writes) on
+// the fds given at initialize. The terminal registers itself with io as a
+// resource so the exit protocol finalizes it (design doc §13).
 //
-// Usage pattern:
-//   io::IoObject io;
-//   auto terminal = Terminal::create_auto(io);  // queries size, constructs safely
-//   terminal->initialize();
-//   terminal->draw_text(0, 0, U"Hello");
-//   terminal->render();
-//   terminal->finalize();
-class Terminal : public Canvas {
+// Usage pattern (design doc §12.2):
+//   io::IoObject io;              // app owns io — event loop + content writes
+//   term::Terminal terminal;      // pure state: no size, no buffers yet
+//   terminal.initialize(io);      // self size-query, raw mode, setup escapes; throws
+//   ... draw on the Canvas; terminal.render(); ...
+//   terminal.finalize();          // restore the physical terminal; object survives
+class Terminal : public Canvas, public io::resource {
   public:
-    struct Options {
-      file_descriptor input_fd = posix::stdin_fd; // for reading key events
-      file_descriptor output_fd = posix::stdout_fd; // for writing escape sequences
-      bool enable_key_scanning = false;           // auto-register key handler
+    // Default construction: no size, no buffers, no fds — pure state only.
+    Terminal() = default;
 
-      Options() = default; // Explicit default constructor for {} initialization
-    };
-
-    // Direct constructor: requires valid TerminalSize (throws if invalid).
-    Terminal(io::IoObject& io, TerminalSize size, const Options& opts);
-
-    // Factory: queries terminal size and constructs. Returns nullptr on failure.
-    // This is the recommended way to create a Terminal.
-    static std::unique_ptr<Terminal> create_auto(io::IoObject& io,
-                                                 const Options& opts);
-
-    ~Terminal(); // does NOT perform I/O — finalize() must be called explicitly
+    // RAII safety net for early-return/unwinding paths: finalizes the device
+    // if still initialized. On the normal exit path the process terminates via
+    // attempt_exit (design doc §13) and this may never run — "no tragedy".
+    ~Terminal();
 
     // Non-copyable, non-movable (owns terminal state)
     Terminal(const Terminal&) = delete;
@@ -72,34 +64,44 @@ class Terminal : public Canvas {
     Terminal(Terminal&&) = delete;
     Terminal& operator=(Terminal&&) = delete;
 
-    // Initialize the terminal: enter raw mode, optionally set up key scanning.
-    // Must be called before using the terminal for I/O operations.
-    void initialize();
+    // Initialize the terminal (design doc §12.2): store the fds, register
+    // with io as a resource (transient reference — never stored), query the
+    // size via posix on input_fd, allocate the canvas + tracking buffers,
+    // enter raw mode (saving the original termios), and write the setup
+    // escapes via direct io. Throws on any failure. Idempotent: a second
+    // call is a no-op.
+    void initialize(io::IoObject& io,
+                    const file_descriptor& input_fd = posix::stdin_fd,
+                    const file_descriptor& output_fd = posix::stdout_fd);
 
-    // Finalize the terminal: restore device state.
-    // Must be called explicitly — destructor does NOT perform I/O.
-    void finalize();
+    // Restore the physical terminal: termios (posix) + teardown escapes
+    // (direct io). The object SURVIVES and may be initialized again.
+    // Idempotent. Does NOT unregister from io — io owns registry removal
+    // (design doc §13); finalize is called at most once per initialize by
+    // the exit protocol, and the ~Terminal net re-runs it harmlessly only
+    // when never finalized through io.
+    void finalize() override;
 
-    // Render: generate escape sequences from Canvas::update() and write via io.
+    // Render: diff the Canvas desired state against the current_buffer_
+    // tracking and emit the escape stream via direct io on output_fd_.
+    // INTERIM SHAPE: step B of the implementation plan makes this pure —
+    // update() returns the string and the content path loses all io.
     void render();
 
-    // Raw mode control (device state owned by this terminal).
-    bool enter_raw_mode();
-    void exit_raw_mode();
-
-    // Cursor visibility
+    // Cursor visibility (desired state; render emits the change).
     void show_cursor();
     void hide_cursor();
 
-    // Raw escape sequence output (for EditWindow compatibility)
-    void write_raw(const std::string& data) { io_.write(data); }
-
-    // Is the device input attached to a terminal?
+    // Is the input device attached to a terminal?
     bool is_input_terminal() const;
 
+    // The fds given at initialize (invalid before the first initialize).
+    file_descriptor input_fd() const { return input_fd_; }
+    file_descriptor output_fd() const { return output_fd_; }
+
   private:
-    io::IoObject& io_;
-    Options opts_;
+    file_descriptor input_fd_;   // set by initialize(); invalid until then
+    file_descriptor output_fd_;
 
     // Two-buffer rendering: current_buffer_ tracks what's actually on screen.
     // render() compares this against the Canvas base (desired state) and emits
@@ -130,9 +132,17 @@ class Terminal : public Canvas {
     bool raw_mode_active_ = false;
     bool initialized_ = false;
 
-    // Library-level key transform state.
-    KeyScanner key_scanner_;
-    bool key_scanning_enabled_ = false;
+    // Direct io channel (design doc §13.2): immediate posix write on
+    // output_fd_. Used by initialize/finalize for device-transition escapes;
+    // render() uses it too in the interim shape until step B makes content
+    // pure (update() returns a string).
+    void write_direct(const std::string& data);
+
+    // Raw mode: enter saves the original attributes and throws on failure;
+    // exit restores them best-effort. Device state, not content — no escape
+    // emission here (that belongs to initialize/finalize's direct io).
+    void enter_raw_mode();
+    void exit_raw_mode();
 
     // Initialize current_buffer_ to match canvas dimensions.
     void init_current_buffer() noexcept {

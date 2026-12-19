@@ -45,12 +45,25 @@ struct Cell {
 
 class Canvas {
   public:
+    // Default-constructed canvas is EMPTY (0x0, no cells) until resized —
+    // the Terminal's uninitialized state lives here (design doc §12:
+    // "At this point the terminal has no size or buffers").
+    Canvas() noexcept : width_(0), height_(0) {}
+
     Canvas(int width, int height) noexcept;
     virtual ~Canvas() = default;
 
     // Non-copyable (owns buffer data)
     Canvas(const Canvas&) = delete;
     Canvas& operator=(const Canvas&) = delete;
+
+    // Reallocate to new dimensions, clearing contents. Used by Terminal's
+    // initialize(); the resize-on-SIGWINCH flow builds on this later.
+    void resize(int width, int height) noexcept {
+      width_ = width;
+      height_ = height;
+      init_buffer();
+    }
 
     // Geometry
     [[nodiscard]] int width() const noexcept { return width_; }

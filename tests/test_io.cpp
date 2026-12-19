@@ -57,8 +57,9 @@ void test_write_flush() {
 }
 
 // ---------------------------------------------------------------------------
-// Raw mode on a real terminal: enter, verify the device state through the
-// posix accessors, exit, and confirm the original state is restored.
+// Raw mode on a real terminal: initialize enters it, finalize restores the
+// original device state (design doc §12.2 public surface — enter/exit_raw_mode
+// are private implementation details now).
 void test_raw_mode_round_trip() {
   if (!fkcpp::term::is_tty()) {
     std::cout << "skip raw-mode round trip (stdin is not a TTY)\n";
@@ -71,16 +72,12 @@ void test_raw_mode_round_trip() {
   const bool was_canonical = baseline.use_canonical_mode();
   const bool was_echo = baseline.echo_characters();
 
-  // The Terminal needs an io-object; construction alone does not touch
-  // raw mode (that happens in initialize(), which this test skips).
+  // initialize(io): size query + raw mode + setup escapes (direct io) +
+  // resource registration. Throws on failure — the is_tty() gate above makes
+  // that near-impossible, and a throw here should fail the test loudly.
   fkcpp::io::IoObject io;
-  auto screen = fkcpp::term::Terminal::create_auto(io, {});
-  if (!screen) {
-    check(false, "Terminal::create_auto succeeds on TTY");
-    return;
-  }
-
-  check(screen->enter_raw_mode(), "enter_raw_mode succeeds on TTY");
+  fkcpp::term::Terminal screen;   // declared after io: destroyed before it
+  screen.initialize(io);
 
   auto raw = fkcpp::posix::terminal_attributes::get(fkcpp::posix::stdin_fd);
   check(!raw.use_canonical_mode(), "raw mode: ICANON cleared on device");
@@ -88,14 +85,14 @@ void test_raw_mode_round_trip() {
   check(raw.minimum_characters_for_canonical_read() == 1,
         "raw mode: VMIN is 1 on device");
 
-  screen->exit_raw_mode();
+  screen.finalize();
 
   auto restored =
     fkcpp::posix::terminal_attributes::get(fkcpp::posix::stdin_fd);
   check(restored.use_canonical_mode() == was_canonical,
-        "exit_raw_mode restores canonical flag");
+        "finalize restores canonical flag");
   check(restored.echo_characters() == was_echo,
-        "exit_raw_mode restores echo flag");
+        "finalize restores echo flag");
 }
 
 }  // namespace
