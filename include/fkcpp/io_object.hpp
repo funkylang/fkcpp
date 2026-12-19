@@ -63,23 +63,23 @@ using fkcpp::posix::file_descriptor;  // typed descriptor throughout the API
 // ============================================================================
 
 class job {
-  public:
-    job() : identity(next_id()) {}
-    virtual ~job() = default;
+ public:
+  job() : identity(next_id()) {}
+  virtual ~job() = default;
 
-    bool operator==(const job &other) const { return identity == other.identity; }
-    bool operator!=(const job &other) const { return identity != other.identity; }
+  bool operator==(const job &other) const { return identity == other.identity; }
+  bool operator!=(const job &other) const { return identity != other.identity; }
 
-    // The instance's unique identity (e.g. for logging).
-    uint64_t job_identity() const { return identity; }
+  // The instance's unique identity (e.g. for logging).
+  uint64_t job_identity() const { return identity; }
 
-  private:
-    static uint64_t next_id() {
-      static std::atomic<uint64_t> counter(0);
-      return ++counter;
-    }
+ private:
+  static uint64_t next_id() {
+    static std::atomic<uint64_t> counter(0);
+    return ++counter;
+  }
 
-    uint64_t identity;
+  uint64_t identity;
 };
 
 // ============================================================================
@@ -103,12 +103,12 @@ class job {
 // ============================================================================
 
 class resource {
-  public:
-    virtual ~resource() = default;
+ public:
+  virtual ~resource() = default;
 
-    // Called by the IO system at shutdown — see the block comment above.
-    // Must be idempotent and must not unregister itself.
-    virtual void finalize() {}
+  // Called by the IO system at shutdown — see the block comment above.
+  // Must be idempotent and must not unregister itself.
+  virtual void finalize() {}
 };
 
 // ============================================================================
@@ -122,18 +122,18 @@ class resource {
 // ============================================================================
 
 class event {
-  public:
-    // Type identifier for this event (set by concrete event constructors).
-    // Applications use this in switch statements for dispatch.
-    unsigned __int128 type;
+ public:
+  // Type identifier for this event (set by concrete event constructors).
+  // Applications use this in switch statements for dispatch.
+  unsigned __int128 type;
 
-    event() : type(0) {}
+  event() : type(0) {}
 
-    // Protected constructor for derived classes to initialize with their specific
-    // type
-    explicit event(unsigned __int128 id) : type(id) {}
+  // Protected constructor for derived classes to initialize with their specific
+  // type
+  explicit event(unsigned __int128 id) : type(id) {}
 
-    virtual ~event() = default;
+  virtual ~event() = default;
 };
 
 // Data is available on a descriptor (not part of a job).
@@ -169,8 +169,7 @@ struct job_completed_event : event {
   job *job_ptr;  // the job whose work completed (dispatch target)
 
   // Constructor that calls base class with this event's type
-  job_completed_event()
-    : event(job_completed_event_type), job_ptr(nullptr) {}
+  job_completed_event() : event(job_completed_event_type), job_ptr(nullptr) {}
 
   std::string data;
 };
@@ -190,7 +189,7 @@ struct job_failed_event : event {
 // Following the Funky pattern: handlers can return a list of events that
 // get immediately re-dispatched (e.g., raw READ -> protocol-level events).
 using EventHandler =
-  std::function<std::vector<std::unique_ptr<event>>(const event &)>;
+    std::function<std::vector<std::unique_ptr<event>>(const event &)>;
 
 // ============================================================================
 // IoObject — the main I/O object.
@@ -214,245 +213,248 @@ using EventHandler =
 // ============================================================================
 
 class IoObject {
-  public:
-    IoObject();
-    ~IoObject();
+ public:
+  IoObject();
+  ~IoObject();
 
-    // Non-copyable, non-movable (owns internal state)
-    IoObject(const IoObject &) = delete;
-    IoObject &operator=(const IoObject &) = delete;
+  // Non-copyable, non-movable (owns internal state)
+  IoObject(const IoObject &) = delete;
+  IoObject &operator=(const IoObject &) = delete;
 
-    // ------------------------------------------------------------------------
-    // Write operations
-    // ------------------------------------------------------------------------
+  // ------------------------------------------------------------------------
+  // Write operations
+  // ------------------------------------------------------------------------
 
-    // Queue a write to standard output (flushed on the next get_events() call).
-    void write(std::string_view data);
+  // Queue a write to standard output (flushed on the next get_events() call).
+  void write(std::string_view data);
 
-    // Queue a write to a specific descriptor.
-    void write(const file_descriptor &fd, std::string_view data);
+  // Queue a write to a specific descriptor.
+  void write(const file_descriptor &fd, std::string_view data);
 
-    // ------------------------------------------------------------------------
-    // Event loop
-    // ------------------------------------------------------------------------
+  // ------------------------------------------------------------------------
+  // Event loop
+  // ------------------------------------------------------------------------
 
-    // Flush queued writes, then wait for reads and return the resulting events.
-    // Uses the timeout configured via set_timeout(); blocks indefinitely if no
-    // timeout is set.
-    std::vector<std::unique_ptr<event>> get_events();
+  // Flush queued writes, then wait for reads and return the resulting events.
+  // Uses the timeout configured via set_timeout(); blocks indefinitely if no
+  // timeout is set.
+  std::vector<std::unique_ptr<event>> get_events();
 
-    // ------------------------------------------------------------------------
-    // Timeout configuration
-    // ------------------------------------------------------------------------
+  // ------------------------------------------------------------------------
+  // Timeout configuration
+  // ------------------------------------------------------------------------
 
-    // Set an absolute deadline: get_events() will not block beyond this time.
-    void set_timeout(std::chrono::system_clock::time_point deadline);
+  // Set an absolute deadline: get_events() will not block beyond this time.
+  void set_timeout(std::chrono::system_clock::time_point deadline);
 
-    // Set a relative duration from now: get_events() will not block longer
-    // than the specified duration.
-    template <typename Rep, typename Period>
-    void set_timeout(std::chrono::duration<Rep, Period> duration) {
-      set_timeout(std::chrono::system_clock::now() + duration);
-    }
+  // Set a relative duration from now: get_events() will not block longer
+  // than the specified duration.
+  template <typename Rep, typename Period>
+  void set_timeout(std::chrono::duration<Rep, Period> duration) {
+    set_timeout(std::chrono::system_clock::now() + duration);
+  }
 
-    // ------------------------------------------------------------------------
-    // Exit handling (design doc section 13)
-    // ------------------------------------------------------------------------
+  // ------------------------------------------------------------------------
+  // Exit handling (design doc section 13)
+  // ------------------------------------------------------------------------
 
-    // Request termination — POST ONLY (Michael's ruling 2026-12-19: "io.exit
-    // should only post an exit request", like io.write posts a write request).
-    // Recorded here, acted on by attempt_exit inside get_events(): it delivers
-    // all queued writes, finalizes the registered resources once drained, logs
-    // the announcement ("exiting" / "ERROR: <error> - exiting") at FIRE time,
-    // and only then terminates with the given status. The application's event
-    // loop is never left from application code — it keeps pumping.
-    // Two immediate acts belong to the request itself: clearing read interest
-    // ("stop accepting new work" — a deferred-effect state post, same class as
-    // start_reading; without it, input during the drain window could keep
-    // feeding queued content and starve the drain gate), and NOTHING ELSE —
-    // no I/O happens at post time. Write queues are deliberately retained so
-    // attempt_exit delivers them before termination. Funky parity:
-    // $std_types::io/exit (io_events.fky:544) — sets the code, empties
-    // read_jobs_of, keeps the write queues ("they must be delivered"); the
-    // announcement moves from post time to fire time per the ruling above.
-    void exit(int status, std::string_view error = {});
+  // Request termination — POST ONLY (Michael's ruling 2026-12-19: "io.exit
+  // should only post an exit request", like io.write posts a write request).
+  // Recorded here, acted on by attempt_exit inside get_events(): it delivers
+  // all queued writes, finalizes the registered resources once drained, logs
+  // the announcement ("exiting" / "ERROR: <error> - exiting") at FIRE time,
+  // and only then terminates with the given status. The application's event
+  // loop is never left from application code — it keeps pumping.
+  // Two immediate acts belong to the request itself: clearing read interest
+  // ("stop accepting new work" — a deferred-effect state post, same class as
+  // start_reading; without it, input during the drain window could keep
+  // feeding queued content and starve the drain gate), and NOTHING ELSE —
+  // no I/O happens at post time. Write queues are deliberately retained so
+  // attempt_exit delivers them before termination. Funky parity:
+  // $std_types::io/exit (io_events.fky:544) — sets the code, empties
+  // read_jobs_of, keeps the write queues ("they must be delivered"); the
+  // announcement moves from post time to fire time per the ruling above.
+  void exit(int status, std::string_view error = {});
 
-    // ------------------------------------------------------------------------
-    // Read registration
-    // ------------------------------------------------------------------------
+  // ------------------------------------------------------------------------
+  // Read registration
+  // ------------------------------------------------------------------------
 
-    // Register interest in reading from a descriptor (emits read_events).
-    void start_reading(const file_descriptor &fd);
+  // Register interest in reading from a descriptor (emits read_events).
+  void start_reading(const file_descriptor &fd);
 
-    // Stop monitoring a descriptor for reads.
-    void stop_reading(const file_descriptor &fd);
+  // Stop monitoring a descriptor for reads.
+  void stop_reading(const file_descriptor &fd);
 
-    // ------------------------------------------------------------------------
-    // File loads
-    // ------------------------------------------------------------------------
+  // ------------------------------------------------------------------------
+  // File loads
+  // ------------------------------------------------------------------------
 
-    // Start reading `path` for `job`: the io system opens the file, monitors
-    // it, and accumulates the bytes itself (Funky load_buffer pattern). It
-    // emits job_completed_event{job_ptr, full text} when the read is done (EOF
-    // or max_length), or job_failed_event{job_ptr, reason} on open/read error.
-    // `max_length` limits the payload; 0 = no limit. The returned descriptor is
-    // owned by the io system for the lifetime of the job.
-    file_descriptor load_file(job *job, const std::string &path,
-                              std::size_t max_length = 0);
+  // Start reading `path` for `job`: the io system opens the file, monitors
+  // it, and accumulates the bytes itself (Funky load_buffer pattern). It
+  // emits job_completed_event{job_ptr, full text} when the read is done (EOF
+  // or max_length), or job_failed_event{job_ptr, reason} on open/read error.
+  // `max_length` limits the payload; 0 = no limit. The returned descriptor is
+  // owned by the io system for the lifetime of the job.
+  file_descriptor load_file(job *job, const std::string &path,
+                            std::size_t max_length = 0);
 
-    // ------------------------------------------------------------------------
-    // Per-fd data map (renamed for clarity)
-    // ------------------------------------------------------------------------
+  // ------------------------------------------------------------------------
+  // Per-fd data map (renamed for clarity)
+  // ------------------------------------------------------------------------
 
-    // Attach application data to a descriptor. Any module may do this; the IO
-    // system never interprets attached values (jobs stay opaque). Re-attaching
-    // a type for an fd replaces its previous value in place. The returned
-    // pointer from retrieve_data<T>() stays valid until that fd/type is detached
-    // or the fd stops being monitored.
-    template <class T>
-    void attach_data(const file_descriptor &fd, T value);
+  // Attach application data to a descriptor. Any module may do this; the IO
+  // system never interprets attached values (jobs stay opaque). Re-attaching
+  // a type for an fd replaces its previous value in place. The returned
+  // pointer from retrieve_data<T>() stays valid until that fd/type is detached
+  // or the fd stops being monitored.
+  template <class T>
+  void attach_data(const file_descriptor &fd, T value);
 
-    // Retrieve the data attached to an fd of type T, or nullptr if none.
-    template <class T>
-    T *retrieve_data(const file_descriptor &fd);
+  // Retrieve the data attached to an fd of type T, or nullptr if none.
+  template <class T>
+  T *retrieve_data(const file_descriptor &fd);
 
-    // Remove the data of type T attached to an fd (if any).
-    template <class T>
-    void detach_data(const file_descriptor &fd);
+  // Remove the data of type T attached to an fd (if any).
+  template <class T>
+  void detach_data(const file_descriptor &fd);
 
-    // ------------------------------------------------------------------------
-    // Resource management
-    // ------------------------------------------------------------------------
+  // ------------------------------------------------------------------------
+  // Resource management
+  // ------------------------------------------------------------------------
 
-    // Register a resource with the IO system: it is tracked for cleanup, but
-    // applications manage its lifetime. Unregister explicitly or rely on the
-    // destructor calling unregister_resource(). See `io::resource` docs.
-    void register_resource(resource *resource);
+  // Register a resource with the IO system: it is tracked for cleanup, but
+  // applications manage its lifetime. Unregister explicitly or rely on the
+  // destructor calling unregister_resource(). See `io::resource` docs.
+  void register_resource(resource *resource);
 
-    // Unregister (remove tracking) this resource now; it must have been registered.
-    void unregister_resource(resource *resource);
+  // Unregister (remove tracking) this resource now; it must have been
+  // registered.
+  void unregister_resource(resource *resource);
 
-    // ------------------------------------------------------------------------
-    // Utilities
-    // ------------------------------------------------------------------------
+  // ------------------------------------------------------------------------
+  // Utilities
+  // ------------------------------------------------------------------------
 
-    // Logging (goes to stderr).
-    void log(std::string_view message);
+  // Logging (goes to stderr).
+  void log(std::string_view message);
 
-    // ------------------------------------------------------------------------
-    // Event handlers (TEDI pattern)
-    // ------------------------------------------------------------------------
+  // ------------------------------------------------------------------------
+  // Event handlers (TEDI pattern)
+  // ------------------------------------------------------------------------
 
-    // Register a handler for events on a specific file descriptor.
-    // The handler is called whenever events arrive for that fd.
-    void register_handler(const file_descriptor &fd, EventHandler handler);
+  // Register a handler for events on a specific file descriptor.
+  // The handler is called whenever events arrive for that fd.
+  void register_handler(const file_descriptor &fd, EventHandler handler);
 
-    // Register a handler filtered to ONE event type (Funky's
-    // `register_handlers &io id TYPE = handler`): the handler only sees events
-    // whose type matches. This lets library-level transforms (e.g. the
-    // terminal's read->key scanner) and application handlers coexist on the
-    // same fd — each registered for the type it consumes.
-    void register_handler(const file_descriptor &fd, unsigned __int128 type,
-                          EventHandler handler);
+  // Register a handler filtered to ONE event type (Funky's
+  // `register_handlers &io id TYPE = handler`): the handler only sees events
+  // whose type matches. This lets library-level transforms (e.g. the
+  // terminal's read->key scanner) and application handlers coexist on the
+  // same fd — each registered for the type it consumes.
+  void register_handler(const file_descriptor &fd, unsigned __int128 type,
+                        EventHandler handler);
 
-    // Remove ALL handlers registered for a file descriptor.
-    void unregister_handler(const file_descriptor &fd);
+  // Remove ALL handlers registered for a file descriptor.
+  void unregister_handler(const file_descriptor &fd);
 
-    // Funky filter semantics: transform events in place, removing consumed events
-    // and keeping survivors. When a handler produces new events, those are
-    // recursively re-dispatched through this same function, allowing multi-stage
-    // transforms (READ → KEY_PRESS → further processing). Events with no matching
-    // handler remain unchanged. If no handlers apply, the vector is left untouched.
-    //
-    // MUST NOT THROW (house rule, Michael 2026-12-19): a handler that throws
-    // is caught here, logged to stderr ("ERROR: event handler failed: ..."),
-    // and its event consumed — dispatch continues with the next event. The
-    // library absorbs its own failures; the application's per-pass try/catch
-    // exists for ITS code, not for io internals. (Future option floated: a
-    // specific handler_failed_event instead of log-and-consume.)
-    void handle_events(std::vector<std::unique_ptr<event>> &events);
+  // Funky filter semantics: transform events in place, removing consumed events
+  // and keeping survivors. When a handler produces new events, those are
+  // recursively re-dispatched through this same function, allowing multi-stage
+  // transforms (READ → KEY_PRESS → further processing). Events with no matching
+  // handler remain unchanged. If no handlers apply, the vector is left
+  // untouched.
+  //
+  // MUST NOT THROW (house rule, Michael 2026-12-19): a handler that throws
+  // is caught here, logged to stderr ("ERROR: event handler failed: ..."),
+  // and its event consumed — dispatch continues with the next event. The
+  // library absorbs its own failures; the application's per-pass try/catch
+  // exists for ITS code, not for io internals. (Future option floated: a
+  // specific handler_failed_event instead of log-and-consume.)
+  void handle_events(std::vector<std::unique_ptr<event>> &events);
 
-  private:
-    // ------------------------------------------------------------------------
-    // Internal implementation methods
-    // ------------------------------------------------------------------------
+ private:
+  // ------------------------------------------------------------------------
+  // Internal implementation methods
+  // ------------------------------------------------------------------------
 
-    void queue_write(const file_descriptor &fd, const std::string &data);
-    void queue_job_failed(job *job, const std::string &error);
-    void flush_queue();
+  void queue_write(const file_descriptor &fd, const std::string &data);
+  void queue_job_failed(job *job, const std::string &error);
+  void flush_queue();
 
-    // Exit handling per design doc section 13: called at BOTH ends of every
-    // get_events() pass (Funky's two call sites in io/get_events). Active only
-    // when exit was requested; gates finalization on the queued channel being
-    // drained, then finalizes all registered resources, delivers whatever they
-    // queued, and terminates the process with the requested status.
-    void attempt_exit();
+  // Exit handling per design doc section 13: called at BOTH ends of every
+  // get_events() pass (Funky's two call sites in io/get_events). Active only
+  // when exit was requested; gates finalization on the queued channel being
+  // drained, then finalizes all registered resources, delivers whatever they
+  // queued, and terminates the process with the requested status.
+  void attempt_exit();
 
-    bool is_load_fd(const file_descriptor &fd) const;
-    void service_load_read(const file_descriptor &fd);
-    void finish_load(const file_descriptor &fd, job *job, std::string payload,
-                     bool completed, std::string error = {});
+  bool is_load_fd(const file_descriptor &fd) const;
+  void service_load_read(const file_descriptor &fd);
+  void finish_load(const file_descriptor &fd, job *job, std::string payload,
+                   bool completed, std::string error = {});
 
-    void attach(int raw_fd, const std::type_index &type, std::any value);
-    std::any *lookup(int raw_fd, const std::type_index &type);
-    void detach(int raw_fd, const std::type_index &type);
-    void clear_fd_data(int raw_fd);
+  void attach(int raw_fd, const std::type_index &type, std::any value);
+  std::any *lookup(int raw_fd, const std::type_index &type);
+  void detach(int raw_fd, const std::type_index &type);
+  void clear_fd_data(int raw_fd);
 
-    // ------------------------------------------------------------------------
-    // Internal state
-    // ------------------------------------------------------------------------
+  // ------------------------------------------------------------------------
+  // Internal state
+  // ------------------------------------------------------------------------
 
-    // Resources registered with io (no ownership; applications manage lifetime).
-    std::vector<resource *> resources;
+  // Resources registered with io (no ownership; applications manage lifetime).
+  std::vector<resource *> resources;
 
-    // Pending writes, flushed in order on each get_events() pass.
-    std::vector<std::pair<file_descriptor, std::string>> write_queue;
+  // Pending writes, flushed in order on each get_events() pass.
+  std::vector<std::pair<file_descriptor, std::string>> write_queue;
 
-    // Descriptors we're reading from (emit read_event on data).
-    std::vector<file_descriptor> read_fds;
+  // Descriptors we're reading from (emit read_event on data).
+  std::vector<file_descriptor> read_fds;
 
-    // In-flight file loads: fd is io-owned; bytes accumulate in `buffer`
-    // until EOF or max_length, then a job event goes out.
-    struct LoadContext {
-      job *job_ptr; // the job this load is working for
-      file_descriptor fd;
-      std::string buffer;
-      std::size_t max_length; // 0 = no limit
-    };
-    std::vector<LoadContext> loads;
+  // In-flight file loads: fd is io-owned; bytes accumulate in `buffer`
+  // until EOF or max_length, then a job event goes out.
+  struct LoadContext {
+    job *job_ptr;  // the job this load is working for
+    file_descriptor fd;
+    std::string buffer;
+    std::size_t max_length;  // 0 = no limit
+  };
+  std::vector<LoadContext> loads;
 
-    // Job events completed out of band (load_file open errors, and load
-    // completions finishing during the read phase); drained at the end of
-    // get_events() so same-pass load results are not delayed.
-    std::vector<std::unique_ptr<event>> queued_events;
+  // Job events completed out of band (load_file open errors, and load
+  // completions finishing during the read phase); drained at the end of
+  // get_events() so same-pass load results are not delayed.
+  std::vector<std::unique_ptr<event>> queued_events;
 
-    // Per-fd typed data, keyed by raw fd number then type (the C++
-    // replacement for Funky's per-fd maps + open classes). Values live in
-    // a list so pointers handed out by lookup() stay stable across other
-    // attaches; only detach/stop_reading/finish_load invalidate them.
-    std::list<std::any> fd_data_values;
-    std::unordered_map<
+  // Per-fd typed data, keyed by raw fd number then type (the C++
+  // replacement for Funky's per-fd maps + open classes). Values live in
+  // a list so pointers handed out by lookup() stay stable across other
+  // attaches; only detach/stop_reading/finish_load invalidate them.
+  std::list<std::any> fd_data_values;
+  std::unordered_map<
       int, std::unordered_map<std::type_index, std::list<std::any>::iterator>>
-    fd_data_index;
+      fd_data_index;
 
-    // Per-fd event handlers (TEDI pattern) — a list per fd because
-    // multiple type-filtered handlers can coexist.
-    struct HandlerEntry {
-      unsigned __int128 type; // 0 = match any type
-      EventHandler handler;
-    };
-    std::unordered_map<file_descriptor, std::vector<HandlerEntry>> handlers;
+  // Per-fd event handlers (TEDI pattern) — a list per fd because
+  // multiple type-filtered handlers can coexist.
+  struct HandlerEntry {
+    unsigned __int128 type;  // 0 = match any type
+    EventHandler handler;
+  };
+  std::unordered_map<file_descriptor, std::vector<HandlerEntry>> handlers;
 
-    // Timeout configuration: absolute deadline for get_events().
-    // Default: system_clock::time_point() (epoch) means "no timeout" (block indefinitely).
-    std::chrono::system_clock::time_point timeout;
+  // Timeout configuration: absolute deadline for get_events().
+  // Default: system_clock::time_point() (epoch) means "no timeout" (block
+  // indefinitely).
+  std::chrono::system_clock::time_point timeout;
 
-    // Exit state (design doc section 13): set by exit() (POST ONLY), consumed
-    // by attempt_exit inside get_events(). exit_error carries the error text
-    // until the announcement is logged at fire time.
-    bool exit_requested = false;
-    int exit_code = 0;
-    std::string exit_error;
+  // Exit state (design doc section 13): set by exit() (POST ONLY), consumed
+  // by attempt_exit inside get_events(). exit_error carries the error text
+  // until the announcement is logged at fire time.
+  bool exit_requested = false;
+  int exit_code = 0;
+  std::string exit_error;
 };
 
 // ============================================================================

@@ -299,7 +299,7 @@ echo "type_ids: \$(GENERATED_TYPE_IDS)"
 echo """"
 
 # ---------------------------------------------------------------- source lists
-IO_SRC='src/io_object.cpp src/posix.cpp'
+IO_SRC='src/io_object.cpp src/posix.cpp src/file_operations.cpp'
 TERM_SRC='src/unicode.cpp src/keys.cpp src/editor.cpp src/color.cpp src/canvas.cpp src/terminal.cpp src/edit_window.cpp'
 
 printf 'IO_SRC ='
@@ -386,6 +386,7 @@ make_test_target() {
 }
 
 make_test_target test_posix tests/test_posix.cpp
+make_test_target test_file_operations tests/test_file_operations.cpp
 make_test_target test_io tests/test_io.cpp term
 make_test_target test_events tests/test_events.cpp
 make_test_target test_unicode tests/test_unicode.cpp term
@@ -411,7 +412,7 @@ echo "${TAB}  \$(RPATH_OPTIONS) \$(LDFLAGS) \$(LIBS)"
 # ------------------------------------------------------------------ test runner
 echo
 echo '.PHONY: test'
-echo "test: test_posix test_io test_events test_unicode test_exit"
+echo "test: test_posix test_file_operations test_io test_events test_unicode test_exit"
 echo
 
 # --------------------------------------------------------------------- install

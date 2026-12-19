@@ -30,9 +30,10 @@ struct Line {
 //     with its continuation inserts that one space. When a wrap point falls
 //     inside a run of spaces, the leftover spaces stay as leading spaces of
 //     the continuation, so to_text() round-trips losslessly.
-//   - The cursor is 0-based (cursor_column visual column in cells, cursor_line visual
-//     line). cursor_column may sit one cell past the visible text; that trailing
-//     position is where soft-break navigation happens.
+//   - The cursor is 0-based (cursor_column visual column in cells, cursor_line
+//   visual
+//     line). cursor_column may sit one cell past the visible text; that
+//     trailing position is where soft-break navigation happens.
 
 class WordWrapEditor {
  public:

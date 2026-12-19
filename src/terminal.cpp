@@ -12,8 +12,8 @@
 #include <fkcpp/unicode.hpp>  // char_width, encode (Funky emit_character port)
 
 #include <algorithm>  // std::copy (row commit, Funky update_current_buffer)
-#include <cstdlib>  // getenv, atoi
-#include <iomanip>  // std::setw/setfill (OSC 12 cursor colour hex format)
+#include <cstdlib>    // getenv, atoi
+#include <iomanip>    // std::setw/setfill (OSC 12 cursor colour hex format)
 
 namespace fkcpp::term {
 
@@ -53,7 +53,7 @@ void resolve_size(const file_descriptor &fd, int &width_out, int &height_out) {
 
 }  // namespace
 
-std::optional<TerminalSize> query_terminal_size(const file_descriptor& fd) {
+std::optional<TerminalSize> query_terminal_size(const file_descriptor &fd) {
   int width = 0, height = 0;
   resolve_size(fd, width, height);
 
@@ -76,8 +76,8 @@ Terminal::~Terminal() {
   finalize();
 }
 
-void Terminal::initialize(io::IoObject& io, const file_descriptor& new_input_fd,
-                          const file_descriptor& new_output_fd) {
+void Terminal::initialize(io::IoObject &io, const file_descriptor &new_input_fd,
+                          const file_descriptor &new_output_fd) {
   if (initialized) {
     return;  // idempotent
   }
@@ -156,16 +156,16 @@ void Terminal::finalize() {
   initialized = false;
 }
 
-void Terminal::write_direct(const std::string& data) {
+void Terminal::write_direct(const std::string &data) {
   // Immediate posix write on output_fd — the DIRECT channel (design doc
   // §13.2). Used ONLY by initialize/finalize for device-transition escapes;
   // content flows through the app's queued channel (update() returns the
   // diff string, the app writes it via its io-object).
   try {
     posix::write(output_fd, data);
-  } catch (const posix_error&) {
-    throw std::runtime_error(
-            std::string("Terminal direct write failed: ") + data);
+  } catch (const posix_error &) {
+    throw std::runtime_error(std::string("Terminal direct write failed: ") +
+                             data);
   }
 }
 
@@ -182,9 +182,10 @@ std::string Terminal::update() {
   // position, colours, cursor visibility) is tracked here across renders:
   // the hardware cursor is wherever the last render left it.
 
-  int current_column = hw_cursor_column;    // -1 = undefined (Funky: is_undefined)
+  int current_column =
+      hw_cursor_column;  // -1 = undefined (Funky: is_undefined)
   int current_row = hw_cursor_row;
-  uint32_t current_draw_colour = hw_draw_colour;   // INVALID_COLOUR sentinel
+  uint32_t current_draw_colour = hw_draw_colour;  // INVALID_COLOUR sentinel
   uint32_t current_clear_colour = hw_clear_colour;
 
   // Funky move_to (terminal.fky:1054-1119): relative arrows when one
@@ -199,90 +200,78 @@ std::string Terminal::update() {
   // Tracking must mirror that, or every subsequent relative move is
   // computed from a phantom position and writes land at wrong cells.
   auto move_to = [&](int column, int row) {
-                   column = std::clamp(column, 0, width - 1);
-                   row = std::clamp(row, 0, height - 1);
-                   if (current_row != row) {
-                     if (current_column != column) {
-                       // Both coordinates changed: absolute positioning
-                       output << "\x1b[" << (row + 1) << ";" << (column + 1) << "H";
-                       current_row = row;
-                       current_column = column;
-                     } else if (row > current_row) {
-                       int delta = row - current_row;
-                       current_row = row;
-                       output << "\x1b[" << (delta >
-                                             1 ? std::to_string(delta) : "") <<
-                         "B";
-                     } else {
-                       int delta = current_row - row;
-                       current_row = row;
-                       output << "\x1b[" << (delta >
-                                             1 ? std::to_string(delta) : "") <<
-                         "A";
-                     }
-                   } else if (current_column != column) {
-                     if (column > current_column) {
-                       int delta = column - current_column;
-                       current_column = column;
-                       output << "\x1b[" << (delta >
-                                             1 ? std::to_string(delta) : "") <<
-                         "C";
-                     } else {
-                       int delta = current_column - column;
-                       current_column = column;
-                       output << "\x1b[" << (delta >
-                                             1 ? std::to_string(delta) : "") <<
-                         "D";
-                     }
-                   }
-                 };
+    column = std::clamp(column, 0, width - 1);
+    row = std::clamp(row, 0, height - 1);
+    if (current_row != row) {
+      if (current_column != column) {
+        // Both coordinates changed: absolute positioning
+        output << "\x1b[" << (row + 1) << ";" << (column + 1) << "H";
+        current_row = row;
+        current_column = column;
+      } else if (row > current_row) {
+        int delta = row - current_row;
+        current_row = row;
+        output << "\x1b[" << (delta > 1 ? std::to_string(delta) : "") << "B";
+      } else {
+        int delta = current_row - row;
+        current_row = row;
+        output << "\x1b[" << (delta > 1 ? std::to_string(delta) : "") << "A";
+      }
+    } else if (current_column != column) {
+      if (column > current_column) {
+        int delta = column - current_column;
+        current_column = column;
+        output << "\x1b[" << (delta > 1 ? std::to_string(delta) : "") << "C";
+      } else {
+        int delta = current_column - column;
+        current_column = column;
+        output << "\x1b[" << (delta > 1 ? std::to_string(delta) : "") << "D";
+      }
+    }
+  };
 
   // Funky use_draw_colour (terminal.fky:1121-1192): emit SGR only when the
   // colour actually changed. (Text attributes — bold/italic/underline/
   // strikethrough packed into the top 8 bits in Funky — are not modelled
   // by Cell yet.)
   auto use_draw_colour = [&](uint32_t color) {
-                           if (color == current_draw_colour) return;
-                           current_draw_colour = color;
-                           output << "\x1b[38;2;"
-                                  << ((color >> 16) & 0xFF) << ";"
-                                  << ((color >> 8) & 0xFF) << ";"
-                                  << (color & 0xFF) << "m";
-                         };
+    if (color == current_draw_colour) return;
+    current_draw_colour = color;
+    output << "\x1b[38;2;" << ((color >> 16) & 0xFF) << ";"
+           << ((color >> 8) & 0xFF) << ";" << (color & 0xFF) << "m";
+  };
 
   // Funky use_clear_colour (terminal.fky:1194-1205)
   auto use_clear_colour = [&](uint32_t color) {
-                            if (color == current_clear_colour) return;
-                            current_clear_colour = color;
-                            output << "\x1b[48;2;"
-                                   << ((color >> 16) & 0xFF) << ";"
-                                   << ((color >> 8) & 0xFF) << ";"
-                                   << (color & 0xFF) << "m";
-                          };
+    if (color == current_clear_colour) return;
+    current_clear_colour = color;
+    output << "\x1b[48;2;" << ((color >> 16) & 0xFF) << ";"
+           << ((color >> 8) & 0xFF) << ";" << (color & 0xFF) << "m";
+  };
 
   // Funky emit_character (terminal.fky:1259-1275): width-aware; a wide
   // character at the last column is emitted as a space (the terminal has
   // no reliable autowrap there); past the right edge the cursor tracking
   // goes undefined because we cannot predict where the terminal wrapped to.
   auto emit_character = [&](char32_t code_point) {
-                          int code_point_width = unicode::char_width(code_point);
-                          if (code_point_width == 2 && current_column == width - 1) {
-                            output << ' ';
-                            current_column = width; // advances past the edge -> undefined below
-                          } else {
-                            std::string encoded;
-                            unicode::encode(encoded, code_point);
-                            output << encoded;
-                            current_column += code_point_width;
-                          }
-                          if (current_column >= width) {
-                            // No autowrap assumption (Funky comment: "there seems to be *no*
-                            // autowrap to the start of the next line!") — tracking is undefined
-                            // until the next explicit move.
-                            current_column = -1;
-                            current_row = -1;
-                          }
-                        };
+    int code_point_width = unicode::char_width(code_point);
+    if (code_point_width == 2 && current_column == width - 1) {
+      output << ' ';
+      current_column = width;  // advances past the edge -> undefined below
+    } else {
+      std::string encoded;
+      unicode::encode(encoded, code_point);
+      output << encoded;
+      current_column += code_point_width;
+    }
+    if (current_column >= width) {
+      // No autowrap assumption (Funky comment: "there seems to be *no*
+      // autowrap to the start of the next line!") — tracking is undefined
+      // until the next explicit move.
+      current_column = -1;
+      current_row = -1;
+    }
+  };
 
   // Main update loop (terminal.fky:988-1024): per row, find the last
   // non-empty column; changed cells beyond it are cleared with CSI K
@@ -306,8 +295,9 @@ std::string Terminal::update() {
 
     for (int column = 0; column < width; ++column) {
       const std::size_t cell_index = row_base + column;
-      const Cell& new_cell = cells[cell_index];           // desired state (Canvas base)
-      const Cell& cur_cell = current_buffer[cell_index];  // actual state on screen
+      const Cell &new_cell = cells[cell_index];  // desired state (Canvas base)
+      const Cell &cur_cell =
+          current_buffer[cell_index];  // actual state on screen
 
       // Skip if unchanged
       if (new_cell == cur_cell) {
@@ -344,26 +334,22 @@ std::string Terminal::update() {
   // "#RRGGBB" (2 hex digits per channel); emitted only when it differs
   // from the cursor colour currently set on the terminal.
   auto set_cursor_colour = [&](uint32_t color) {
-                             if (hw_cursor_colour.has_value() &&
-                                 *hw_cursor_colour == color) return;
-                             hw_cursor_colour = color;
-                             output << "\x1b]12;#" << std::hex <<
-                               std::setfill('0') << std::uppercase
-                                    << std::setw(2) << ((color >> 16) & 0xFF) <<
-                               std::setw(2)
-                                    << ((color >> 8) & 0xFF) << std::setw(2) <<
-                               (color & 0xFF) << "\x07"
-                                    << std::dec << std::setfill(' ');
-                           };
+    if (hw_cursor_colour.has_value() && *hw_cursor_colour == color) return;
+    hw_cursor_colour = color;
+    output << "\x1b]12;#" << std::hex << std::setfill('0') << std::uppercase
+           << std::setw(2) << ((color >> 16) & 0xFF) << std::setw(2)
+           << ((color >> 8) & 0xFF) << std::setw(2) << (color & 0xFF) << "\x07"
+           << std::dec << std::setfill(' ');
+  };
 
   // Funky auto_cursor_colour (terminal.fky:1250-1257): OSC 112 resets the
   // cursor colour to the terminal default; only needed once after a manual
   // set_cursor_colour (Funky tracks cursor_colour.is_undefined).
   auto auto_cursor_colour = [&]() {
-                              if (!hw_cursor_colour.has_value()) return;
-                              hw_cursor_colour.reset();
-                              output << "\x1b]112\x07";
-                            };
+    if (!hw_cursor_colour.has_value()) return;
+    hw_cursor_colour.reset();
+    output << "\x1b]112\x07";
+  };
 
   // Funky $finish (terminal.fky:1277-1317): move the hardware cursor to
   // the DESIRED position (set by the application via set_cursor), set the
@@ -377,8 +363,8 @@ std::string Terminal::update() {
     // over a character cell reset to the terminal default (OSC 112).
     if (cursor_column >= 0 && cursor_column < width && cursor_row >= 0 &&
         cursor_row < height) {
-      const Cell& under = cells[static_cast<std::size_t>(cursor_row) * width +
-                                 cursor_column];
+      const Cell &under =
+          cells[static_cast<std::size_t>(cursor_row) * width + cursor_column];
       if (under.is_empty()) {
         set_cursor_colour(under.fg_color);
       } else {
@@ -414,7 +400,7 @@ void Terminal::enter_raw_mode() {
   }
   if (!is_input_terminal()) {
     throw std::runtime_error(
-            "Terminal::enter_raw_mode: input is not a terminal");
+        "Terminal::enter_raw_mode: input is not a terminal");
   }
 
   terminal_attributes current = posix::terminal_attributes::get(input_fd);

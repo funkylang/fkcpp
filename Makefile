@@ -55,7 +55,8 @@ type_ids: $(GENERATED_TYPE_IDS)
 
 IO_SRC = \
   src/io_object.cpp \
-  src/posix.cpp
+  src/posix.cpp \
+  src/file_operations.cpp
 TERM_SRC = \
   src/unicode.cpp \
   src/keys.cpp \
@@ -97,6 +98,14 @@ test_posix: build/test_posix
 	./build/test_posix
 
 build/test_posix: tests/test_posix.cpp build/libfkcpp-io.so | build
+	$(CXX) $(CXXFLAGS) -o $@ $< -Lbuild -lfkcpp-io $(ICU_LIBS) \
+	  $(RPATH_OPTIONS) $(LDFLAGS) $(LIBS)
+
+.PHONY: test_file_operations
+test_file_operations: build/test_file_operations
+	./build/test_file_operations
+
+build/test_file_operations: tests/test_file_operations.cpp build/libfkcpp-io.so | build
 	$(CXX) $(CXXFLAGS) -o $@ $< -Lbuild -lfkcpp-io $(ICU_LIBS) \
 	  $(RPATH_OPTIONS) $(LDFLAGS) $(LIBS)
 
@@ -189,7 +198,7 @@ build/difftest_editor: examples/difftest_editor.cpp \
 	  $(RPATH_OPTIONS) $(LDFLAGS) $(LIBS)
 
 .PHONY: test
-test: test_posix test_io test_events test_unicode test_exit
+test: test_posix test_file_operations test_io test_events test_unicode test_exit
 
 
 .PHONY: install
