@@ -47,11 +47,11 @@ int main() {
   // Content emission is the app's job: update() returns the escape diff
   // (empty = nothing changed); the app writes it through its own io-object.
   auto flush = [&]() {
-                 std::string output = terminal.update();
-                 if (!output.empty()) {
-                   io.write(output);
-                 }
-               };
+    std::string output = terminal.update();
+    if (!output.empty()) {
+      io.write(output);
+    }
+  };
 
   editor.render();  // initial paint into the Canvas (pure desired state)
   editor.focus();
@@ -67,10 +67,12 @@ int main() {
           continue;
         }
         const term::KeyEvent *key_event = downcast<term::KeyEvent>(event);
-        if (key_event->code == term::KC::ESCAPE || key_event->code == term::KC::CTRL_Q) {
+        if (key_event->code == term::KC::ESCAPE ||
+            key_event->code == term::KC::CTRL_Q) {
           io.exit(EXIT_SUCCESS);  // request only: the loop keeps pumping
         } else {
-          editor.handle_key(key_event);  // paints the Canvas (pure desired state)
+          editor.handle_key(
+              key_event);  // paints the Canvas (pure desired state)
         }
       }
 

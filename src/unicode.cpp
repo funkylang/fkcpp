@@ -37,7 +37,7 @@ bool is_combining_mark(char32_t code_point) {
 // True for East-Asian Wide (W) or Fullwidth (F): two terminal cells.
 bool is_wide_or_fullwidth(char32_t code_point) {
   int east_asian_width =
-    u_getIntPropertyValue(code_point, UCHAR_EAST_ASIAN_WIDTH);
+      u_getIntPropertyValue(code_point, UCHAR_EAST_ASIAN_WIDTH);
   return east_asian_width == U_EA_WIDE || east_asian_width == U_EA_FULLWIDTH;
 }
 

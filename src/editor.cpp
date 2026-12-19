@@ -58,7 +58,7 @@ std::vector<std::u32string> break_into_lines(const std::u32string& text,
   std::vector<std::u32string> segments;
 
   size_t start = 0;       // index where the current segment begins
-  int segment_width = 0;            // running width of the current segment
+  int segment_width = 0;  // running width of the current segment
   int candidate = -1;     // run-leading space pending as the cut point
   int candidate_pos = 0;  // width up to and including that space
 
@@ -151,7 +151,8 @@ std::u32string WordWrapEditor::text() const { return to_text(document_lines); }
 Line WordWrapEditor::visual_line(int line_index) const {
   // Always valid: document_lines starts with one line and never becomes empty.
   if (line_index < 0) line_index = cursor_line;
-  int clamped = std::min(line_index, static_cast<int>(document_lines.size()) - 1);
+  int clamped =
+      std::min(line_index, static_cast<int>(document_lines.size()) - 1);
   return document_lines[static_cast<size_t>(clamped)];
 }
 
@@ -181,8 +182,8 @@ void WordWrapEditor::set_max_width(int new_max_width) {
     const int final_line = find_last_line_of_paragraph(
         old_lines, static_cast<int>(paragraph_start));
     std::u32string logical_text;
-    for (size_t line = paragraph_start;
-         line <= static_cast<size_t>(final_line); ++line) {
+    for (size_t line = paragraph_start; line <= static_cast<size_t>(final_line);
+         ++line) {
       if (line > paragraph_start) logical_text += U' ';
       logical_text += old_lines[line].text;
     }
@@ -204,7 +205,8 @@ void WordWrapEditor::set_max_width(int new_max_width) {
     }
     if (seen_heads == head_number) break;
     ++idx;  // skip this paragraph's lines
-    while (idx < n && document_lines[static_cast<size_t>(idx)].is_continuation_line) {
+    while (idx < n &&
+           document_lines[static_cast<size_t>(idx)].is_continuation_line) {
       ++idx;
     }
     ++seen_heads;
@@ -215,8 +217,9 @@ void WordWrapEditor::set_max_width(int new_max_width) {
   int target = display_width(prefix);
   idx = par_head;
   while (true) {
-    if (idx >= n || (idx > par_head &&
-                     !document_lines[static_cast<size_t>(idx)].is_continuation_line)) {
+    if (idx >= n ||
+        (idx > par_head &&
+         !document_lines[static_cast<size_t>(idx)].is_continuation_line)) {
       break;  // past this paragraph's lines
     }
     int w = display_width(document_lines[static_cast<size_t>(idx)].text);
@@ -244,8 +247,9 @@ void WordWrapEditor::set_text(const std::u32string& new_text) {
                                    ? new_text.substr(start)
                                    : new_text.substr(start, nl - start);
     auto wrapped = wrap_text(paragraph, max_width);
-    document_lines.insert(document_lines.end(), std::make_move_iterator(wrapped.begin()),
-                  std::make_move_iterator(wrapped.end()));
+    document_lines.insert(document_lines.end(),
+                          std::make_move_iterator(wrapped.begin()),
+                          std::make_move_iterator(wrapped.end()));
     if (nl == std::u32string::npos) break;
     start = nl + 1;
   }
@@ -270,7 +274,8 @@ bool WordWrapEditor::move_right() {
   // Pressing again on the soft break jumps down to the continuation.
   if (cursor_column == text_width &&
       cursor_line + 1 < static_cast<int>(document_lines.size())) {
-    if (document_lines[static_cast<size_t>(cursor_line + 1)].is_continuation_line) {
+    if (document_lines[static_cast<size_t>(cursor_line + 1)]
+            .is_continuation_line) {
       ++cursor_line;
       cursor_column = 0;
       return true;
@@ -289,7 +294,8 @@ bool WordWrapEditor::move_left() {
 
   // The incoming break sits at column `text_width` of the line above;
   // moving left from a continuation head lands there.
-  if (current_line.is_continuation_line && cursor_column == 0 && cursor_line > 0) {
+  if (current_line.is_continuation_line && cursor_column == 0 &&
+      cursor_line > 0) {
     const Line& prev = document_lines[static_cast<size_t>(cursor_line - 1)];
     --cursor_line;
     cursor_column = display_width(prev.text);
@@ -312,8 +318,8 @@ bool WordWrapEditor::cursor_up() {
 
   --cursor_line;
   // Python uses len(line.text): the character count.
-  int max_x =
-      static_cast<int>(document_lines[static_cast<size_t>(cursor_line)].text.size());
+  int max_x = static_cast<int>(
+      document_lines[static_cast<size_t>(cursor_line)].text.size());
   cursor_column = std::min(cursor_column, max_x);
   return true;
 }
@@ -326,8 +332,8 @@ bool WordWrapEditor::cursor_down() {
 
   ++cursor_line;
   // Python uses len(line.text): the character count.
-  int max_x =
-      static_cast<int>(document_lines[static_cast<size_t>(cursor_line)].text.size());
+  int max_x = static_cast<int>(
+      document_lines[static_cast<size_t>(cursor_line)].text.size());
   cursor_column = std::min(cursor_column, max_x);
   return true;
 }
@@ -398,10 +404,11 @@ bool WordWrapEditor::insert_char(char32_t ch) {
 
   int final_line = find_last_line_of_paragraph(document_lines, paragraph_line);
   std::vector<Line> rebuilt = wrap_text(new_text, max_width);
-  document_lines.erase(document_lines.begin() + paragraph_line, document_lines.begin() + final_line + 1);
+  document_lines.erase(document_lines.begin() + paragraph_line,
+                       document_lines.begin() + final_line + 1);
   document_lines.insert(document_lines.begin() + paragraph_line,
-                std::make_move_iterator(rebuilt.begin()),
-                std::make_move_iterator(rebuilt.end()));
+                        std::make_move_iterator(rebuilt.begin()),
+                        std::make_move_iterator(rebuilt.end()));
 
   // The cursor lands one cell past the inserted character.
   restore_cursor(paragraph_line, offset + fkcpp::unicode::char_width(ch));
@@ -418,7 +425,8 @@ bool WordWrapEditor::insert_newline() {
 
   // On the soft break below: promote the continuation line to a head.
   if (on_break) {
-    document_lines[static_cast<size_t>(cursor_line + 1)].is_continuation_line = false;
+    document_lines[static_cast<size_t>(cursor_line + 1)].is_continuation_line =
+        false;
     ++cursor_line;
     cursor_column = 0;
     return true;
@@ -427,7 +435,8 @@ bool WordWrapEditor::insert_newline() {
   // At the first column of a continuation line: same promotion, since
   // that incoming break is where the split would happen anyway.
   if (line.is_continuation_line && cursor_column == 0) {
-    document_lines[static_cast<size_t>(cursor_line)].is_continuation_line = false;
+    document_lines[static_cast<size_t>(cursor_line)].is_continuation_line =
+        false;
     return true;
   }
 
@@ -480,10 +489,11 @@ bool WordWrapEditor::insert_newline() {
                         std::make_move_iterator(tail_lines.begin()),
                         std::make_move_iterator(tail_lines.end()));
 
-  document_lines.erase(document_lines.begin() + paragraph_line, document_lines.begin() + final_line + 1);
+  document_lines.erase(document_lines.begin() + paragraph_line,
+                       document_lines.begin() + final_line + 1);
   document_lines.insert(document_lines.begin() + paragraph_line,
-                std::make_move_iterator(combined_lines.begin()),
-                std::make_move_iterator(combined_lines.end()));
+                        std::make_move_iterator(combined_lines.begin()),
+                        std::make_move_iterator(combined_lines.end()));
 
   cursor_line = paragraph_line + head_len;
   cursor_column = 0;
@@ -510,10 +520,11 @@ bool WordWrapEditor::delete_left() {
 
   int final_line = find_last_line_of_paragraph(document_lines, paragraph_line);
   std::vector<Line> rebuilt = wrap_text(new_text, max_width);
-  document_lines.erase(document_lines.begin() + paragraph_line, document_lines.begin() + final_line + 1);
+  document_lines.erase(document_lines.begin() + paragraph_line,
+                       document_lines.begin() + final_line + 1);
   document_lines.insert(document_lines.begin() + paragraph_line,
-                std::make_move_iterator(rebuilt.begin()),
-                std::make_move_iterator(rebuilt.end()));
+                        std::make_move_iterator(rebuilt.begin()),
+                        std::make_move_iterator(rebuilt.end()));
 
   restore_cursor(paragraph_line,
                  std::min(offset - 1, static_cast<int>(new_text.size())));
@@ -541,12 +552,14 @@ bool WordWrapEditor::delete_right() {
 
   int final_line = find_last_line_of_paragraph(document_lines, paragraph_line);
   std::vector<Line> rebuilt = wrap_text(new_text, max_width);
-  document_lines.erase(document_lines.begin() + paragraph_line, document_lines.begin() + final_line + 1);
+  document_lines.erase(document_lines.begin() + paragraph_line,
+                       document_lines.begin() + final_line + 1);
   document_lines.insert(document_lines.begin() + paragraph_line,
-                std::make_move_iterator(rebuilt.begin()),
-                std::make_move_iterator(rebuilt.end()));
+                        std::make_move_iterator(rebuilt.begin()),
+                        std::make_move_iterator(rebuilt.end()));
 
-  restore_cursor(paragraph_line, std::min(offset, static_cast<int>(new_text.size())));
+  restore_cursor(paragraph_line,
+                 std::min(offset, static_cast<int>(new_text.size())));
   return true;
 }
 
@@ -564,10 +577,11 @@ bool WordWrapEditor::delete_to_line_start() {
     std::u32string suffix = joined.substr(off);
 
     std::vector<Line> rebuilt = wrap_text(suffix, max_width);
-    document_lines.erase(document_lines.begin() + paragraph_line, document_lines.begin() + final_line + 1);
+    document_lines.erase(document_lines.begin() + paragraph_line,
+                         document_lines.begin() + final_line + 1);
     document_lines.insert(document_lines.begin() + paragraph_line,
-                  std::make_move_iterator(rebuilt.begin()),
-                  std::make_move_iterator(rebuilt.end()));
+                          std::make_move_iterator(rebuilt.begin()),
+                          std::make_move_iterator(rebuilt.end()));
     restore_cursor(paragraph_line, 0);
     return true;
   }
@@ -577,12 +591,14 @@ bool WordWrapEditor::delete_to_line_start() {
     return false;
   }
   int prev_y = get_paragraph_line(paragraph_line - 1, document_lines);
-  std::u32string combined = paragraph_text(prev_y) + paragraph_text(paragraph_line);
+  std::u32string combined =
+      paragraph_text(prev_y) + paragraph_text(paragraph_line);
   std::vector<Line> rebuilt = wrap_text(combined, max_width);
-  document_lines.erase(document_lines.begin() + prev_y, document_lines.begin() + final_line + 1);
+  document_lines.erase(document_lines.begin() + prev_y,
+                       document_lines.begin() + final_line + 1);
   document_lines.insert(document_lines.begin() + prev_y,
-                std::make_move_iterator(rebuilt.begin()),
-                std::make_move_iterator(rebuilt.end()));
+                        std::make_move_iterator(rebuilt.begin()),
+                        std::make_move_iterator(rebuilt.end()));
   // TEDI parks the cursor at the leftmost character.
   restore_cursor(prev_y, 0);
   return true;
@@ -607,12 +623,15 @@ bool WordWrapEditor::delete_to_line_end() {
 
   if (offset == 0) {
     // Kill the entire paragraph; the next line becomes the cursor's.
-    document_lines.erase(document_lines.begin() + paragraph_line, document_lines.begin() + final_line + 1);
+    document_lines.erase(document_lines.begin() + paragraph_line,
+                         document_lines.begin() + final_line + 1);
     if (document_lines.empty()) {
       document_lines.emplace_back(U"", false);
     }
-    cursor_line = std::min(paragraph_line, static_cast<int>(document_lines.size()) - 1);
-    int w = display_width(document_lines[static_cast<size_t>(cursor_line)].text);
+    cursor_line =
+        std::min(paragraph_line, static_cast<int>(document_lines.size()) - 1);
+    int w =
+        display_width(document_lines[static_cast<size_t>(cursor_line)].text);
     cursor_column = std::min(cursor_column, w);
     return true;
   }
@@ -621,12 +640,14 @@ bool WordWrapEditor::delete_to_line_end() {
       static_cast<size_t>(std::min(offset, static_cast<int>(joined.size())));
   std::u32string kept = joined.substr(0, off);
   std::vector<Line> rebuilt = wrap_text(kept, max_width);
-  document_lines.erase(document_lines.begin() + paragraph_line, document_lines.begin() + final_line + 1);
+  document_lines.erase(document_lines.begin() + paragraph_line,
+                       document_lines.begin() + final_line + 1);
   document_lines.insert(document_lines.begin() + paragraph_line,
-                std::make_move_iterator(rebuilt.begin()),
-                std::make_move_iterator(rebuilt.end()));
+                        std::make_move_iterator(rebuilt.begin()),
+                        std::make_move_iterator(rebuilt.end()));
   // The cursor keeps its logical offset; re-resolve it on the cut text.
-  restore_cursor(paragraph_line, std::min(offset, static_cast<int>(kept.size())));
+  restore_cursor(paragraph_line,
+                 std::min(offset, static_cast<int>(kept.size())));
   return true;
 }
 
@@ -634,7 +655,8 @@ bool WordWrapEditor::delete_to_line_end() {
 bool WordWrapEditor::delete_line() {
   int paragraph_line = get_paragraph_line(cursor_line, document_lines);
   int final_line = find_last_line_of_paragraph(document_lines, paragraph_line);
-  document_lines.erase(document_lines.begin() + paragraph_line, document_lines.begin() + final_line + 1);
+  document_lines.erase(document_lines.begin() + paragraph_line,
+                       document_lines.begin() + final_line + 1);
   if (document_lines.empty()) {
     document_lines.emplace_back(U"", false);
     cursor_line = 0;
@@ -642,7 +664,8 @@ bool WordWrapEditor::delete_line() {
     return true;
   }
   // TEDI keeps (x, y): same coordinates, one line up in content.
-  cursor_line = std::min(paragraph_line, static_cast<int>(document_lines.size()) - 1);
+  cursor_line =
+      std::min(paragraph_line, static_cast<int>(document_lines.size()) - 1);
   int w = display_width(document_lines[static_cast<size_t>(cursor_line)].text);
   cursor_column = std::min(cursor_column, w);
   return true;

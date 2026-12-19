@@ -40,7 +40,7 @@ struct Cell {
 
   Cell() = default;
   Cell(char32_t cell_character, uint32_t foreground, uint32_t background)
-    : character(cell_character), fg_color(foreground), bg_color(background) {}
+      : character(cell_character), fg_color(foreground), bg_color(background) {}
 
   [[nodiscard]] bool is_empty() const noexcept { return character == U' '; }
 
@@ -51,104 +51,105 @@ struct Cell {
 };
 
 class Canvas {
-  public:
-    // Default-constructed canvas is EMPTY (0x0, no cells) until resized —
-    // the Terminal's uninitialized state lives here (design doc §12:
-    // "At this point the terminal has no size or buffers").
-    Canvas() noexcept : width(0), height(0) {}
+ public:
+  // Default-constructed canvas is EMPTY (0x0, no cells) until resized —
+  // the Terminal's uninitialized state lives here (design doc §12:
+  // "At this point the terminal has no size or buffers").
+  Canvas() noexcept : width(0), height(0) {}
 
-    Canvas(int canvas_width, int canvas_height) noexcept;
-    virtual ~Canvas() = default;
+  Canvas(int canvas_width, int canvas_height) noexcept;
+  virtual ~Canvas() = default;
 
-    // Non-copyable (owns buffer data)
-    Canvas(const Canvas&) = delete;
-    Canvas& operator=(const Canvas&) = delete;
+  // Non-copyable (owns buffer data)
+  Canvas(const Canvas&) = delete;
+  Canvas& operator=(const Canvas&) = delete;
 
-    // Reallocate to new dimensions, clearing contents. Used by Terminal's
-    // initialize(); the resize-on-SIGWINCH flow builds on this later.
-    void resize(int new_width, int new_height) noexcept {
-      width = new_width;
-      height = new_height;
-      init_buffer();
-    }
+  // Reallocate to new dimensions, clearing contents. Used by Terminal's
+  // initialize(); the resize-on-SIGWINCH flow builds on this later.
+  void resize(int new_width, int new_height) noexcept {
+    width = new_width;
+    height = new_height;
+    init_buffer();
+  }
 
-    // Geometry (cell counts — the public data IS the interface; naming
-    // doctrine 2026-12-19: no trailing underscores, no accessor/member
-    // same-name pairs)
-    int width = 0;
-    int height = 0;
+  // Geometry (cell counts — the public data IS the interface; naming
+  // doctrine 2026-12-19: no trailing underscores, no accessor/member
+  // same-name pairs)
+  int width = 0;
+  int height = 0;
 
-    // Cell access (0-based cell coordinates) — bounds-checked
-    void set_cell(int column, int row, const Cell& cell);
-    [[nodiscard]] const Cell& get_cell(int column, int row) const noexcept;
-    void clear_cell(int column, int row);
+  // Cell access (0-based cell coordinates) — bounds-checked
+  void set_cell(int column, int row, const Cell& cell);
+  [[nodiscard]] const Cell& get_cell(int column, int row) const noexcept;
+  void clear_cell(int column, int row);
 
-    // Clear a rectangular region to empty cells (current drawing colours) —
-    // Funky's terminal clears arbitrary rectangles the same way (clear_rows
-    // cx cy cw ch, terminal.fky:520). Out-of-bounds parts are skipped per
-    // cell, so partial/off-screen regions are safe.
-    void clear_region(int column, int row, int region_width, int region_height);
+  // Clear a rectangular region to empty cells (current drawing colours) —
+  // Funky's terminal clears arbitrary rectangles the same way (clear_rows
+  // cx cy cw ch, terminal.fky:520). Out-of-bounds parts are skipped per
+  // cell, so partial/off-screen regions are safe.
+  void clear_region(int column, int row, int region_width, int region_height);
 
-    // Drawing operations (cell coordinates)
-    void draw_text(int column, int row, const std::u32string& text);
+  // Drawing operations (cell coordinates)
+  void draw_text(int column, int row, const std::u32string& text);
 
-    // UTF-8 overload — the app's natural text type: decodes bytes to code
-    // points and delegates, so callers never convert by hand. (std::string,
-    // string literals and string_view all bind here; U"" literals keep
-    // binding the u32string overload — no ambiguity between the two.)
-    void draw_text(int column, int row, std::string_view utf8);
+  // UTF-8 overload — the app's natural text type: decodes bytes to code
+  // points and delegates, so callers never convert by hand. (std::string,
+  // string literals and string_view all bind here; U"" literals keep
+  // binding the u32string overload — no ambiguity between the two.)
+  void draw_text(int column, int row, std::string_view utf8);
 
-    void clear();
+  void clear();
 
-    // Current drawing colours (setters; the clean-slate defaults above are
-    // the construction-time values)
-    void set_fg_color(uint32_t rgb) noexcept { fg_color = rgb; }
-    void set_bg_color(uint32_t rgb) noexcept { bg_color = rgb; }
+  // Current drawing colours (setters; the clean-slate defaults above are
+  // the construction-time values)
+  void set_fg_color(uint32_t rgb) noexcept { fg_color = rgb; }
+  void set_bg_color(uint32_t rgb) noexcept { bg_color = rgb; }
 
-    // Desired cursor position (cell coordinates). update() moves the
-    // hardware cursor here in its finish step.
-    void set_cursor(int column, int row) noexcept {
-      cursor_column = column;
-      cursor_row = row;
-    }
+  // Desired cursor position (cell coordinates). update() moves the
+  // hardware cursor here in its finish step.
+  void set_cursor(int column, int row) noexcept {
+    cursor_column = column;
+    cursor_row = row;
+  }
 
-  protected:
-    // Single buffer: what we want the screen to be
-    std::vector<Cell> cells;
+ protected:
+  // Single buffer: what we want the screen to be
+  std::vector<Cell> cells;
 
-    // Current drawing state (colours + desired cursor position)
-    uint32_t fg_color = DEFAULT_FG_COLOR;
-    uint32_t bg_color = DEFAULT_BG_COLOR;
-    int cursor_column = 0;
-    int cursor_row = 0;
+  // Current drawing state (colours + desired cursor position)
+  uint32_t fg_color = DEFAULT_FG_COLOR;
+  uint32_t bg_color = DEFAULT_BG_COLOR;
+  int cursor_column = 0;
+  int cursor_row = 0;
 
-    // Reset the drawing settings (colours, desired cursor position) to the
-    // construction-time defaults. The cell buffer's clean state is covered by
-    // resize()/init_buffer(); this completes the clean-slate contract for
-    // re-initialization (Terminal::initialize implies clear — ruling
-    // 2026-12-19). Cursor VISIBILITY lives in Terminal, not here.
-    void reset_settings() noexcept {
-      fg_color = DEFAULT_FG_COLOR;
-      bg_color = DEFAULT_BG_COLOR;
-      cursor_column = 0;
-      cursor_row = 0;
-    }
+  // Reset the drawing settings (colours, desired cursor position) to the
+  // construction-time defaults. The cell buffer's clean state is covered by
+  // resize()/init_buffer(); this completes the clean-slate contract for
+  // re-initialization (Terminal::initialize implies clear — ruling
+  // 2026-12-19). Cursor VISIBILITY lives in Terminal, not here.
+  void reset_settings() noexcept {
+    fg_color = DEFAULT_FG_COLOR;
+    bg_color = DEFAULT_BG_COLOR;
+    cursor_column = 0;
+    cursor_row = 0;
+  }
 
-    // Internal helpers — bounds-checked indexing
-    [[nodiscard]] constexpr bool in_bounds(int column, int row) const noexcept {
-      return column >= 0 && column < width && row >= 0 && row < height;
-    }
+  // Internal helpers — bounds-checked indexing
+  [[nodiscard]] constexpr bool in_bounds(int column, int row) const noexcept {
+    return column >= 0 && column < width && row >= 0 && row < height;
+  }
 
-    [[nodiscard]] constexpr std::size_t index(int column, int row) const noexcept {
-      return static_cast<std::size_t>(row) * static_cast<std::size_t>(width) +
-             static_cast<std::size_t>(column);
-    }
+  [[nodiscard]] constexpr std::size_t index(int column,
+                                            int row) const noexcept {
+    return static_cast<std::size_t>(row) * static_cast<std::size_t>(width) +
+           static_cast<std::size_t>(column);
+  }
 
-  private:
-    void init_buffer() noexcept {
-      const auto size = static_cast<std::size_t>(width) * height;
-      cells.assign(size, Cell{});
-    }
+ private:
+  void init_buffer() noexcept {
+    const auto size = static_cast<std::size_t>(width) * height;
+    cells.assign(size, Cell{});
+  }
 };
 
 }  // namespace fkcpp::term

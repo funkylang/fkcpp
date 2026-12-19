@@ -376,7 +376,7 @@ void IoObject::service_load_read(const file_descriptor &fd) {
   load->buffer.append(buffer.data(), bytes_read);
 
   const bool limit_reached =
-    load->max_length > 0 && load->buffer.size() >= load->max_length;
+      load->max_length > 0 && load->buffer.size() >= load->max_length;
   if (limit_reached) {
     // Truncate to the requested length: extra bytes are discarded, like
     // Funky's max_length completion.
@@ -519,8 +519,7 @@ void IoObject::register_handler(const file_descriptor &fd,
 }
 
 void IoObject::register_handler(const file_descriptor &fd,
-                                unsigned __int128 type,
-                                EventHandler handler) {
+                                unsigned __int128 type, EventHandler handler) {
   handlers[fd].push_back(HandlerEntry{type, std::move(handler)});
 }
 
@@ -533,15 +532,15 @@ namespace {
 
 file_descriptor event_fd(const event &source_event) {
   switch (source_event.type) {
-  case read_event_type:
-    return static_cast<const read_event *>(&source_event)->fd;
-  case write_completed_event_type:
-    return static_cast<const write_completed_event *>(&source_event)->fd;
-  case write_failed_event_type:
-    return static_cast<const write_failed_event *>(&source_event)->fd;
-  default:
-    // KeyEvent and job events don't carry fd (they're produced by handlers)
-    return posix::invalid_fd;
+    case read_event_type:
+      return static_cast<const read_event *>(&source_event)->fd;
+    case write_completed_event_type:
+      return static_cast<const write_completed_event *>(&source_event)->fd;
+    case write_failed_event_type:
+      return static_cast<const write_failed_event *>(&source_event)->fd;
+    default:
+      // KeyEvent and job events don't carry fd (they're produced by handlers)
+      return posix::invalid_fd;
   }
 }
 

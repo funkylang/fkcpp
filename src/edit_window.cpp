@@ -86,10 +86,10 @@ int EditWindow::cursor_physical_row() const {
 
 EditWindow::EditWindow(Terminal* terminal, int anchor_row, int band_max_height,
                        GrowDirection grow)
-  : terminal_window(terminal),
-  editor_document(terminal->width),
-  max_height(band_max_height),
-  grow_direction(grow) {
+    : terminal_window(terminal),
+      editor_document(terminal->width),
+      max_height(band_max_height),
+      grow_direction(grow) {
   // Initialize scroll offset to bottom for "up" growth
   if (grow == GrowDirection::Up && anchor_row > 0) {
     // For now, start at 0; clamp_scroll will adjust as needed
@@ -131,8 +131,8 @@ std::vector<std::pair<int, std::u32string>> EditWindow::layout() const {
   // most `width` cells, so nothing is clipped when drawn.
   auto doc_rows = physical_doc();
   int start_row = std::max(0, scroll_offset);
-  int end_row = std::min(static_cast<int>(doc_rows.size()),
-                         scroll_offset + max_height);
+  int end_row =
+      std::min(static_cast<int>(doc_rows.size()), scroll_offset + max_height);
 
   std::vector<std::pair<int, std::u32string>> rows;
   int first_visible_screen_row = band_first_row(end_row - start_row);
@@ -161,7 +161,8 @@ void EditWindow::render() {
   // (clear_region is bounds-checked per cell). Funky needs value-splicing to
   // do this purely functionally; with a mutable C++ buffer it's one call.
   int band_first = band_first_row(static_cast<int>(visible_rows.size())) - 1;
-  terminal_window->clear_region(0, band_first, terminal_window->width, max_height);
+  terminal_window->clear_region(0, band_first, terminal_window->width,
+                                max_height);
 
   // Draw each line using Canvas
   for (const auto& [row, text] : visible_rows) {

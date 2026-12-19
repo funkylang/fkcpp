@@ -33,7 +33,9 @@ const std::u32string kMixedText = U"A\U0001F680\u4E16e\u0301";
 // Expected UTF-8 bytes for kMixedText. Literals are split so no hex escape
 // is directly followed by a hexadecimal digit character (which the compiler
 // would swallow into the escape).
-const char *kMixedUtf8 = "A\xF0\x9F\x9A\x80\xE4\xB8\x96" "e\xCC\x81";
+const char *kMixedUtf8 =
+    "A\xF0\x9F\x9A\x80\xE4\xB8\x96"
+    "e\xCC\x81";
 
 }  // namespace
 
@@ -62,30 +64,30 @@ int main() {
   // --- total-function replacement contract ----------------------------
   const std::string replacement = "\xEF\xBF\xBD";  // U+FFFD in UTF-8
   check(fkcpp::unicode::encode(std::u32string(1, char32_t(0xD800))) ==
-        replacement,
+            replacement,
         "surrogate encodes as U+FFFD");
   check(fkcpp::unicode::encode(std::u32string(1, char32_t(0x110000))) ==
-        replacement,
+            replacement,
         "out-of-range code point encodes as U+FFFD");
 
   // --- decode round trip ------------------------------------------------
   const std::string mixed_utf8 = fkcpp::unicode::encode(kMixedText);
   const std::u32string decoded_mixed = fkcpp::unicode::decode(
-    reinterpret_cast<const uint8_t *>(mixed_utf8.data()), mixed_utf8.size());
+      reinterpret_cast<const uint8_t *>(mixed_utf8.data()), mixed_utf8.size());
   check(decoded_mixed == kMixedText, "decode(encode(text)) round trip");
 
   // --- decode_next stepping ---------------------------------------------
   const uint8_t bytes[] = {0x41, 0xF0, 0x9F, 0x9A, 0x80};
   std::size_t position = 0;
-  const char32_t first = fkcpp::unicode::decode_next(bytes, sizeof(bytes),
-                                                     &position);
+  const char32_t first =
+      fkcpp::unicode::decode_next(bytes, sizeof(bytes), &position);
   check(first == U'A' && position == 1, "decode_next returns 'A', advances 1");
   const char32_t second =
-    fkcpp::unicode::decode_next(bytes, sizeof(bytes), &position);
+      fkcpp::unicode::decode_next(bytes, sizeof(bytes), &position);
   check(second == U'\U0001F680' && position == 5,
         "decode_next returns rocket, advances 4");
   const char32_t exhausted =
-    fkcpp::unicode::decode_next(bytes, sizeof(bytes), &position);
+      fkcpp::unicode::decode_next(bytes, sizeof(bytes), &position);
   check(exhausted == 0xFFFD, "decode_next past the end yields U+FFFD");
 
   if (failures == 0) {

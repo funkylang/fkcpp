@@ -11,26 +11,29 @@
 namespace fkcpp::term {
 
 Canvas::Canvas(int canvas_width, int canvas_height) noexcept
-  : width(canvas_width), height(canvas_height) {
+    : width(canvas_width), height(canvas_height) {
   assert(width > 0 && height > 0 && "Canvas dimensions must be positive");
   init_buffer();
 }
 
 void Canvas::set_cell(int column, int row, const Cell& cell) {
-  if (!in_bounds(column, row)) [[unlikely]] return;
+  if (!in_bounds(column, row)) [[unlikely]]
+    return;
 
   cells[index(column, row)] = cell;
 }
 
 const Cell& Canvas::get_cell(int column, int row) const noexcept {
   static constexpr Cell empty{};
-  if (!in_bounds(column, row)) [[likely]] return empty;
+  if (!in_bounds(column, row)) [[likely]]
+    return empty;
 
   return cells[index(column, row)];
 }
 
 void Canvas::clear_cell(int column, int row) {
-  if (!in_bounds(column, row)) [[unlikely]] return;
+  if (!in_bounds(column, row)) [[unlikely]]
+    return;
 
   cells[index(column, row)] = Cell{U' ', fg_color, bg_color};
 }
@@ -38,9 +41,10 @@ void Canvas::clear_cell(int column, int row) {
 void Canvas::clear_region(int column, int row, int region_width,
                           int region_height) {
   // clear_cell is bounds-checked per cell — off-screen parts skip themselves.
-  for (int current_row = row; current_row < row + region_height; ++current_row) {
-    for (int current_column = column;
-         current_column < column + region_width; ++current_column) {
+  for (int current_row = row; current_row < row + region_height;
+       ++current_row) {
+    for (int current_column = column; current_column < column + region_width;
+         ++current_column) {
       clear_cell(current_column, current_row);
     }
   }

@@ -81,7 +81,8 @@ int main() {
         switch (event->type) {
           case io::key_event_type: {
             const term::KeyEvent *key_event = downcast<term::KeyEvent>(event);
-            if (key_event->code == term::KC::ESCAPE || key_event->code == term::KC::CTRL_Q) {
+            if (key_event->code == term::KC::ESCAPE ||
+                key_event->code == term::KC::CTRL_Q) {
               // Exit sequence: hide the cursor and emit it, queue the summary
               // through io (drained BEFORE finalization — design doc §13.2),
               // then request exit. The loop keeps pumping; termination happens
@@ -96,7 +97,8 @@ int main() {
               io.write("\n");
               io.exit(EXIT_SUCCESS);
             } else {
-              editor.handle_key(key_event);  // exit keys are consumed by the app above
+              editor.handle_key(
+                  key_event);  // exit keys are consumed by the app above
             }
             break;
           }

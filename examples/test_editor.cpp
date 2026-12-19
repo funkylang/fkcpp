@@ -17,8 +17,8 @@ bool press(WordWrapEditor& editor, const KeyEvent& key) {
 
 void print_editor_state(const WordWrapEditor& editor) {
   std::cout << "  Lines: " << editor.lines().size() << std::endl;
-  std::cout << "  Cursor: (" << editor.cursor_column << ", " << editor.cursor_line
-            << ")" << std::endl;
+  std::cout << "  Cursor: (" << editor.cursor_column << ", "
+            << editor.cursor_line << ")" << std::endl;
   for (size_t i = 0; i < editor.lines().size(); ++i) {
     const auto& line = editor.lines()[i];
     std::string text_utf8;
@@ -89,8 +89,8 @@ int main() {
 
     std::cout << "\nTest 4: Delete left" << std::endl;
     std::cout << "  After 'a': text.size=" << editor.text().size()
-              << ", cursor=(" << editor.cursor_column << "," << editor.cursor_line
-              << ")" << std::endl;
+              << ", cursor=(" << editor.cursor_column << ","
+              << editor.cursor_line << ")" << std::endl;
 
     size_t before_size = editor.text().size();
     bool changed = press(editor, KeyEvent(KC::BACKSPACE));

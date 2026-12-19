@@ -36,20 +36,20 @@ void check(bool condition, const char *what) {
 // A test job: carries metadata, receives no events directly — dispatch is
 // the application's job (TEDI pattern).
 class test_job : public fkcpp::io::job {
-  public:
-    std::string metadata;
+ public:
+  std::string metadata;
 
-    test_job() = default;
-    explicit test_job(std::string meta_in) : metadata(std::move(meta_in)) {}
+  test_job() = default;
+  explicit test_job(std::string meta_in) : metadata(std::move(meta_in)) {}
 };
 
 // A recording resource: counts finalize() calls (the shutdown hook of
 // design doc section 13).
 class recording_resource : public fkcpp::io::resource {
-  public:
-    int finalize_calls = 0;
+ public:
+  int finalize_calls = 0;
 
-    void finalize() override { ++finalize_calls; }
+  void finalize() override { ++finalize_calls; }
 };
 
 // Collect job events until one of interest arrives (or timeout).
@@ -61,8 +61,7 @@ struct job_outcome {
   bool event_seen = false;
 };
 
-job_outcome run_until_job_event(fkcpp::io::IoObject &io,
-                                fkcpp::io::job *job,
+job_outcome run_until_job_event(fkcpp::io::IoObject &io, fkcpp::io::job *job,
                                 double timeout = 5.0) {
   job_outcome out;
   double elapsed = 0.0;
@@ -73,14 +72,15 @@ job_outcome run_until_job_event(fkcpp::io::IoObject &io,
     auto events = io.get_events();
     elapsed += 0.1;
     for (const auto &current_event : events) {
-      if (auto *completed_job = dynamic_cast<fkcpp::io::job_completed_event *>(current_event.get())) {
+      if (auto *completed_job = dynamic_cast<fkcpp::io::job_completed_event *>(
+              current_event.get())) {
         if (completed_job->job_ptr == job) {
           out.completed = true;
           out.data = completed_job->data;
           out.event_seen = true;
         }
-      } else if (auto *failed_job =
-                   dynamic_cast<fkcpp::io::job_failed_event *>(current_event.get())) {
+      } else if (auto *failed_job = dynamic_cast<fkcpp::io::job_failed_event *>(
+                     current_event.get())) {
         if (failed_job->job_ptr == job) {
           out.failed = true;
           out.error = failed_job->error;
@@ -126,7 +126,7 @@ void test_load_file_completes() {
 // behavior), not buffered past it.
 void test_load_file_max_length() {
   const std::string path =
-    make_temp_file("/tmp/fkcpp_test_io_load_ml.txt", "0123456789ABCDEF");
+      make_temp_file("/tmp/fkcpp_test_io_load_ml.txt", "0123456789ABCDEF");
   test_job job;
   fkcpp::io::IoObject io;
 
@@ -184,7 +184,7 @@ void test_fd_data_map() {
   check(io.retrieve_data<int>(fd) && *io.retrieve_data<int>(fd) == 42,
         "attached int retrievable");
   check(io.retrieve_data<std::string>(fd) &&
-        *io.retrieve_data<std::string>(fd) == "hello",
+            *io.retrieve_data<std::string>(fd) == "hello",
         "a second type on the same fd is independent");
 
   // Replacement keeps any existing pointer valid (in-place).

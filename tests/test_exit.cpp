@@ -45,26 +45,26 @@ void check(bool condition, const char *what) {
 // A resource whose finalize() writes a marker DIRECTLY to stdout via posix —
 // the shape of Terminal's teardown escapes (design doc section 13.2).
 class direct_write_resource : public fkcpp::io::resource {
-  public:
-    std::string marker;
+ public:
+  std::string marker;
 
-    explicit direct_write_resource(std::string marker_in)
+  explicit direct_write_resource(std::string marker_in)
       : marker(std::move(marker_in)) {}
 
-    void finalize() override {
-      try {
-        fkcpp::posix::write(fkcpp::posix::stdout_fd, marker + "\n");
-      } catch (const fkcpp::posix::posix_error &) {
-        // Best effort inside finalization.
-      }
+  void finalize() override {
+    try {
+      fkcpp::posix::write(fkcpp::posix::stdout_fd, marker + "\n");
+    } catch (const fkcpp::posix::posix_error &) {
+      // Best effort inside finalization.
     }
+  }
 };
 
 // A resource whose finalize() throws — attempt_exit must report it and keep
 // going (best effort per resource).
 class throwing_resource : public fkcpp::io::resource {
-  public:
-    void finalize() override { throw std::runtime_error("finalize exploded"); }
+ public:
+  void finalize() override { throw std::runtime_error("finalize exploded"); }
 };
 
 int child_ordering() {
@@ -75,8 +75,8 @@ int child_ordering() {
   io.write("CONTENT\n");  // queued content — must be delivered first
   io.exit(3);             // request — returns immediately
 
-  for (;;) {  // the event loop is never left (section 13)
-    auto events = io.get_events();   // terminates the process from inside
+  for (;;) {                        // the event loop is never left (section 13)
+    auto events = io.get_events();  // terminates the process from inside
     (void)events;
   }
   return 1;  // unreachable when the protocol works
@@ -117,8 +117,8 @@ struct child_result {
 // Re-execute this binary with the mode argument; capture its stdout and wait.
 child_result run_child_capture(const char *mode) {
   char exe_path[4096];
-  ssize_t path_length = ::readlink("/proc/self/exe", exe_path,
-                                   sizeof(exe_path) - 1);
+  ssize_t path_length =
+      ::readlink("/proc/self/exe", exe_path, sizeof(exe_path) - 1);
   if (path_length <= 0) {
     std::cerr << "readlink(/proc/self/exe) failed\n";
     std::exit(2);

@@ -7,7 +7,7 @@ int main() {
   fkcpp::io::IoObject io;
 
   std::string output = "fkcpp::io test\n";
-  
+
   io.write(output);
   io.get_events();  // flush writes
   return 0;
