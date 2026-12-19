@@ -172,6 +172,14 @@ build/test_editor_interactive: examples/test_editor_interactive.cpp build/libfkc
 	$(CXX) $(CXXFLAGS) -o $@ $< -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LIBS) \
 	  $(RPATH_OPTIONS) $(LDFLAGS) $(LIBS)
 
+.PHONY: minimal_editor
+minimal_editor: build/minimal_editor
+	./build/minimal_editor
+
+build/minimal_editor: examples/minimal_editor.cpp build/libfkcpp-io.so build/libfkcpp-term.so | build
+	$(CXX) $(CXXFLAGS) -o $@ $< -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LIBS) \
+	  $(RPATH_OPTIONS) $(LDFLAGS) $(LIBS)
+
 .PHONY: difftest_editor
 difftest_editor: build/difftest_editor
 

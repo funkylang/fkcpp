@@ -395,6 +395,7 @@ make_test_target test_char_width examples/test_char_width.cpp term
 make_test_target keyscan_check examples/keyscan_check.cpp term
 make_test_target test_editor examples/test_editor.cpp term
 make_test_target test_editor_interactive examples/test_editor_interactive.cpp term
+make_test_target minimal_editor examples/minimal_editor.cpp term
 
 # the differential harness is driven by test/difftest.py (needs a pyterm
 # checkout); it is built but never run by make itself
