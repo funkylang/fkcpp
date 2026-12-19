@@ -16,8 +16,8 @@ void expect(int actual, int expected, const char* label) {
               ok ? "OK" : "FAIL");
 }
 
-void check_width(char32_t cp, int expected, const char* label) {
-  expect(fkcpp::unicode::char_width(cp), expected, label);
+void check_width(char32_t code_point, int expected, const char* label) {
+  expect(fkcpp::unicode::char_width(code_point), expected, label);
 }
 }  // namespace
 

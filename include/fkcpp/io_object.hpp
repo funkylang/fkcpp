@@ -64,14 +64,14 @@ using fkcpp::posix::file_descriptor;  // typed descriptor throughout the API
 
 class job {
   public:
-    job() : id_(next_id()) {}
+    job() : identity(next_id()) {}
     virtual ~job() = default;
 
-    bool operator==(const job &other) const { return id_ == other.id_; }
-    bool operator!=(const job &other) const { return id_ != other.id_; }
+    bool operator==(const job &other) const { return identity == other.identity; }
+    bool operator!=(const job &other) const { return identity != other.identity; }
 
     // The instance's unique identity (e.g. for logging).
-    uint64_t job_id() const { return id_; }
+    uint64_t job_identity() const { return identity; }
 
   private:
     static uint64_t next_id() {
@@ -79,7 +79,7 @@ class job {
       return ++counter;
     }
 
-    uint64_t id_;
+    uint64_t identity;
 };
 
 // ============================================================================
@@ -403,7 +403,7 @@ class IoObject {
     // ------------------------------------------------------------------------
 
     // Resources registered with io (no ownership; applications manage lifetime).
-    std::vector<resource *> resources_;
+    std::vector<resource *> resources;
 
     // Pending writes, flushed in order on each get_events() pass.
     std::vector<std::pair<file_descriptor, std::string>> write_queue;
@@ -419,7 +419,7 @@ class IoObject {
       std::string buffer;
       std::size_t max_length; // 0 = no limit
     };
-    std::vector<LoadContext> loads_;
+    std::vector<LoadContext> loads;
 
     // Job events completed out of band (load_file open errors, and load
     // completions finishing during the read phase); drained at the end of
@@ -430,10 +430,10 @@ class IoObject {
     // replacement for Funky's per-fd maps + open classes). Values live in
     // a list so pointers handed out by lookup() stay stable across other
     // attaches; only detach/stop_reading/finish_load invalidate them.
-    std::list<std::any> fd_data_values_;
+    std::list<std::any> fd_data_values;
     std::unordered_map<
       int, std::unordered_map<std::type_index, std::list<std::any>::iterator>>
-    fd_data_index_;
+    fd_data_index;
 
     // Per-fd event handlers (TEDI pattern) — a list per fd because
     // multiple type-filtered handlers can coexist.
@@ -441,18 +441,18 @@ class IoObject {
       unsigned __int128 type; // 0 = match any type
       EventHandler handler;
     };
-    std::unordered_map<file_descriptor, std::vector<HandlerEntry>> handlers_;
+    std::unordered_map<file_descriptor, std::vector<HandlerEntry>> handlers;
 
     // Timeout configuration: absolute deadline for get_events().
     // Default: system_clock::time_point() (epoch) means "no timeout" (block indefinitely).
-    std::chrono::system_clock::time_point timeout_;
+    std::chrono::system_clock::time_point timeout;
 
     // Exit state (design doc section 13): set by exit() (POST ONLY), consumed
-    // by attempt_exit inside get_events(). exit_error_ carries the error text
+    // by attempt_exit inside get_events(). exit_error carries the error text
     // until the announcement is logged at fire time.
-    bool exit_requested_ = false;
-    int exit_code_ = 0;
-    std::string exit_error_;
+    bool exit_requested = false;
+    int exit_code = 0;
+    std::string exit_error;
 };
 
 // ============================================================================
@@ -480,6 +480,6 @@ void IoObject::detach_data(const file_descriptor &fd) {
 template <>
 struct std::hash<fkcpp::io::job> {
   std::size_t operator()(const fkcpp::io::job &j) const {
-    return std::hash<uint64_t>()(j.job_id());
+    return std::hash<uint64_t>()(j.job_identity());
   }
 };

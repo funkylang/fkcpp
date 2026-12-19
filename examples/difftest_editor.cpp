@@ -152,7 +152,7 @@ int main(int argc, char** argv) {
     step++;
     std::printf("STEP %d\n", step);
     std::printf("TEXT %s\n", esc(editor.text()).c_str());
-    std::printf("CURSOR %d %d\n", editor.cursor_x(), editor.cursor_y());
+    std::printf("CURSOR %d %d\n", editor.cursor_column, editor.cursor_line);
     const auto& lines = editor.lines();
     for (size_t i = 0; i < lines.size(); ++i) {
       std::printf("LINE %s %d\n", esc(lines[i].text).c_str(),

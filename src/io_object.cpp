@@ -30,7 +30,7 @@ using fkcpp::posix::stdout_fd;
 // IoObject construction and destruction
 // ============================================================================
 
-IoObject::IoObject() : timeout_{} {}
+IoObject::IoObject() : timeout{} {}
 
 IoObject::~IoObject() {
   // Shutdown order (agreed protocol, design doc sections 11 and 13):
@@ -42,7 +42,7 @@ IoObject::~IoObject() {
   // Best effort: the process is usually exiting at this point, and
   // throwing would terminate it.
   flush_queue();
-  for (auto *tracked : resources_) {
+  for (auto *tracked : resources) {
     try {
       tracked->finalize();
     } catch (...) {
@@ -50,15 +50,15 @@ IoObject::~IoObject() {
       // The normal exit path finalizes via attempt_exit instead (section 13).
     }
   }
-  resources_.clear();
+  resources.clear();
   flush_queue();
-  for (auto &load : loads_) {
+  for (auto &load : loads) {
     try {
       posix::close(load.fd);
     } catch (const posix_error &) {
     }
   }
-  loads_.clear();
+  loads.clear();
 }
 
 // ============================================================================
@@ -90,9 +90,9 @@ std::vector<std::unique_ptr<event>> IoObject::get_events() {
   // Calculate timeout for pselect from the configured deadline
   double timeout_seconds = -1.0;  // default: block indefinitely
 
-  if (timeout_ != std::chrono::system_clock::time_point{}) {
+  if (timeout != std::chrono::system_clock::time_point{}) {
     auto now = std::chrono::system_clock::now();
-    auto remaining = timeout_ - now;
+    auto remaining = timeout - now;
     if (remaining <= std::chrono::seconds::zero()) {
       timeout_seconds = 0.0;  // timeout already passed, non-blocking
     } else {
@@ -129,31 +129,31 @@ std::vector<std::unique_ptr<event>> IoObject::get_events() {
     try {
       posix::write(fd, data);
     } catch (const posix_error &e) {
-      auto ev = std::make_unique<write_failed_event>();
-      ev->fd = fd;
-      ev->error = e.what();
-      events.push_back(std::move(ev));
+      auto failed_event = std::make_unique<write_failed_event>();
+      failed_event->fd = fd;
+      failed_event->error = e.what();
+      events.push_back(std::move(failed_event));
       continue;
     }
-    auto ok = std::make_unique<write_completed_event>();
-    ok->fd = fd;
-    events.push_back(std::move(ok));
+    auto completed_event = std::make_unique<write_completed_event>();
+    completed_event->fd = fd;
+    events.push_back(std::move(completed_event));
   }
   write_queue.clear();
 
   // 2) Reads: regular read_fds emit read_event; load fds accumulate
   //    internally and only surface a job event when done (queued).
-  if (!read_fds.empty() || !loads_.empty()) {
-    std::vector<file_descriptor> watch;
-    watch.reserve(read_fds.size() + loads_.size());
+  if (!read_fds.empty() || !loads.empty()) {
+    std::vector<file_descriptor> watch_fds;
+    watch_fds.reserve(read_fds.size() + loads.size());
     for (const auto &fd : read_fds) {
-      watch.push_back(fd);
+      watch_fds.push_back(fd);
     }
-    for (const auto &load : loads_) {
-      watch.push_back(load.fd);
+    for (const auto &load : loads) {
+      watch_fds.push_back(load.fd);
     }
 
-    pselect_result ready = posix::pselect(watch, {}, timeout_seconds);
+    pselect_result ready = posix::pselect(watch_fds, {}, timeout_seconds);
 
     for (const auto &fd : ready.readable) {
       if (is_load_fd(fd)) {
@@ -168,10 +168,10 @@ std::vector<std::unique_ptr<event>> IoObject::get_events() {
         bytes_read = 0;  // treat error as end of stream
       }
       if (bytes_read > 0) {
-        auto ev = std::make_unique<read_event>();
-        ev->fd = fd;
-        ev->data.assign(buffer.data(), bytes_read);
-        events.push_back(std::move(ev));
+        auto new_read_event = std::make_unique<read_event>();
+        new_read_event->fd = fd;
+        new_read_event->data.assign(buffer.data(), bytes_read);
+        events.push_back(std::move(new_read_event));
       } else if (bytes_read == 0) {
         // Connection closed.
         stop_reading(fd);
@@ -181,8 +181,8 @@ std::vector<std::unique_ptr<event>> IoObject::get_events() {
 
   // 3) Drain job events that completed this pass (open failures, load
   //    completions). Same-pass delivery keeps results in step with reads.
-  for (auto &ev : queued_events) {
-    events.push_back(std::move(ev));
+  for (auto &current_event : queued_events) {
+    events.push_back(std::move(current_event));
   }
   queued_events.clear();
 
@@ -199,7 +199,7 @@ std::vector<std::unique_ptr<event>> IoObject::get_events() {
 // ============================================================================
 
 void IoObject::set_timeout(std::chrono::system_clock::time_point deadline) {
-  timeout_ = deadline;
+  timeout = deadline;
 }
 
 // ============================================================================
@@ -209,9 +209,9 @@ void IoObject::set_timeout(std::chrono::system_clock::time_point deadline) {
 void IoObject::exit(int status, std::string_view error) {
   // POST ONLY (Michael's ruling 2026-12-19): record the request — no I/O at
   // call time. attempt_exit logs the announcement at fire time and terminates.
-  exit_requested_ = true;
-  exit_code_ = status;
-  exit_error_ = std::string(error);
+  exit_requested = true;
+  exit_code = status;
+  exit_error = std::string(error);
 
   // Clearing read interest is part of the request's meaning ("stop accepting
   // new work") and is itself a deferred-effect state post, like start_reading:
@@ -224,7 +224,7 @@ void IoObject::exit(int status, std::string_view error) {
 }
 
 void IoObject::attempt_exit() {
-  if (!exit_requested_) {
+  if (!exit_requested) {
     return;
   }
 
@@ -232,7 +232,7 @@ void IoObject::attempt_exit() {
   // DIRECT io that bypasses every queue, so nothing may be finalized while
   // content is still queued — teardown would land before undelivered content.
   // Keep pumping instead; the next pass retries.
-  if (!write_queue.empty() || !loads_.empty()) {
+  if (!write_queue.empty() || !loads.empty()) {
     return;
   }
 
@@ -240,7 +240,7 @@ void IoObject::attempt_exit() {
   // (Funky: attempt_exit via `finalize! resource &io`, then resources_of
   // emptied). Best effort per resource: a failing finalize is reported to
   // stderr but must not block the termination of the remaining resources.
-  for (auto *tracked : resources_) {
+  for (auto *tracked : resources) {
     try {
       tracked->finalize();
     } catch (const std::exception &e) {
@@ -249,7 +249,7 @@ void IoObject::attempt_exit() {
       log("ERROR: resource finalize failed (unknown exception)");
     }
   }
-  resources_.clear();
+  resources.clear();
 
   // Deliver whatever finalization queued (contract: finalize may queue
   // output while the io object is still usable), announce, then terminate.
@@ -258,12 +258,12 @@ void IoObject::attempt_exit() {
   // Announcement at FIRE time — exit() itself posts without I/O (post-only
   // ruling), so this lands after all delivered content and teardown, in wire
   // order. Diagnostic channel: stderr via log().
-  if (!exit_error_.empty()) {
-    log("ERROR: " + exit_error_ + " - exiting");
+  if (!exit_error.empty()) {
+    log("ERROR: " + exit_error + " - exiting");
   } else {
     log("exiting");
   }
-  ::exit(exit_code_);
+  ::exit(exit_code);
 }
 
 // ============================================================================
@@ -311,7 +311,7 @@ file_descriptor IoObject::load_file(job *job, const std::string &path,
                                     std::size_t max_length) {
   try {
     const file_descriptor fd = posix::open(path, open_option::read_only);
-    loads_.push_back(LoadContext{job, fd, "", max_length});
+    loads.push_back(LoadContext{job, fd, "", max_length});
     return fd;
   } catch (const posix_error &e) {
     // Open failed before any event pass could run: the job gets a
@@ -322,14 +322,14 @@ file_descriptor IoObject::load_file(job *job, const std::string &path,
 }
 
 void IoObject::queue_job_failed(job *job, const std::string &error) {
-  auto ev = std::make_unique<job_failed_event>();
-  ev->job_ptr = job;
-  ev->error = error;
-  queued_events.push_back(std::move(ev));
+  auto failed_job_event = std::make_unique<job_failed_event>();
+  failed_job_event->job_ptr = job;
+  failed_job_event->error = error;
+  queued_events.push_back(std::move(failed_job_event));
 }
 
 bool IoObject::is_load_fd(const file_descriptor &fd) const {
-  for (const auto &load : loads_) {
+  for (const auto &load : loads) {
     if (load.fd == fd) {
       return true;
     }
@@ -342,7 +342,7 @@ bool IoObject::is_load_fd(const file_descriptor &fd) const {
 // drained at the end of the current get_events() pass.
 void IoObject::service_load_read(const file_descriptor &fd) {
   LoadContext *load = nullptr;
-  for (auto &ctx : loads_) {
+  for (auto &ctx : loads) {
     if (ctx.fd == fd) {
       load = &ctx;
       break;
@@ -390,7 +390,7 @@ void IoObject::service_load_read(const file_descriptor &fd) {
 void IoObject::finish_load(const file_descriptor &fd, job *job,
                            std::string payload, bool completed,
                            std::string error) {
-  for (auto it = loads_.begin(); it != loads_.end(); ++it) {
+  for (auto it = loads.begin(); it != loads.end(); ++it) {
     if (it->fd == fd) {
       try {
         posix::close(fd);
@@ -398,17 +398,17 @@ void IoObject::finish_load(const file_descriptor &fd, job *job,
         // Closing on the way out: surface nothing, the job is done either
         // way.
       }
-      loads_.erase(it);
+      loads.erase(it);
       break;
     }
   }
   clear_fd_data(fd.raw());
 
   if (completed) {
-    auto ev = std::make_unique<job_completed_event>();
-    ev->job_ptr = job;
-    ev->data = std::move(payload);
-    queued_events.push_back(std::move(ev));
+    auto completed_job_event = std::make_unique<job_completed_event>();
+    completed_job_event->job_ptr = job;
+    completed_job_event->data = std::move(payload);
+    queued_events.push_back(std::move(completed_job_event));
   } else {
     queue_job_failed(job, error);
   }
@@ -417,26 +417,26 @@ void IoObject::finish_load(const file_descriptor &fd, job *job,
 // ============================================================================
 // Per-fd typed data map (attach_data/retrieve_data/detach_data backing)
 //
-// Values live in fd_data_values_ (a list), so the pointers returned by
+// Values live in fd_data_values (a list), so the pointers returned by
 // lookup() remain valid across unrelated attaches; they are only
 // invalidated by detach/clear_fd_data on the same fd or type.
 // ============================================================================
 
 void IoObject::attach(int raw_fd, const std::type_index &type, std::any value) {
-  auto &inner = fd_data_index_[raw_fd];
+  auto &inner = fd_data_index[raw_fd];
   auto it = inner.find(type);
   if (it != inner.end()) {
     // Replace in place: an existing lookup() pointer stays valid.
     *it->second = std::move(value);
     return;
   }
-  fd_data_values_.push_back(std::move(value));
-  inner[type] = std::prev(fd_data_values_.end());
+  fd_data_values.push_back(std::move(value));
+  inner[type] = std::prev(fd_data_values.end());
 }
 
 std::any *IoObject::lookup(int raw_fd, const std::type_index &type) {
-  auto outer_it = fd_data_index_.find(raw_fd);
-  if (outer_it == fd_data_index_.end()) {
+  auto outer_it = fd_data_index.find(raw_fd);
+  if (outer_it == fd_data_index.end()) {
     return nullptr;
   }
   auto it = outer_it->second.find(type);
@@ -447,29 +447,29 @@ std::any *IoObject::lookup(int raw_fd, const std::type_index &type) {
 }
 
 void IoObject::detach(int raw_fd, const std::type_index &type) {
-  auto outer_it = fd_data_index_.find(raw_fd);
-  if (outer_it == fd_data_index_.end()) {
+  auto outer_it = fd_data_index.find(raw_fd);
+  if (outer_it == fd_data_index.end()) {
     return;
   }
   auto it = outer_it->second.find(type);
   if (it != outer_it->second.end()) {
-    fd_data_values_.erase(it->second);
+    fd_data_values.erase(it->second);
     outer_it->second.erase(it);
   }
   if (outer_it->second.empty()) {
-    fd_data_index_.erase(outer_it);
+    fd_data_index.erase(outer_it);
   }
 }
 
 void IoObject::clear_fd_data(int raw_fd) {
-  auto it = fd_data_index_.find(raw_fd);
-  if (it == fd_data_index_.end()) {
+  auto it = fd_data_index.find(raw_fd);
+  if (it == fd_data_index.end()) {
     return;
   }
   for (const auto &entry : it->second) {
-    fd_data_values_.erase(entry.second);
+    fd_data_values.erase(entry.second);
   }
-  fd_data_index_.erase(it);
+  fd_data_index.erase(it);
 }
 
 // ============================================================================
@@ -477,13 +477,13 @@ void IoObject::clear_fd_data(int raw_fd) {
 // ============================================================================
 
 void IoObject::register_resource(resource *resource) {
-  resources_.push_back(resource);
+  resources.push_back(resource);
 }
 
 void IoObject::unregister_resource(resource *resource) {
-  for (auto it = resources_.begin(); it != resources_.end(); ++it) {
+  for (auto it = resources.begin(); it != resources.end(); ++it) {
     if (*it == resource) {
-      resources_.erase(it);
+      resources.erase(it);
       return;
     }
   }
@@ -515,30 +515,30 @@ void IoObject::flush_queue() {
 
 void IoObject::register_handler(const file_descriptor &fd,
                                 EventHandler handler) {
-  handlers_[fd].push_back(HandlerEntry{0, std::move(handler)});
+  handlers[fd].push_back(HandlerEntry{0, std::move(handler)});
 }
 
 void IoObject::register_handler(const file_descriptor &fd,
                                 unsigned __int128 type,
                                 EventHandler handler) {
-  handlers_[fd].push_back(HandlerEntry{type, std::move(handler)});
+  handlers[fd].push_back(HandlerEntry{type, std::move(handler)});
 }
 
 void IoObject::unregister_handler(const file_descriptor &fd) {
-  handlers_.erase(fd);
+  handlers.erase(fd);
 }
 
 // Extract the routing fd from an event via type dispatch.
 namespace {
 
-file_descriptor event_fd(const event &ev) {
-  switch (ev.type) {
+file_descriptor event_fd(const event &source_event) {
+  switch (source_event.type) {
   case read_event_type:
-    return static_cast<const read_event *>(&ev)->fd;
+    return static_cast<const read_event *>(&source_event)->fd;
   case write_completed_event_type:
-    return static_cast<const write_completed_event *>(&ev)->fd;
+    return static_cast<const write_completed_event *>(&source_event)->fd;
   case write_failed_event_type:
-    return static_cast<const write_failed_event *>(&ev)->fd;
+    return static_cast<const write_failed_event *>(&source_event)->fd;
   default:
     // KeyEvent and job events don't carry fd (they're produced by handlers)
     return posix::invalid_fd;
@@ -559,19 +559,19 @@ void IoObject::handle_events(std::vector<std::unique_ptr<event>> &events) {
   std::vector<std::unique_ptr<event>> survivors;
   survivors.reserve(events.size());
 
-  for (auto &ev_ptr : events) {
-    const event &ev = *ev_ptr;
-    file_descriptor fd = event_fd(ev);
+  for (auto &event_ptr : events) {
+    const event &current_event = *event_ptr;
+    file_descriptor fd = event_fd(current_event);
 
     // No fd or no handlers registered → keep unchanged.
     if (!fd.valid()) {
-      survivors.push_back(std::move(ev_ptr));
+      survivors.push_back(std::move(event_ptr));
       continue;
     }
 
-    auto it = handlers_.find(fd);
-    if (it == handlers_.end()) {
-      survivors.push_back(std::move(ev_ptr));
+    auto it = handlers.find(fd);
+    if (it == handlers.end()) {
+      survivors.push_back(std::move(event_ptr));
       continue;
     }
 
@@ -580,13 +580,13 @@ void IoObject::handle_events(std::vector<std::unique_ptr<event>> &events) {
     std::vector<std::unique_ptr<event>> produced;
 
     for (const auto &entry : it->second) {
-      if (entry.type != 0 && entry.type != ev.type) continue;
+      if (entry.type != 0 && entry.type != current_event.type) continue;
 
       // Handler found — call it and collect any produced events.
       // handle_events MUST NOT THROW (house rule): a throwing handler is
       // logged and its event consumed; dispatch continues with the next one.
       try {
-        auto fresh_events = entry.handler(ev);
+        auto fresh_events = entry.handler(current_event);
         for (auto &fresh : fresh_events) {
           produced.push_back(std::move(fresh));
         }
@@ -601,14 +601,14 @@ void IoObject::handle_events(std::vector<std::unique_ptr<event>> &events) {
 
     if (!consumed) {
       // No handler matched → keep unchanged.
-      survivors.push_back(std::move(ev_ptr));
+      survivors.push_back(std::move(event_ptr));
     } else if (!produced.empty()) {
       // Handler produced events → recursively re-dispatch them and append
       // the results to survivors (they may themselves be consumed or pass
       // through further transforms).
       handle_events(produced);
-      for (auto &ev : produced) {
-        survivors.push_back(std::move(ev));
+      for (auto &produced_event : produced) {
+        survivors.push_back(std::move(produced_event));
       }
     }
     // If consumed but produced nothing → event is eaten, not kept.

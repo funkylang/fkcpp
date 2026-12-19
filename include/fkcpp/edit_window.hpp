@@ -17,7 +17,7 @@ class EditWindow {
     // grow_down: band anchored at top_row grows downward
     enum class GrowDirection { Up, Down };
 
-    EditWindow(Terminal* term, int anchor_row, int max_height,
+    EditWindow(Terminal* terminal, int anchor_row, int band_max_height,
                GrowDirection grow = GrowDirection::Up);
 
     // Key handling - returns true if document/cursor changed
@@ -36,7 +36,7 @@ class EditWindow {
     void resize();
 
     // Text access
-    std::u32string text() const { return editor_.text(); }
+    std::u32string text() const { return editor_document.text(); }
     void set_text(const std::u32string& new_text);
 
     // Geometry
@@ -44,12 +44,11 @@ class EditWindow {
     int cursor_col() const; // Screen column (1-based)
 
   private:
-    Terminal* term_;
-    WordWrapEditor editor_;
-    int scroll_offset_ = 0; // Physical row at top of visible band
+    Terminal* terminal_window;
+    WordWrapEditor editor_document;
+    int scroll_offset = 0; // Physical row at top of visible band
 
     // Track what we've rendered for change detection
-    std::unordered_map<int, std::u32string> last_rendered_;
 
     // Band geometry helpers
     int band_first_row(int count) const;
@@ -65,9 +64,9 @@ class EditWindow {
     std::vector<std::u32string> physical_doc() const;
     int cursor_physical_row() const;
 
-    int max_height_;
-    GrowDirection grow_direction_;
-    bool focused_ = false;
+    int max_height;
+    GrowDirection grow_direction;
+    bool focused = false;
 };
 
 // Split text into physical screen rows of at most `width` cells (faithful

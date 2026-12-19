@@ -32,11 +32,11 @@ namespace fkcpp::term {
 // io::EventHandler exactly — register it directly as a function pointer;
 // there is nothing app-side to construct, own, or keep alive.
 inline std::vector<std::unique_ptr<io::event>> create_key_events(
-  const io::event &ev) {
+  const io::event &received_event) {
   std::vector<std::unique_ptr<io::event>> out;
 
-  if (ev.type == io::read_event_type) {
-    const auto *read = static_cast<const io::read_event *>(&ev);
+  if (received_event.type == io::read_event_type) {
+    const auto *read = static_cast<const io::read_event *>(&received_event);
     if (!read->fd.valid()) return out;
     // extract_keys is the pure chunk parser (keys.hpp): every read parses
     // independently — nothing is carried between chunks. (read->data is a

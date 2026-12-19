@@ -37,11 +37,11 @@ int main() {
   // Key wiring: one visible registration of the library-exported complete
   // handler (Funky pattern: events.fky create_terminal_events + one call);
   // io's dispatch re-delivers the produced key_events.
-  io.start_reading(terminal.input_fd());
-  io.register_handler(terminal.input_fd(), io::read_event_type,
+  io.start_reading(terminal.input_fd);
+  io.register_handler(terminal.input_fd, io::read_event_type,
                       &term::create_key_events);
 
-  term::EditWindow editor(&terminal, terminal.height(), terminal.height() - 1,
+  term::EditWindow editor(&terminal, terminal.height, terminal.height - 1,
                           term::EditWindow::GrowDirection::Down);
 
   // Content emission is the app's job: update() returns the escape diff
@@ -66,11 +66,11 @@ int main() {
         if (event->type != io::key_event_type) {
           continue;
         }
-        const term::KeyEvent *ke = downcast<term::KeyEvent>(event);
-        if (ke->code == term::KC::ESCAPE || ke->code == term::KC::CTRL_Q) {
+        const term::KeyEvent *key_event = downcast<term::KeyEvent>(event);
+        if (key_event->code == term::KC::ESCAPE || key_event->code == term::KC::CTRL_Q) {
           io.exit(EXIT_SUCCESS);  // request only: the loop keeps pumping
         } else {
-          editor.handle_key(ke);  // paints the Canvas (pure desired state)
+          editor.handle_key(key_event);  // paints the Canvas (pure desired state)
         }
       }
 

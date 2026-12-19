@@ -76,8 +76,8 @@ class Terminal : public Canvas, public io::resource {
     // — even when re-initializing a previously used Terminal. No explicit
     // clear() needed in applications.
     void initialize(io::IoObject& io,
-                    const file_descriptor& input_fd = posix::stdin_fd,
-                    const file_descriptor& output_fd = posix::stdout_fd);
+                    const file_descriptor& new_input_fd = posix::stdin_fd,
+                    const file_descriptor& new_output_fd = posix::stdout_fd);
 
     // Restore the physical terminal: termios (posix) + teardown escapes
     // (direct io). The object SURVIVES and may be initialized again.
@@ -87,7 +87,7 @@ class Terminal : public Canvas, public io::resource {
     // when never finalized through io.
     void finalize() override;
 
-    // Update: diff the Canvas desired state against the current_buffer_
+    // Update: diff the Canvas desired state against the current_buffer
     // tracking and RETURN the escape stream as a string. Pure state — the
     // content path touches no io; the app writes the returned string through
     // its own io-object (queued, never direct — design doc §12). An empty
@@ -101,45 +101,44 @@ class Terminal : public Canvas, public io::resource {
     // Is the input device attached to a terminal?
     bool is_input_terminal() const;
 
-    // The fds given at initialize (invalid before the first initialize).
-    file_descriptor input_fd() const { return input_fd_; }
-    file_descriptor output_fd() const { return output_fd_; }
+    // The fds given at initialize (invalid before the first initialize) —
+    // public data (naming doctrine 2026-12-19: no accessor/member pairs).
+    file_descriptor input_fd;   // set by initialize(); invalid until then
+    file_descriptor output_fd;
 
   private:
-    file_descriptor input_fd_;   // set by initialize(); invalid until then
-    file_descriptor output_fd_;
 
-    // Two-buffer rendering: current_buffer_ tracks what's actually on screen.
+    // Two-buffer rendering: current_buffer tracks what's actually on screen.
     // update() compares this against the Canvas base (desired state) and
     // returns only the differences as escape sequences.
-    std::vector<Cell> current_buffer_;
-    bool buffer_initialized_ = false;
+    std::vector<Cell> current_buffer;
+    bool buffer_initialized = false;
 
     // Hardware cursor/colour tracking across updates — the C++ equivalent of
     // what Funky's current_buffer stores (cursor_x_of, cursor_y_of,
     // draw_colour_of, clear_colour_of, cursor_is_visible_of). update() resumes
     // from these and commits its final state back at the end ($finish /
     // update_current_buffer, terminal.fky:1277-1317).
-    int hw_cursor_x_ = -1;                 // -1 = undefined (Funky is_undefined)
-    int hw_cursor_y_ = -1;
-    uint32_t hw_draw_colour_ = 0xFFFFFFFF;   // INVALID_COLOUR sentinel
-    uint32_t hw_clear_colour_ = 0xFFFFFFFF;
-    bool hw_cursor_visible_ = true;          // visibility as last emitted
-    std::optional<uint32_t> hw_cursor_colour_;  // nullopt = default (Funky
+    int hw_cursor_column = -1;                 // -1 = undefined (Funky is_undefined)
+    int hw_cursor_row = -1;
+    uint32_t hw_draw_colour = 0xFFFFFFFF;   // INVALID_COLOUR sentinel
+    uint32_t hw_clear_colour = 0xFFFFFFFF;
+    bool hw_cursor_visible = true;          // visibility as last emitted
+    std::optional<uint32_t> hw_cursor_colour;  // nullopt = default (Funky
                                                 // cursor_colour.is_undefined)
 
     // Desired cursor visibility (Funky: cursor_is_visible_of(terminal)).
     // show_cursor()/hide_cursor() set this; update() emits the change.
-    bool cursor_visible_ = true;
+    bool cursor_visible = true;
 
     // Raw-mode device state (restored on finalization).
     terminal_attributes saved_termios{};
     bool owns_device_state = false;
-    bool raw_mode_active_ = false;
-    bool initialized_ = false;
+    bool raw_mode_active = false;
+    bool initialized = false;
 
     // Direct io channel (design doc §13.2): immediate posix write on
-    // output_fd_. Used ONLY by initialize/finalize for device-transition
+    // output_fd. Used ONLY by initialize/finalize for device-transition
     // escapes — content output is queued through the app's io-object and
     // never touches this path.
     void write_direct(const std::string& data);
@@ -150,13 +149,13 @@ class Terminal : public Canvas, public io::resource {
     void enter_raw_mode();
     void exit_raw_mode();
 
-    // Initialize current_buffer_ to match canvas dimensions.
+    // Initialize current_buffer to match canvas dimensions.
     void init_current_buffer() noexcept {
-      const auto size = static_cast<std::size_t>(width_) * height_;
+      const auto size = static_cast<std::size_t>(width) * height;
       // Sentinel: impossible character forces full redraw on first render.
       const Cell sentinel{static_cast<char32_t>(0xFFFFFFFFu), 0, 0};
-      current_buffer_.assign(size, sentinel);
-      buffer_initialized_ = true;
+      current_buffer.assign(size, sentinel);
+      buffer_initialized = true;
     }
 };
 

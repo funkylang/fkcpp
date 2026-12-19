@@ -17,14 +17,14 @@ bool press(WordWrapEditor& editor, const KeyEvent& key) {
 
 void print_editor_state(const WordWrapEditor& editor) {
   std::cout << "  Lines: " << editor.lines().size() << std::endl;
-  std::cout << "  Cursor: (" << editor.cursor_x() << ", " << editor.cursor_y()
+  std::cout << "  Cursor: (" << editor.cursor_column << ", " << editor.cursor_line
             << ")" << std::endl;
   for (size_t i = 0; i < editor.lines().size(); ++i) {
     const auto& line = editor.lines()[i];
     std::string text_utf8;
-    for (char32_t cp : line.text) {
-      if (cp < 128)
-        text_utf8 += static_cast<char>(cp);
+    for (char32_t code_point : line.text) {
+      if (code_point < 128)
+        text_utf8 += static_cast<char>(code_point);
       else
         text_utf8 += "<?>";  // Simplified for test output
     }
@@ -55,8 +55,8 @@ int main() {
     press(editor, KeyEvent(U'h'));
     press(editor, KeyEvent(U'i'));
 
-    bool test2 = editor.text().size() == 2 && editor.cursor_x() == 2 &&
-                 editor.cursor_y() == 0;
+    bool test2 = editor.text().size() == 2 && editor.cursor_column == 2 &&
+                 editor.cursor_line == 0;
     std::cout << "\nTest 2: Insert characters" << std::endl;
     print_test_result("Inserted 'hi' with cursor at end", test2);
     if (test2)
@@ -70,10 +70,10 @@ int main() {
     WordWrapEditor editor(80);
     press(editor, KeyEvent(U'a'));
 
-    int old_x = editor.cursor_x();
+    int old_x = editor.cursor_column;
     press(editor, KeyEvent(KC::CURSOR_RIGHT));
 
-    bool test3 = editor.cursor_x() == old_x + 1;
+    bool test3 = editor.cursor_column == old_x + 1;
     std::cout << "\nTest 3: Cursor right" << std::endl;
     print_test_result("Cursor moved right", test3);
     if (test3)
@@ -89,7 +89,7 @@ int main() {
 
     std::cout << "\nTest 4: Delete left" << std::endl;
     std::cout << "  After 'a': text.size=" << editor.text().size()
-              << ", cursor=(" << editor.cursor_x() << "," << editor.cursor_y()
+              << ", cursor=(" << editor.cursor_column << "," << editor.cursor_line
               << ")" << std::endl;
 
     size_t before_size = editor.text().size();

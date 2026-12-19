@@ -118,8 +118,8 @@ bool is_csi_terminator(char ch) {
   return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch == '~';
 }
 
-bool is_combining_code_point(char32_t cp) {
-  UCharCategory category = static_cast<UCharCategory>(u_charType(cp));
+bool is_combining_code_point(char32_t code_point) {
+  UCharCategory category = static_cast<UCharCategory>(u_charType(code_point));
   return category == U_NON_SPACING_MARK ||
          category == U_COMBINING_SPACING_MARK || category == U_ENCLOSING_MARK;
 }
@@ -129,10 +129,10 @@ bool is_combining_code_point(char32_t cp) {
 // register the create_key_events() io handler (key_scan.hpp). There is no
 // state across feed() calls by design (Funky keys.fky extract_keys parity;
 // Michael's ruling 2026-12-19 — scanner state caused the ESCAPE-detection
-// failures); backspace_character_ is configuration, not parse state.
+// failures); backspace_character is configuration, not parse state.
 class KeyScanner {
   public:
-    explicit KeyScanner(char32_t backspace_character = 0x7F);
+    explicit KeyScanner(char32_t initial_backspace_character = 0x7F);
 
     // Parse one raw chunk; returns the parsed keys/characters. Chunk-pure.
     std::vector<KeyEvent> feed(const uint8_t* data, std::size_t length);
@@ -158,11 +158,11 @@ class KeyScanner {
     Key resolve_csi_sequence(std::string_view seq_body, int* out_width,
                              int* out_height) const;
 
-    char32_t backspace_character_;
+    char32_t backspace_character;
 };
 
-KeyScanner::KeyScanner(char32_t backspace_character)
-  : backspace_character_(backspace_character) {}
+KeyScanner::KeyScanner(char32_t initial_backspace_character)
+  : backspace_character(initial_backspace_character) {}
 
 std::vector<KeyEvent> KeyScanner::feed(const uint8_t* data,
                                        std::size_t length) {
@@ -187,10 +187,10 @@ std::vector<KeyEvent> KeyScanner::feed(const uint8_t* data,
     if (code_point == 0x1B) {
       // Try to parse escape sequence from remaining input
       std::size_t consumed = 1;
-      std::optional<KeyEvent> ev =
+      std::optional<KeyEvent> key_event =
         try_parse_escape_sequence(text, i, &consumed);
-      if (ev.has_value()) {
-        keys.push_back(std::move(*ev));
+      if (key_event.has_value()) {
+        keys.push_back(std::move(*key_event));
         i += consumed;  // advance past the whole sequence
       } else if (consumed == 1) {
         // Bare ESC or unknown non-CSI follower — Funky emits ESCAPE for the
@@ -221,7 +221,7 @@ std::optional<KeyEvent> KeyScanner::process_regular_char(char32_t code_point) {
   if (code_point == '\r') {
     return KeyEvent(KC::RETURN);
   }
-  if (code_point == backspace_character_) {
+  if (code_point == backspace_character) {
     return KeyEvent(KC::BACKSPACE);
   }
   // Terminals that swap BACKSPACE and CTRL_BACKSPACE.
@@ -329,10 +329,10 @@ std::optional<KeyEvent> KeyScanner::try_parse_csi_sequence(
       Key key = resolve_csi_sequence(body, &width, &height);
 
       if (key == KC::NEW_WINDOW_SIZE) {
-        KeyEvent ev(KC::NEW_WINDOW_SIZE);
-        ev.window_width = width;
-        ev.window_height = height;
-        return ev;
+        KeyEvent key_event(KC::NEW_WINDOW_SIZE);
+        key_event.window_width = width;
+        key_event.window_height = height;
+        return key_event;
       }
 
       if (key != 0) {

@@ -47,11 +47,11 @@ int main() {
   // Key wiring: one visible registration of the library-exported complete
   // handler — nothing app-side to construct, own, or keep alive. The io
   // dispatch re-delivers the produced key_events (TEDI pattern).
-  io.start_reading(terminal.input_fd());
-  io.register_handler(terminal.input_fd(), io::read_event_type,
+  io.start_reading(terminal.input_fd);
+  io.register_handler(terminal.input_fd, io::read_event_type,
                       &term::create_key_events);
 
-  term::EditWindow editor(&terminal, terminal.height(), terminal.height() - 1,
+  term::EditWindow editor(&terminal, terminal.height, terminal.height - 1,
                           term::EditWindow::GrowDirection::Down);
 
   // Content emission is the APP's job (design doc §12): update() returns the
@@ -80,8 +80,8 @@ int main() {
       for (auto &event : events) {
         switch (event->type) {
           case io::key_event_type: {
-            const term::KeyEvent *ke = downcast<term::KeyEvent>(event);
-            if (ke->code == term::KC::ESCAPE || ke->code == term::KC::CTRL_Q) {
+            const term::KeyEvent *key_event = downcast<term::KeyEvent>(event);
+            if (key_event->code == term::KC::ESCAPE || key_event->code == term::KC::CTRL_Q) {
               // Exit sequence: hide the cursor and emit it, queue the summary
               // through io (drained BEFORE finalization — design doc §13.2),
               // then request exit. The loop keeps pumping; termination happens
@@ -96,7 +96,7 @@ int main() {
               io.write("\n");
               io.exit(EXIT_SUCCESS);
             } else {
-              editor.handle_key(ke);  // exit keys are consumed by the app above
+              editor.handle_key(key_event);  // exit keys are consumed by the app above
             }
             break;
           }

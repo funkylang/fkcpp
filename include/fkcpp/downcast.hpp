@@ -10,9 +10,9 @@ namespace fkcpp {
 // should verify type first).
 //
 // Usage:
-//   if (ev_ptr->type == io::key_event_type) {
-//       const auto* ev = downcast<term::KeyEvent>(ev_ptr);
-//       editor.handle_key(*ev);
+//   if (event_ptr->type == io::key_event_type) {
+//       const auto* key_event = downcast<term::KeyEvent>(event_ptr);
+//       editor.handle_key(*key_event);
 //   }
 template <typename Target, typename Source>
 const Target* downcast(const std::unique_ptr<Source>& ptr) {

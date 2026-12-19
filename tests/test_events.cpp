@@ -72,18 +72,18 @@ job_outcome run_until_job_event(fkcpp::io::IoObject &io,
     io.set_timeout(std::chrono::milliseconds(100));
     auto events = io.get_events();
     elapsed += 0.1;
-    for (const auto &ev : events) {
-      if (auto *jc = dynamic_cast<fkcpp::io::job_completed_event *>(ev.get())) {
-        if (jc->job_ptr == job) {
+    for (const auto &current_event : events) {
+      if (auto *completed_job = dynamic_cast<fkcpp::io::job_completed_event *>(current_event.get())) {
+        if (completed_job->job_ptr == job) {
           out.completed = true;
-          out.data = jc->data;
+          out.data = completed_job->data;
           out.event_seen = true;
         }
-      } else if (auto *jf =
-                   dynamic_cast<fkcpp::io::job_failed_event *>(ev.get())) {
-        if (jf->job_ptr == job) {
+      } else if (auto *failed_job =
+                   dynamic_cast<fkcpp::io::job_failed_event *>(current_event.get())) {
+        if (failed_job->job_ptr == job) {
           out.failed = true;
-          out.error = jf->error;
+          out.error = failed_job->error;
           out.event_seen = true;
         }
       }

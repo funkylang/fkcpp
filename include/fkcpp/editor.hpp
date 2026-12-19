@@ -30,8 +30,8 @@ struct Line {
 //     with its continuation inserts that one space. When a wrap point falls
 //     inside a run of spaces, the leftover spaces stay as leading spaces of
 //     the continuation, so to_text() round-trips losslessly.
-//   - The cursor is 0-based (cursor_x visual column in cells, cursor_y visual
-//     line). cursor_x may sit one cell past the visible text; that trailing
+//   - The cursor is 0-based (cursor_column visual column in cells, cursor_line visual
+//     line). cursor_column may sit one cell past the visible text; that trailing
 //     position is where soft-break navigation happens.
 
 class WordWrapEditor {
@@ -43,18 +43,21 @@ class WordWrapEditor {
 
   // Change the wrap width and reflow every paragraph (on resize). The cursor
   // keeps its logical position: it is relocated by the text before it.
-  void set_max_width(int width);
+  void set_max_width(int new_max_width);
 
   // Set new text content; cursor moves to end of text.
   void set_text(const std::u32string& new_text);
 
-  int max_width() const { return max_width_; }
-  const std::vector<Line>& lines() const { return lines_; }
-  int cursor_x() const { return cursor_x_; }
-  int cursor_y() const { return cursor_y_; }
+  const std::vector<Line>& lines() const { return document_lines; }
 
-  // Line at visual index y (the cursor line if y == -1).
-  Line visual_line(int y = -1) const;
+  // Cursor position in the document (public data — naming doctrine
+  // 2026-12-19: no accessor/member pairs). cursor_column may sit one cell
+  // past the visible text; that trailing position is the insertion point.
+  int cursor_column = 0;  // visual column (cells, 0-based)
+  int cursor_line = 0;    // visual line index (0-based)
+
+  // Line at the given visual index (the cursor line if -1).
+  Line visual_line(int line_index = -1) const;
 
   // Process one key event; returns true when document or cursor changed.
   bool handle_key(const KeyEvent* key);
@@ -77,14 +80,12 @@ class WordWrapEditor {
 
   // Internal helpers (logical-text reconstruction).
   std::u32string paragraph_prefix() const;
-  std::u32string paragraph_text(int par_y) const;
+  std::u32string paragraph_text(int paragraph_line) const;
   int logical_cursor_offset() const;
-  void restore_cursor(int par_y, int target_offset);
+  void restore_cursor(int paragraph_line, int target_offset);
 
-  std::vector<Line> lines_;
-  int cursor_x_ = 0;  // visual column (cells, 0-based)
-  int cursor_y_ = 0;  // visual line index (0-based)
-  int max_width_ = 80;
+  std::vector<Line> document_lines;
+  int max_width = 80;
 };
 
 // Pure layout helpers operating on plain Line vectors with no cursor state,
