@@ -124,7 +124,7 @@ void EditWindow::clamp_scroll() {
   }
 }
 
-std::vector<std::pair<int, std::u32string> > EditWindow::layout() const {
+std::vector<std::pair<int, std::u32string>> EditWindow::layout() const {
   // Current visual state as (row, text) pairs — the visible slice of the
   // document's PHYSICAL-row projection (pyterm layout). Each row is at
   // most `width` cells, so nothing is clipped when drawn.
@@ -133,7 +133,7 @@ std::vector<std::pair<int, std::u32string> > EditWindow::layout() const {
   int end_row = std::min(static_cast<int>(doc_rows.size()),
                          scroll_offset_ + max_height_);
 
-  std::vector<std::pair<int, std::u32string> > result;
+  std::vector<std::pair<int, std::u32string>> result;
   int first_visible_screen_row = band_first_row(end_row - start_row);
 
   for (int i = start_row; i < end_row; ++i) {
@@ -151,12 +151,16 @@ void EditWindow::render() {
   // diff string and the app writes it through its own io-object.
   auto new_layout = layout();
 
-  // Clear the ENTIRE visible area (not just column 0)
-  for (int row = 0; row < term_->height(); ++row) {
-    for (int col = 0; col < term_->width(); ++col) {
-      term_->clear_cell(col, row);
-    }
-  }
+  // Clear ONLY this window's band, not the whole surface — app content
+  // outside the band (e.g. an app-drawn title row) must survive. The band's
+  // FULL extent is cleared, not just the current content rows, so stale text
+  // from a previously longer document still disappears when content shrinks.
+  // Rows are 1-based screen rows here (band_first_row/layout convention);
+  // the Canvas is 0-based. Out-of-band parts of the rectangle skip themselves
+  // (clear_region is bounds-checked per cell). Funky needs value-splicing to
+  // do this purely functionally; with a mutable C++ buffer it's one call.
+  int band_first = band_first_row(static_cast<int>(new_layout.size())) - 1;
+  term_->clear_region(0, band_first, term_->width(), max_height_);
 
   // Draw each line using Canvas
   for (const auto& [row, text] : new_layout) {

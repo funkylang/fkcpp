@@ -235,10 +235,10 @@ struct KeyEvent : io::event {
   int window_width = 0;   // for NEW_WINDOW_SIZE events
   int window_height = 0;  // for NEW_WINDOW_SIZE events
 
-  // Constructor that calls base class with this event's type_id
-  KeyEvent() : io::event(io::key_event_type_id) {}
+  // Constructor that calls base class with this event's type
+  KeyEvent() : io::event(io::key_event_type) {}
 
-  explicit KeyEvent(Key k) : io::event(io::key_event_type_id), code(k) {}
+  explicit KeyEvent(Key k) : io::event(io::key_event_type), code(k) {}
 
   bool is_symbolic() const { return code > UNICODE_MAX; }
   bool is_printable() const { return code >= 0 && code <= UNICODE_MAX; }

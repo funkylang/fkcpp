@@ -38,7 +38,7 @@ int main() {
   // handler (Funky pattern: events.fky create_terminal_events + one call);
   // io's dispatch re-delivers the produced key_events.
   io.start_reading(terminal.input_fd());
-  io.register_handler(terminal.input_fd(), io::read_event_type_id,
+  io.register_handler(terminal.input_fd(), io::read_event_type,
                       &term::create_key_events);
 
   term::EditWindow editor(&terminal, terminal.height(), terminal.height() - 1,
@@ -58,23 +58,30 @@ int main() {
   flush();
 
   for (;;) {
-    auto events = io.get_events();  // may terminate the process from inside
-    io.handle_events(events);       // runs the read->key transform in place
+    try {
+      auto events = io.get_events();  // may terminate the process from inside
+      io.handle_events(events);       // runs the read->key transform in place
 
-    for (auto &event : events) {
-      if (event->type_id != io::key_event_type_id) {
-        continue;
+      for (auto &event : events) {
+        if (event->type != io::key_event_type) {
+          continue;
+        }
+        const term::KeyEvent *ke = downcast<term::KeyEvent>(event);
+        if (ke->code == term::KC::ESCAPE || ke->code == term::KC::CTRL_Q) {
+          io.exit(EXIT_SUCCESS);  // request only: the loop keeps pumping
+        } else {
+          editor.handle_key(ke);  // paints the Canvas (pure desired state)
+        }
       }
-      const term::KeyEvent *ke = downcast<term::KeyEvent>(event);
-      if (ke->code == term::KC::ESCAPE || ke->code == term::KC::CTRL_Q) {
-        io.exit(EXIT_SUCCESS);  // request only: the loop keeps pumping
-      } else {
-        editor.handle_key(ke);  // paints the Canvas (pure desired state)
-      }
+
+      // Emit whatever the key handling painted (TEDI pattern).
+      flush();
+    } catch (const std::exception &e) {
+      // Funky exit_on_error pattern (io_events.fky:946): the loop is NOT
+      // left — request orderly termination with the error text and keep
+      // pumping; attempt_exit delivers what is queued, finalizes the
+      // resources, and terminates from inside get_events.
+      io.exit(EXIT_FAILURE, e.what());
     }
-
-    // Emit whatever the key handling painted (TEDI pattern).
-    flush();
   }
-  return EXIT_SUCCESS;  // unreachable: the loop is never left
 }

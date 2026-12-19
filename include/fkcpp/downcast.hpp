@@ -7,10 +7,10 @@ namespace fkcpp {
 
 // Downcast a smart pointer to a derived event type.
 // Throws std::bad_cast if the cast fails (indicates a logic error - caller
-// should verify type_id first).
+// should verify type first).
 //
 // Usage:
-//   if (ev_ptr->type_id == io::key_event_type_id) {
+//   if (ev_ptr->type == io::key_event_type) {
 //       const auto* ev = downcast<term::KeyEvent>(ev_ptr);
 //       editor.handle_key(*ev);
 //   }

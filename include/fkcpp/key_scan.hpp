@@ -7,7 +7,7 @@
 // the registration stays visible in app code while all parsing work stays
 // library-side:
 //
-//   io.register_handler(fd, io::read_event_type_id, &term::create_key_events);
+//   io.register_handler(fd, io::read_event_type, &term::create_key_events);
 //
 // (Funky counterpart: terminal/events.fky exports $std::create_terminal_events;
 // apps bind it with `register_handlers &io STDIN_FILENO READ = ...`.)
@@ -31,11 +31,11 @@ namespace fkcpp::term {
 // The library-exported complete READ→keys handler. Signature matches
 // io::EventHandler exactly — register it directly as a function pointer;
 // there is nothing app-side to construct, own, or keep alive.
-inline std::vector<std::unique_ptr<io::event> > create_key_events(
+inline std::vector<std::unique_ptr<io::event>> create_key_events(
   const io::event &ev) {
-  std::vector<std::unique_ptr<io::event> > out;
+  std::vector<std::unique_ptr<io::event>> out;
 
-  if (ev.type_id == io::read_event_type_id) {
+  if (ev.type == io::read_event_type) {
     const auto *read = static_cast<const io::read_event *>(&ev);
     if (!read->fd.valid()) return out;
     // extract_keys is the pure chunk parser (keys.hpp): every read parses

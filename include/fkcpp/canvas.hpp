@@ -13,10 +13,18 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <cassert>
 
 namespace fkcpp::term {
+
+// Default drawing colours of a clean canvas. The clean-slate contract
+// (Michael's ruling 2026-12-19: "the initialize call should imply clear"):
+// Terminal::initialize leaves cells AND settings in this default state, so
+// applications never need an explicit clear() after initialize.
+inline constexpr uint32_t DEFAULT_FG_COLOR = 0x000000;
+inline constexpr uint32_t DEFAULT_BG_COLOR = 0xFFFFFF;
 
 // A single cell in the canvas: character + colors.
 //
@@ -27,8 +35,8 @@ namespace fkcpp::term {
 // terminals copy trailing spaces into mouse selections).
 struct Cell {
   char32_t character = U' ';
-  uint32_t fg_color = 0x000000;  // RGB
-  uint32_t bg_color = 0xFFFFFF;  // RGB
+  uint32_t fg_color = DEFAULT_FG_COLOR;  // RGB
+  uint32_t bg_color = DEFAULT_BG_COLOR;  // RGB
 
   Cell() = default;
   Cell(char32_t c, uint32_t fg, uint32_t bg)
@@ -74,8 +82,21 @@ class Canvas {
     [[nodiscard]] const Cell& get_cell(int x, int y) const noexcept;
     void clear_cell(int x, int y);
 
+    // Clear a rectangular region to empty cells (current drawing colours) —
+    // Funky's terminal clears arbitrary rectangles the same way (clear_rows
+    // cx cy cw ch, terminal.fky:520). Out-of-bounds parts are skipped per
+    // cell, so partial/off-screen regions are safe.
+    void clear_region(int x, int y, int width, int height);
+
     // Drawing operations
     void draw_text(int x, int y, const std::u32string& text);
+
+    // UTF-8 overload — the app's natural text type: decodes bytes to code
+    // points and delegates, so callers never convert by hand. (std::string,
+    // string literals and string_view all bind here; U"" literals keep
+    // binding the u32string overload — no ambiguity between the two.)
+    void draw_text(int x, int y, std::string_view utf8);
+
     void clear();
 
     // Set current drawing colors
@@ -97,10 +118,22 @@ class Canvas {
     std::vector<Cell> cells_;
 
     // Current drawing state
-    uint32_t fg_color_ = 0x000000;
-    uint32_t bg_color_ = 0xFFFFFF;
+    uint32_t fg_color_ = DEFAULT_FG_COLOR;
+    uint32_t bg_color_ = DEFAULT_BG_COLOR;
     int cursor_x_ = 0;
     int cursor_y_ = 0;
+
+    // Reset the drawing settings (colours, desired cursor position) to the
+    // construction-time defaults. The cell buffer's clean state is covered by
+    // resize()/init_buffer(); this completes the clean-slate contract for
+    // re-initialization (Terminal::initialize implies clear — ruling
+    // 2026-12-19). Cursor VISIBILITY lives in Terminal, not here.
+    void reset_settings() noexcept {
+      fg_color_ = DEFAULT_FG_COLOR;
+      bg_color_ = DEFAULT_BG_COLOR;
+      cursor_x_ = 0;
+      cursor_y_ = 0;
+    }
 
     // Internal helpers — bounds-checked indexing
     [[nodiscard]] constexpr bool in_bounds(int x, int y) const noexcept {

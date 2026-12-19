@@ -48,7 +48,7 @@ int main() {
   // handler — nothing app-side to construct, own, or keep alive. The io
   // dispatch re-delivers the produced key_events (TEDI pattern).
   io.start_reading(terminal.input_fd());
-  io.register_handler(terminal.input_fd(), io::read_event_type_id,
+  io.register_handler(terminal.input_fd(), io::read_event_type,
                       &term::create_key_events);
 
   term::EditWindow editor(&terminal, terminal.height(), terminal.height() - 1,
@@ -58,13 +58,12 @@ int main() {
   // diff string — empty when nothing changed — and the app writes it through
   // its own io-object (queued, never direct).
   auto flush = [&]() {
-                 std::string output = terminal.update();
-                 if (!output.empty()) {
-                   io.write(output);
-                 }
-               };
+    std::string output = terminal.update();
+    if (!output.empty()) {
+      io.write(output);
+    }
+  };
 
-  terminal.clear();
   terminal.draw_text(0, 0, U"fkcpp editor - Ctrl+Q or ESC to quit");
   editor.render();  // paints Canvas rows only (pure desired state)
   editor.focus();
@@ -74,38 +73,44 @@ int main() {
   // io, and get_events() terminates the process from inside once the queues
   // drained and the terminal finalized as a resource.
   for (;;) {
-    auto events = io.get_events();  // may terminate the process from inside
-    io.handle_events(events);       // runs the read->key transform in place
+    try {
+      auto events = io.get_events();  // may terminate the process from inside
+      io.handle_events(events);       // runs the read->key transform in place
 
-    for (auto &event : events) {
-      switch (event->type_id) {
-      case io::key_event_type_id: {
-        const term::KeyEvent *ke = downcast<term::KeyEvent>(event);
-        if (ke->code == term::KC::ESCAPE || ke->code == term::KC::CTRL_Q) {
-          // Exit sequence: hide the cursor and emit it, queue the summary
-          // through io (drained BEFORE finalization — design doc §13.2), then
-          // request exit. The loop keeps pumping; termination happens inside
-          // a later get_events().
-          editor.blur();
-          flush();  // emit the cursor-hide diff BEFORE queueing the summary
-          std::string result = unicode::encode(editor.text());
-          io.write("\n=== Editor closed ===\n");
-          io.write("Final text: " + result);
-          io.write("\nCharacters: ");
-          io.write(std::to_string(editor.text().size()));
-          io.write("\n");
-          io.exit(EXIT_SUCCESS);
+      for (auto &event : events) {
+        switch (event->type) {
+          case io::key_event_type: {
+            const term::KeyEvent *ke = downcast<term::KeyEvent>(event);
+            if (ke->code == term::KC::ESCAPE || ke->code == term::KC::CTRL_Q) {
+              // Exit sequence: hide the cursor and emit it, queue the summary
+              // through io (drained BEFORE finalization — design doc §13.2),
+              // then request exit. The loop keeps pumping; termination happens
+              // inside a later get_events().
+              editor.blur();
+              flush();  // emit the cursor-hide diff BEFORE queueing the summary
+              std::string result = unicode::encode(editor.text());
+              io.write("\n=== Editor closed ===\n");
+              io.write("Final text: " + result);
+              io.write("\nCharacters: ");
+              io.write(std::to_string(editor.text().size()));
+              io.write("\n");
+              io.exit(EXIT_SUCCESS);
+            } else {
+              editor.handle_key(ke);  // exit keys are consumed by the app above
+            }
+            break;
+          }
         }
-        editor.handle_key(ke);
-        break;
       }
-      default:
-        break;
-      }
-    }
 
-    // Once per pass: emit whatever the key handling painted (TEDI pattern).
-    flush();
+      // Once per pass: emit whatever the key handling painted (TEDI pattern).
+      flush();
+    } catch (const std::exception &e) {
+      // Funky exit_on_error pattern (io_events.fky:946): the loop is NOT
+      // left — request orderly termination with the error text and keep
+      // pumping; attempt_exit delivers what is queued, finalizes the
+      // resources, and terminates from inside get_events.
+      io.exit(EXIT_FAILURE, e.what());
+    }
   }
-  return EXIT_SUCCESS;  // unreachable: the loop is never left (design §13)
 }

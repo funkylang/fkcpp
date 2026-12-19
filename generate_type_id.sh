@@ -35,4 +35,4 @@ sed -e "s/@TYPE_NAME@/$TYPE_NAME/g" \
     -e "s/@HASH_LOWER@/$HASH_LOWER/g" \
     "$TEMPLATE_FILE" > "$OUTPUT_FILE"
 
-echo "✓ Generated $OUTPUT_FILE (type_id for '$TYPE_NAME'): 0x$HASH_UPPER:$HASH_LOWER" >&2
+echo "✓ Generated $OUTPUT_FILE (type for '$TYPE_NAME'): 0x$HASH_UPPER:$HASH_LOWER" >&2

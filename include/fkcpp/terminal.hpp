@@ -70,7 +70,11 @@ class Terminal : public Canvas, public io::resource {
     // size via posix on input_fd, allocate the canvas + tracking buffers,
     // enter raw mode (saving the original termios), and write the setup
     // escapes via direct io. Throws on any failure. Idempotent: a second
-    // call is a no-op.
+    // call is a no-op. Implies a FULLY CLEAN desired state afterwards
+    // ("the initialize call should imply clear" — ruling 2026-12-19): cells
+    // empty, drawing colours and cursor position at defaults, cursor visible
+    // — even when re-initializing a previously used Terminal. No explicit
+    // clear() needed in applications.
     void initialize(io::IoObject& io,
                     const file_descriptor& input_fd = posix::stdin_fd,
                     const file_descriptor& output_fd = posix::stdout_fd);

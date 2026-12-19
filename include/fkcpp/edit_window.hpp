@@ -53,7 +53,7 @@ class EditWindow {
 
     // Band geometry helpers
     int band_first_row(int count) const;
-    std::vector<std::pair<int, std::u32string> > layout() const;
+    std::vector<std::pair<int, std::u32string>> layout() const;
     void clamp_scroll();
 
     // Display projection (pyterm edit_window.py:35-145): the document's

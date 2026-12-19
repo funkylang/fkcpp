@@ -98,6 +98,14 @@ void Terminal::initialize(io::IoObject& io, const file_descriptor& input_fd,
   resize(size->width, size->height);
   init_current_buffer();
 
+  // Clean-slate contract (Michael's ruling 2026-12-19: "the initialize call
+  // should imply clear"): cells are empty via resize/init_buffer; reset the
+  // drawing settings too so a RE-initialized Terminal never leaks colours or
+  // cursor state from a previous session. Applications never need an
+  // explicit clear() after initialize.
+  reset_settings();
+  show_cursor();
+
   // Enter raw mode — throws when stdin is not a terminal (all errors are
   // exceptions, design doc §12 ruling 6).
   enter_raw_mode();

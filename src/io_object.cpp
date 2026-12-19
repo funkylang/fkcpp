@@ -81,7 +81,7 @@ void IoObject::queue_write(const file_descriptor &fd, const std::string &data) {
 // Event loop
 // ============================================================================
 
-std::vector<std::unique_ptr<event> > IoObject::get_events() {
+std::vector<std::unique_ptr<event>> IoObject::get_events() {
   // Exit handling at the TOP of every pass (Funky io_events.fky:608): an
   // exit requested earlier, with everything already drained, fires without
   // extra work — possibly terminating the process from inside this call.
@@ -100,7 +100,7 @@ std::vector<std::unique_ptr<event> > IoObject::get_events() {
     }
   }
 
-  std::vector<std::unique_ptr<event> > events;
+  std::vector<std::unique_ptr<event>> events;
 
   // 1) Flush pending writes (non-blocking: only write when writable).
   for (auto &[fd, data] : write_queue) {
@@ -207,19 +207,20 @@ void IoObject::set_timeout(std::chrono::system_clock::time_point deadline) {
 // ============================================================================
 
 void IoObject::exit(int status, std::string_view error) {
+  // POST ONLY (Michael's ruling 2026-12-19): record the request — no I/O at
+  // call time. attempt_exit logs the announcement at fire time and terminates.
   exit_requested_ = true;
   exit_code_ = status;
+  exit_error_ = std::string(error);
 
-  // Funky parity (io_events.fky:544-556): a read-interest clearing — no new
-  // reads will be serviced. Write queues are deliberately kept: attempt_exit
-  // delivers them before termination.
+  // Clearing read interest is part of the request's meaning ("stop accepting
+  // new work") and is itself a deferred-effect state post, like start_reading:
+  // it only materializes at the next pump. Without it, input arriving during
+  // the drain window would keep feeding the app's handlers -> more queued
+  // content -> the drain-first gate could starve. Funky parity
+  // (io_events.fky:544-556): read_jobs_of is emptied inside the exit call;
+  // write queues are deliberately kept so attempt_exit delivers them first.
   read_fds.clear();
-
-  if (!error.empty()) {
-    log(std::string("ERROR: ") + std::string(error) + " - exiting");
-  } else {
-    log("exiting");
-  }
 }
 
 void IoObject::attempt_exit() {
@@ -251,8 +252,17 @@ void IoObject::attempt_exit() {
   resources_.clear();
 
   // Deliver whatever finalization queued (contract: finalize may queue
-  // output while the io object is still usable), then terminate.
+  // output while the io object is still usable), announce, then terminate.
   flush_queue();
+
+  // Announcement at FIRE time — exit() itself posts without I/O (post-only
+  // ruling), so this lands after all delivered content and teardown, in wire
+  // order. Diagnostic channel: stderr via log().
+  if (!exit_error_.empty()) {
+    log("ERROR: " + exit_error_ + " - exiting");
+  } else {
+    log("exiting");
+  }
   ::exit(exit_code_);
 }
 
@@ -509,25 +519,25 @@ void IoObject::register_handler(const file_descriptor &fd,
 }
 
 void IoObject::register_handler(const file_descriptor &fd,
-                                unsigned __int128 type_id,
+                                unsigned __int128 type,
                                 EventHandler handler) {
-  handlers_[fd].push_back(HandlerEntry{type_id, std::move(handler)});
+  handlers_[fd].push_back(HandlerEntry{type, std::move(handler)});
 }
 
 void IoObject::unregister_handler(const file_descriptor &fd) {
   handlers_.erase(fd);
 }
 
-// Extract the routing fd from an event via type_id dispatch.
+// Extract the routing fd from an event via type dispatch.
 namespace {
 
 file_descriptor event_fd(const event &ev) {
-  switch (ev.type_id) {
-  case read_event_type_id:
+  switch (ev.type) {
+  case read_event_type:
     return static_cast<const read_event *>(&ev)->fd;
-  case write_completed_event_type_id:
+  case write_completed_event_type:
     return static_cast<const write_completed_event *>(&ev)->fd;
-  case write_failed_event_type_id:
+  case write_failed_event_type:
     return static_cast<const write_failed_event *>(&ev)->fd;
   default:
     // KeyEvent and job events don't carry fd (they're produced by handlers)
@@ -543,10 +553,10 @@ file_descriptor event_fd(const event &ev) {
 // multi-stage transforms (READ → KEY_PRESS → further processing). Events
 // with no matching handler remain unchanged. If no handlers apply, the
 // vector is left untouched.
-void IoObject::handle_events(std::vector<std::unique_ptr<event> > &events) {
+void IoObject::handle_events(std::vector<std::unique_ptr<event>> &events) {
   if (events.empty()) return;
 
-  std::vector<std::unique_ptr<event> > survivors;
+  std::vector<std::unique_ptr<event>> survivors;
   survivors.reserve(events.size());
 
   for (auto &ev_ptr : events) {
@@ -567,15 +577,23 @@ void IoObject::handle_events(std::vector<std::unique_ptr<event> > &events) {
 
     // Look for a handler matching this event's type.
     bool consumed = false;
-    std::vector<std::unique_ptr<event> > produced;
+    std::vector<std::unique_ptr<event>> produced;
 
     for (const auto &entry : it->second) {
-      if (entry.type_id != 0 && entry.type_id != ev.type_id) continue;
+      if (entry.type != 0 && entry.type != ev.type) continue;
 
       // Handler found — call it and collect any produced events.
-      auto fresh_events = entry.handler(ev);
-      for (auto &fresh : fresh_events) {
-        produced.push_back(std::move(fresh));
+      // handle_events MUST NOT THROW (house rule): a throwing handler is
+      // logged and its event consumed; dispatch continues with the next one.
+      try {
+        auto fresh_events = entry.handler(ev);
+        for (auto &fresh : fresh_events) {
+          produced.push_back(std::move(fresh));
+        }
+      } catch (const std::exception &e) {
+        log(std::string("ERROR: event handler failed: ") + e.what());
+      } catch (...) {
+        log("ERROR: event handler failed (unknown exception)");
       }
       consumed = true;  // handler exists for this type → event is consumed
       break;  // Funky uses one handler per (id, type); stop at first match
