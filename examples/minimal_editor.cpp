@@ -5,7 +5,8 @@
 // loop: exit is REQUESTED via io.exit(); get_events() terminates the
 // process from inside once all queued content has drained and the
 // terminal has been finalized through the resource registry. Key
-// handling is wired by the app (KeyScanner transform on read events) —
+// handling registers the library-exported complete handler (create_key_events)
+// on the input fd — the app stays in control, the work stays library-side;
 // the Terminal never reads input itself.
 //
 // Exit with ESC or Ctrl+Q.
@@ -33,14 +34,12 @@ int main() {
     return EXIT_FAILURE;
   }
 
-  // App-side key wiring (TEDI pattern): feed our own KeyScanner from read
-  // events; io's dispatch re-delivers the produced key_events.
-  term::KeyScanner scanner;
+  // Key wiring: one visible registration of the library-exported complete
+  // handler (Funky pattern: events.fky create_terminal_events + one call);
+  // io's dispatch re-delivers the produced key_events.
   io.start_reading(terminal.input_fd());
   io.register_handler(terminal.input_fd(), io::read_event_type_id,
-                      [&scanner](const io::event &event) {
-    return scan_keys(scanner, event);
-  });
+                      &term::create_key_events);
 
   term::EditWindow editor(&terminal, terminal.height(), terminal.height() - 1,
                           term::EditWindow::GrowDirection::Down);
@@ -48,11 +47,11 @@ int main() {
   // Content emission is the app's job: update() returns the escape diff
   // (empty = nothing changed); the app writes it through its own io-object.
   auto flush = [&]() {
-    std::string output = terminal.update();
-    if (!output.empty()) {
-      io.write(output);
-    }
-  };
+                 std::string output = terminal.update();
+                 if (!output.empty()) {
+                   io.write(output);
+                 }
+               };
 
   editor.render();  // initial paint into the Canvas (pure desired state)
   editor.focus();

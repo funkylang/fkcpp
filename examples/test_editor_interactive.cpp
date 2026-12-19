@@ -4,8 +4,10 @@
 // application owns io and NEVER leaves the event loop — exit is REQUESTED via
 // io.exit(), and get_events() terminates the process once all queued content
 // has drained and the terminal has been finalized through the resource
-// registry. Key handling is wired by the APP (scan_keys transform on read
-// events), not by the Terminal (design doc §12 ruling 7).
+// registry. Key handling registers the library-exported complete handler
+// (create_key_events) on the input fd — the app stays in CONTROL, the
+// parsing WORK stays library-side (design doc §12 ruling 7 as refined
+// 2026-12-19; Funky parity: events.fky create_terminal_events).
 //
 // Key bindings (handled inside WordWrapEditor via handle_key):
 //   Letters / numbers / punctuation - Insert character
@@ -42,14 +44,12 @@ int main() {
     return EXIT_FAILURE;
   }
 
-  // App-side key wiring: feed our own KeyScanner from read events; the io
+  // Key wiring: one visible registration of the library-exported complete
+  // handler — nothing app-side to construct, own, or keep alive. The io
   // dispatch re-delivers the produced key_events (TEDI pattern).
-  term::KeyScanner scanner;
   io.start_reading(terminal.input_fd());
   io.register_handler(terminal.input_fd(), io::read_event_type_id,
-                      [&scanner](const io::event &event) {
-    return scan_keys(scanner, event);
-  });
+                      &term::create_key_events);
 
   term::EditWindow editor(&terminal, terminal.height(), terminal.height() - 1,
                           term::EditWindow::GrowDirection::Down);

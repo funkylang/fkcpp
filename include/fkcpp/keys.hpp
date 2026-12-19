@@ -244,45 +244,18 @@ struct KeyEvent : io::event {
   bool is_printable() const { return code >= 0 && code <= UNICODE_MAX; }
 };
 
-// Converts raw terminal input bytes (UTF-8) into symbolic keys and printable
-// characters. Follows Funky's production-proven model (keys.fky extract_keys):
-// each chunk is processed independently — no persistent escape state across
-// calls — but EVERY consumed character advances the scan position, and a
-// complete-but-unknown sequence is dropped whole (Funky: add_csi_key
-// consumes the range, then pushes only if the table has an entry).
-
-class KeyScanner {
-  public:
-    explicit KeyScanner(char32_t backspace_character = 0x7F);
-
-    // Feed raw bytes from a terminal read(); returns the parsed keys/characters.
-    std::vector<KeyEvent> feed(const uint8_t* data, std::size_t length);
-
-  private:
-    std::optional<KeyEvent> process_regular_char(char32_t code_point);
-
-    // Try to parse an escape sequence starting at pos (which points to ESC).
-    // On success sets *consumed to the number of code points the sequence
-    // occupies (ESC included) and returns the key event. On failure (incomplete
-    // or unknown) returns nullopt; the caller then emits ESCAPE and consumes
-    // just the ESC (Funky behaviour for a bare ESC).
-    std::optional<KeyEvent> try_parse_escape_sequence(
-      const std::u32string& text, std::size_t pos, std::size_t* consumed) const;
-
-    // Try to parse a CSI sequence (ESC [ ... final-byte). Same contract: on
-    // success *consumed covers ESC '[' body terminator.
-    std::optional<KeyEvent> try_parse_csi_sequence(
-      const std::u32string& text, std::size_t pos, std::size_t* consumed) const;
-
-    // Look up a complete CSI body; returns the key plus window dims for
-    // NEW_WINDOW_SIZE.
-    Key resolve_csi_sequence(std::string_view seq_body, int* out_width,
-                             int* out_height) const;
-
-    char32_t backspace_character_;
-};
-
-// Convenience: one-shot extraction from complete input (for testing).
+// Pure chunk parser: raw terminal bytes (UTF-8) -> symbolic keys and
+// printable characters. Follows Funky's production-proven model (keys.fky
+// extract_keys): each chunk is processed independently — NO persistent escape
+// state anywhere (Michael's ruling 2026-12-19: the scanner state was the
+// cause of the ESCAPE-detection failures; Funky's extract_keys is a pure
+// function of its input) — every consumed character advances the scan
+// position, a complete-but-unknown sequence is dropped whole, an incomplete
+// sequence at the chunk end is dropped silently, and a bare ESC yields
+// ESCAPE consuming just the ESC.
+//
+// The io-facing handler wrapping this for event dispatch is
+// create_key_events() in key_scan.hpp.
 std::vector<KeyEvent> extract_keys(const uint8_t* data, std::size_t length,
                                    char32_t backspace_character = 0x7F);
 

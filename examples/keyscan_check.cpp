@@ -429,10 +429,10 @@ int main() {
     const auto* data = reinterpret_cast<const uint8_t*>(input.data() + offset);
     offset += length;
 
-    KeyScanner scanner;
     std::vector<std::string> events;
 
-    auto keys = scanner.feed(data, length);
+    // Pure chunk parser directly (the library's KeyScanner is internal).
+    auto keys = extract_keys(data, length);
     for (const auto& evt : keys) {
       if (evt.is_symbolic()) {
         events.push_back(key_to_string(evt.code));

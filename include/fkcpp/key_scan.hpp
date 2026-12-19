@@ -1,46 +1,51 @@
-// key_scan — the terminal's READ→keys transform (Funky pattern).
+// key_scan — the terminal's READ→keys handler (Funky pattern).
 //
-// A library-level handler that turns raw read bytes into key_events and
-// RETURNS them; the io dispatch loop re-dispatches the fresh events to the
-// handlers registered for that event type. The application registers a
-// key_event handler and never sees or parses raw bytes — the scanner's
-// buffering of escape sequences split across read chunks lives here, in the
-// library (same discipline as protocol-level READ handlers in
-// io_events.fky: reassembly state is kept by the layer that owns it).
+// The library exports the COMPLETE handler: create_key_events() transforms
+// raw read bytes into key_events and RETURNS them; the io dispatch loop
+// re-dispatches the fresh events to the handlers registered for that event
+// type. An application registers this one named function on its input fd —
+// the registration stays visible in app code while all parsing work stays
+// library-side:
+//
+//   io.register_handler(fd, io::read_event_type_id, &term::create_key_events);
+//
+// (Funky counterpart: terminal/events.fky exports $std::create_terminal_events;
+// apps bind it with `register_handlers &io STDIN_FILENO READ = ...`.)
+//
+// STATELESS BY DESIGN: the handler is a pure function of each read chunk —
+// no scanner object, no per-fd state, no lifetime contract (Michael's ruling
+// 2026-12-19; Funky extract_keys parity). Escape sequences split across two
+// reads are dropped rather than held — the same accepted class as UTF-8
+// splits at chunk boundaries; terminals reliably send a key's bytes in one
+// write, so this does not occur in practice.
 #pragma once
 
 #include <memory>
 #include <vector>
 
 #include <fkcpp/io_object.hpp>  // event types + file_descriptor
-#include <fkcpp/keys.hpp>       // KeyScanner, KeyEvent
+#include <fkcpp/keys.hpp>       // extract_keys, KeyEvent
 
 namespace fkcpp::term {
 
-// The transform handler: feed raw read events, get KeyEvent back.
-// Registered on the input fd for read_event; the returned KeyEvents are
-// re-dispatched by io::handle_events to handlers registered for that event
-// type.
-inline std::vector<std::unique_ptr<io::event>> scan_keys(KeyScanner &scanner,
-                                                         const io::event &ev) {
-  std::vector<std::unique_ptr<io::event>> out;
+// The library-exported complete READ→keys handler. Signature matches
+// io::EventHandler exactly — register it directly as a function pointer;
+// there is nothing app-side to construct, own, or keep alive.
+inline std::vector<std::unique_ptr<io::event> > create_key_events(
+  const io::event &ev) {
+  std::vector<std::unique_ptr<io::event> > out;
 
-  switch (ev.type_id) {
-    case io::read_event_type_id: {
-      const auto *read = static_cast<const io::read_event *>(&ev);
-      if (!read->fd.valid()) break;
-      // KeyScanner now returns KeyEvent directly (which derives from
-      // io::event), so we just move them into the output vector.
-      auto keys =
-          scanner.feed(reinterpret_cast<const uint8_t *>(read->data.data()),
-                       read->data.size());
-      for (auto &key : keys) {
-        out.push_back(std::make_unique<KeyEvent>(std::move(key)));
-      }
-      break;
+  if (ev.type_id == io::read_event_type_id) {
+    const auto *read = static_cast<const io::read_event *>(&ev);
+    if (!read->fd.valid()) return out;
+    // extract_keys is the pure chunk parser (keys.hpp): every read parses
+    // independently — nothing is carried between chunks. (read->data is a
+    // string; the parser takes bytes — same cast shape the old scan_keys used.)
+    for (auto &key : extract_keys(
+           reinterpret_cast<const uint8_t *>(read->data.data()),
+           read->data.size())) {
+      out.push_back(std::make_unique<KeyEvent>(std::move(key)));
     }
-    default:
-      break;
   }
   return out;
 }

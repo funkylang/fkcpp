@@ -124,7 +124,42 @@ bool is_combining_code_point(char32_t cp) {
          category == U_COMBINING_SPACING_MARK || category == U_ENCLOSING_MARK;
 }
 
-}  // namespace
+// Internal parse engine — the config holder for the pure chunk parser.
+// NOT part of the public API: applications use extract_keys() directly or
+// register the create_key_events() io handler (key_scan.hpp). There is no
+// state across feed() calls by design (Funky keys.fky extract_keys parity;
+// Michael's ruling 2026-12-19 — scanner state caused the ESCAPE-detection
+// failures); backspace_character_ is configuration, not parse state.
+class KeyScanner {
+  public:
+    explicit KeyScanner(char32_t backspace_character = 0x7F);
+
+    // Parse one raw chunk; returns the parsed keys/characters. Chunk-pure.
+    std::vector<KeyEvent> feed(const uint8_t* data, std::size_t length);
+
+  private:
+    std::optional<KeyEvent> process_regular_char(char32_t code_point);
+
+    // Try to parse an escape sequence starting at pos (which points to ESC).
+    // On success sets *consumed to the number of code points the sequence
+    // occupies (ESC included) and returns the key event. On failure (incomplete
+    // or unknown) returns nullopt; the caller then emits ESCAPE and consumes
+    // just the ESC (Funky behaviour for a bare ESC).
+    std::optional<KeyEvent> try_parse_escape_sequence(
+      const std::u32string& text, std::size_t pos, std::size_t* consumed) const;
+
+    // Try to parse a CSI sequence (ESC [ ... final-byte). Same contract: on
+    // success *consumed covers ESC '[' body terminator.
+    std::optional<KeyEvent> try_parse_csi_sequence(
+      const std::u32string& text, std::size_t pos, std::size_t* consumed) const;
+
+    // Look up a complete CSI body; returns the key plus window dims for
+    // NEW_WINDOW_SIZE.
+    Key resolve_csi_sequence(std::string_view seq_body, int* out_width,
+                             int* out_height) const;
+
+    char32_t backspace_character_;
+};
 
 KeyScanner::KeyScanner(char32_t backspace_character)
   : backspace_character_(backspace_character) {}
@@ -336,6 +371,8 @@ Key KeyScanner::resolve_csi_sequence(std::string_view seq_body, int* out_width,
   }
   return 0;  // unknown sequences are dropped silently
 }
+
+}  // namespace
 
 std::vector<KeyEvent> extract_keys(const uint8_t* data, std::size_t length,
                                    char32_t backspace_character) {
