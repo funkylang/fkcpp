@@ -54,11 +54,21 @@ int main() {
   term::EditWindow editor(&terminal, terminal.height(), terminal.height() - 1,
                           term::EditWindow::GrowDirection::Down);
 
+  // Content emission is the APP's job (design doc §12): update() returns the
+  // diff string — empty when nothing changed — and the app writes it through
+  // its own io-object (queued, never direct).
+  auto flush = [&]() {
+                 std::string output = terminal.update();
+                 if (!output.empty()) {
+                   io.write(output);
+                 }
+               };
+
   terminal.clear();
   terminal.draw_text(0, 0, U"fkcpp editor - Ctrl+Q or ESC to quit");
-  editor.render();  // paints Canvas rows (interim: still flushes via Terminal)
+  editor.render();  // paints Canvas rows only (pure desired state)
   editor.focus();
-  terminal.render();
+  flush();
 
   // The event loop is NEVER left (design doc §13): exit is requested through
   // io, and get_events() terminates the process from inside once the queues
@@ -77,7 +87,7 @@ int main() {
           // request exit. The loop keeps pumping; termination happens inside
           // a later get_events().
           editor.blur();
-          terminal.render();
+          flush();  // emit the cursor-hide diff BEFORE queueing the summary
           std::string result = unicode::encode(editor.text());
           io.write("\n=== Editor closed ===\n");
           io.write("Final text: " + result);
@@ -93,6 +103,9 @@ int main() {
         break;
       }
     }
+
+    // Once per pass: emit whatever the key handling painted (TEDI pattern).
+    flush();
   }
   return EXIT_SUCCESS;  // unreachable: the loop is never left (design §13)
 }

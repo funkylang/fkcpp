@@ -145,7 +145,10 @@ std::vector<std::pair<int, std::u32string> > EditWindow::layout() const {
 }
 
 void EditWindow::render() {
-  // Use Canvas-based rendering instead of manual escape sequences
+  // Pure Canvas painting: this widget writes desired-state cells and the
+  // cursor position ONLY — it never touches io or flushes (design doc §12).
+  // The application decides when to emit: terminal.update() produces the
+  // diff string and the app writes it through its own io-object.
   auto new_layout = layout();
 
   // Clear the ENTIRE visible area (not just column 0)
@@ -164,9 +167,6 @@ void EditWindow::render() {
   int crow = cursor_row();
   int ccol = cursor_col();
   term_->set_cursor(ccol - 1, crow - 1);  // Convert to 0-based
-
-  // Now flush via Terminal's render (compares canvas vs current_buffer)
-  term_->render();
 }
 
 void EditWindow::focus() {

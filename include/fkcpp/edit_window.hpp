@@ -23,10 +23,12 @@ class EditWindow {
     // Key handling - returns true if document/cursor changed
     bool handle_key(const KeyEvent* key);
 
-    // Rendering - updates only changed rows (flicker-free)
+    // Rendering - paints the Canvas only (pure desired state, design doc
+    // §12); the app emits via Terminal::update() + io.write()
     void render();
 
-    // Cursor control (shows/hides real terminal cursor)
+    // Cursor control (desired-state flags; update() emits the visibility
+    // change — no direct io here)
     void focus();
     void blur();
 

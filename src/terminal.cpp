@@ -162,8 +162,8 @@ void Terminal::write_direct(const std::string& data) {
   }
 }
 
-void Terminal::render() {
-  // Initialize current_buffer on first render (sentinel forces full redraw)
+std::string Terminal::update() {
+  // Initialize current_buffer on first update (sentinel forces full redraw)
   if (!buffer_initialized_) {
     init_current_buffer();
   }
@@ -394,10 +394,7 @@ void Terminal::render() {
   hw_draw_colour_ = current_draw_colour;
   hw_clear_colour_ = current_clear_colour;
 
-  std::string out = output.str();
-  if (!out.empty()) {
-    write_direct(out);
-  }
+  return output.str();
 }
 
 bool Terminal::is_input_terminal() const {

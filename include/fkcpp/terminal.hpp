@@ -36,17 +36,18 @@ std::optional<TerminalSize> query_terminal_size(const file_descriptor& fd);
 //
 // Design doc §12-13 (fkcpp-terminal-design.md): the application is in full
 // control of io — the Terminal holds NO io-object reference. Content flows
-// through pure state (draw on the Canvas; render() emits the diff), while
-// device transitions happen in initialize()/finalize(): raw mode via posix
-// termios, setup/teardown escapes via DIRECT io (immediate posix writes) on
-// the fds given at initialize. The terminal registers itself with io as a
-// resource so the exit protocol finalizes it (design doc §13).
+// through pure state (draw on the Canvas; update() returns the diff as a
+// string the app writes through io), while device transitions happen in
+// initialize()/finalize(): raw mode via posix termios, setup/teardown escapes
+// via DIRECT io (immediate posix writes) on the fds given at initialize. The
+// terminal registers itself with io as a resource so the exit protocol
+// finalizes it (design doc §13).
 //
 // Usage pattern (design doc §12.2):
 //   io::IoObject io;              // app owns io — event loop + content writes
 //   term::Terminal terminal;      // pure state: no size, no buffers yet
 //   terminal.initialize(io);      // self size-query, raw mode, setup escapes; throws
-//   ... draw on the Canvas; terminal.render(); ...
+//   ... draw on the Canvas; io.write(terminal.update()); ...
 //   terminal.finalize();          // restore the physical terminal; object survives
 class Terminal : public Canvas, public io::resource {
   public:
@@ -82,13 +83,14 @@ class Terminal : public Canvas, public io::resource {
     // when never finalized through io.
     void finalize() override;
 
-    // Render: diff the Canvas desired state against the current_buffer_
-    // tracking and emit the escape stream via direct io on output_fd_.
-    // INTERIM SHAPE: step B of the implementation plan makes this pure —
-    // update() returns the string and the content path loses all io.
-    void render();
+    // Update: diff the Canvas desired state against the current_buffer_
+    // tracking and RETURN the escape stream as a string. Pure state — the
+    // content path touches no io; the app writes the returned string through
+    // its own io-object (queued, never direct — design doc §12). An empty
+    // string means nothing changed: skip the write.
+    std::string update();
 
-    // Cursor visibility (desired state; render emits the change).
+    // Cursor visibility (desired state; update() emits the change).
     void show_cursor();
     void hide_cursor();
 
@@ -104,14 +106,14 @@ class Terminal : public Canvas, public io::resource {
     file_descriptor output_fd_;
 
     // Two-buffer rendering: current_buffer_ tracks what's actually on screen.
-    // render() compares this against the Canvas base (desired state) and emits
-    // only the differences as escape sequences.
+    // update() compares this against the Canvas base (desired state) and
+    // returns only the differences as escape sequences.
     std::vector<Cell> current_buffer_;
     bool buffer_initialized_ = false;
 
-    // Hardware cursor/colour tracking across renders — the C++ equivalent of
+    // Hardware cursor/colour tracking across updates — the C++ equivalent of
     // what Funky's current_buffer stores (cursor_x_of, cursor_y_of,
-    // draw_colour_of, clear_colour_of, cursor_is_visible_of). render() resumes
+    // draw_colour_of, clear_colour_of, cursor_is_visible_of). update() resumes
     // from these and commits its final state back at the end ($finish /
     // update_current_buffer, terminal.fky:1277-1317).
     int hw_cursor_x_ = -1;                 // -1 = undefined (Funky is_undefined)
@@ -123,7 +125,7 @@ class Terminal : public Canvas, public io::resource {
                                                 // cursor_colour.is_undefined)
 
     // Desired cursor visibility (Funky: cursor_is_visible_of(terminal)).
-    // show_cursor()/hide_cursor() set this; render() emits the change.
+    // show_cursor()/hide_cursor() set this; update() emits the change.
     bool cursor_visible_ = true;
 
     // Raw-mode device state (restored on finalization).
@@ -133,9 +135,9 @@ class Terminal : public Canvas, public io::resource {
     bool initialized_ = false;
 
     // Direct io channel (design doc §13.2): immediate posix write on
-    // output_fd_. Used by initialize/finalize for device-transition escapes;
-    // render() uses it too in the interim shape until step B makes content
-    // pure (update() returns a string).
+    // output_fd_. Used ONLY by initialize/finalize for device-transition
+    // escapes — content output is queued through the app's io-object and
+    // never touches this path.
     void write_direct(const std::string& data);
 
     // Raw mode: enter saves the original attributes and throws on failure;
