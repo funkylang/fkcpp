@@ -10,6 +10,7 @@
 #include <fcntl.h>
 #include <sys/ioctl.h>
 #include <sys/select.h>
+#include <sys/stat.h>  // mode_t (open modes, umask)
 #include <termios.h>
 #include <unistd.h>
 
@@ -194,6 +195,40 @@ file_descriptor dup2(file_descriptor old_fd, file_descriptor new_fd) {
     throw_errno("dup2");
   }
   return file_descriptor(result);
+}
+
+std::int64_t lseek(const file_descriptor &fd_in, std::int64_t offset,
+                   seek_origin origin) {
+  int whence = SEEK_SET;  // all enumerators are covered below; the initial
+                          // value keeps -Wmaybe-uninitialized quiet
+  switch (origin) {
+    case seek_origin::set:
+      whence = SEEK_SET;
+      break;
+    case seek_origin::current:
+      whence = SEEK_CUR;
+      break;
+    case seek_origin::end:
+      whence = SEEK_END;
+      break;
+  }
+  const off_t result = ::lseek(fd_in.raw(), static_cast<off_t>(offset), whence);
+  if (result == static_cast<off_t>(-1)) {
+    throw_errno("lseek");
+  }
+  return static_cast<std::int64_t>(result);
+}
+
+void fsync(const file_descriptor &fd_in) {
+  if (::fsync(fd_in.raw()) != 0) {
+    throw_errno("fsync");
+  }
+}
+
+unsigned int umask(unsigned int new_mask) {
+  // POSIX: umask always SETS the mask and returns the old one — there is
+  // no query-only form; the header documents this for callers.
+  return static_cast<unsigned int>(::umask(static_cast<mode_t>(new_mask)));
 }
 
 // =============================================================================

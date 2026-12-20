@@ -220,6 +220,161 @@ void append_file_locked(const std::string &path, std::string_view data) {
 }
 
 // =============================================================================
+// File metadata (stat)
+// =============================================================================
+
+namespace {
+
+// Map the S_IF* bits of st_mode to a semantic file type (Funky parity:
+// st_mode >> 12 → DT_* constants).
+file_type file_type_of(mode_t mode) {
+  if (S_ISREG(mode)) {
+    return file_type::regular_file;
+  } else if (S_ISDIR(mode)) {
+    return file_type::directory;
+  } else if (S_ISCHR(mode)) {
+    return file_type::character_device;
+  } else if (S_ISBLK(mode)) {
+    return file_type::block_device;
+  } else if (S_ISFIFO(mode)) {
+    return file_type::named_pipe;
+  } else if (S_ISLNK(mode)) {
+    return file_type::symbolic_link;
+  } else if (S_ISSOCK(mode)) {
+    return file_type::socket;
+  } else {
+    return file_type::unknown;
+  }
+}
+
+// timespec → system_clock time point (seconds + nanoseconds).
+std::chrono::system_clock::time_point time_point_of(
+    const struct timespec &stamp) {
+  return std::chrono::system_clock::from_time_t(stamp.tv_sec) +
+         std::chrono::nanoseconds(stamp.tv_nsec);
+}
+
+// Fill the file_info from a stat buffer — the single field mapping for
+// both stat() and fstat().
+file_info file_info_of(const struct stat &info) {
+  file_info result;
+  result.device_id = static_cast<uint64_t>(info.st_dev);
+  result.inode_number = static_cast<uint64_t>(info.st_ino);
+  result.type = file_type_of(info.st_mode);
+  result.mode = static_cast<unsigned int>(info.st_mode & 07777);
+  result.link_count = static_cast<uint64_t>(info.st_nlink);
+  result.owner_user_id = static_cast<uint32_t>(info.st_uid);
+  result.group_id = static_cast<uint32_t>(info.st_gid);
+  result.root_device = static_cast<uint64_t>(info.st_rdev);
+  result.size_in_bytes = static_cast<int64_t>(info.st_size);
+  result.block_size = static_cast<int64_t>(info.st_blksize);
+  result.block_count = static_cast<int64_t>(info.st_blocks);
+  result.access_time = time_point_of(info.st_atim);
+  result.modification_time = time_point_of(info.st_mtim);
+  result.status_change_time = time_point_of(info.st_ctim);
+  return result;
+}
+
+}  // namespace
+
+file_info stat(const std::string &path) {
+  struct stat info {};
+  if (::stat(path.c_str(), &info) != 0) {
+    throw_errno("stat");
+  }
+  return file_info_of(info);
+}
+
+file_info fstat(const file_descriptor &fd) {
+  struct stat info {};
+  if (::fstat(fd.raw(), &info) != 0) {
+    throw_errno("fstat");
+  }
+  return file_info_of(info);
+}
+
+bool accessible(const std::string &path, access_mode modes) {
+  // access() fails exactly when a requested mode is denied (or the path is
+  // unreachable) — the boolean IS the semantic answer; no throw (the
+  // file_exists precedent: false on any stat error).
+  return ::access(path.c_str(), static_cast<int>(modes)) == 0;
+}
+
+std::string getcwd() {
+  std::vector<char> buffer(1024);  // Funky's starting size for its static buf
+  for (;;) {
+    if (::getcwd(buffer.data(), buffer.size()) != nullptr) {
+      return std::string(buffer.data());
+    }
+    if (errno != ERANGE) {
+      throw_errno("getcwd");
+    }
+    buffer.resize(buffer.size() * 2);  // path did not fit: grow and retry
+                                       // (Funky's getcwd ERANGE pattern)
+  }
+}
+
+void chdir(const std::string &path) {
+  if (::chdir(path.c_str()) != 0) {
+    throw_errno("chdir");
+  }
+}
+
+std::string realpath(const std::string &path) {
+  // The nullptr resolved-buffer form allocates as needed on all target
+  // platforms (GNU/BSD/macOS/Cygwin — Funky relies on the same extension).
+  char *allocated_result = ::realpath(path.c_str(), nullptr);
+  if (allocated_result == nullptr) {
+    throw_errno("realpath");
+  }
+  std::string result(allocated_result);
+  free(allocated_result);
+  return result;
+}
+
+void mkdir(const std::string &path, unsigned int mode) {
+  if (::mkdir(path.c_str(), static_cast<mode_t>(mode)) != 0) {
+    throw_errno("mkdir");
+  }
+}
+
+void rmdir(const std::string &path) {
+  if (::rmdir(path.c_str()) != 0) {
+    throw_errno("rmdir");
+  }
+}
+
+void rename(const std::string &old_path, const std::string &new_path) {
+  if (::rename(old_path.c_str(), new_path.c_str()) != 0) {
+    throw_errno("rename");
+  }
+}
+
+void unlink(const std::string &path) {
+  if (::unlink(path.c_str()) != 0) {
+    throw_errno("unlink");
+  }
+}
+
+void link(const std::string &old_path, const std::string &new_path) {
+  if (::link(old_path.c_str(), new_path.c_str()) != 0) {
+    throw_errno("link");
+  }
+}
+
+void mkfifo(const std::string &path, unsigned int mode) {
+  if (::mkfifo(path.c_str(), static_cast<mode_t>(mode)) != 0) {
+    throw_errno("mkfifo");
+  }
+}
+
+void chmod(const std::string &path, unsigned int mode) {
+  if (::chmod(path.c_str(), static_cast<mode_t>(mode)) != 0) {
+    throw_errno("chmod");
+  }
+}
+
+// =============================================================================
 // Existence and directories
 // =============================================================================
 

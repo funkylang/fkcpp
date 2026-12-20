@@ -9,6 +9,7 @@
 //
 
 #include <cstddef>
+#include <cstdint>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -151,6 +152,25 @@ file_descriptor open(const std::string &path, open_option options,
 
 // Duplicate old_fd to new_fd. Throws on real error.
 file_descriptor dup2(file_descriptor old_fd, file_descriptor new_fd);
+
+// Seek origins for lseek (the semantic forms of SEEK_SET/SEEK_CUR/SEEK_END).
+enum class seek_origin { set, current, end };
+
+// Move the file offset of fd and return the NEW offset from the start of
+// the file. Throws posix_error on failure (Funky's std::lseek).
+std::int64_t lseek(const file_descriptor &fd, std::int64_t offset,
+                   seek_origin origin);
+
+// Flush a file's in-core state to stable storage (Funky's std::fsync).
+// Throws posix_error on failure. save_file_atomic already relies on this
+// internally; it is exposed here for apps managing their own descriptors.
+void fsync(const file_descriptor &fd);
+
+// Set the process's file-mode creation mask and return the PREVIOUS mask.
+// Process-global state: POSIX umask has no query-only form (setting IS the
+// call), so use it once at startup, before creating files. Funky's
+// std::umask counterpart.
+unsigned int umask(unsigned int new_mask);
 
 // =============================================================================
 // Waiting (portable: pselect-based, no epoll/kqueue)

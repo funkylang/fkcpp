@@ -8,6 +8,8 @@
 #include <fkcpp/posix.hpp>
 
 #include <cmath>
+#include <cerrno>
+#include <cstdio>
 #include <cstring>
 #include <fcntl.h>
 #include <unistd.h>
@@ -210,6 +212,57 @@ void test_terminal_size() {
 }
 
 // ---------------------------------------------------------------------------
+void test_seek_fsync_umask() {
+  const std::string path = "/tmp/fkcpp_test_posix_seek.txt";
+  const auto write_fd =
+      fkcpp::posix::open(path, fkcpp::posix::open_option::write_only |
+                                   fkcpp::posix::open_option::create |
+                                   fkcpp::posix::open_option::truncate);
+  const std::size_t written = fkcpp::posix::write(write_fd, "0123456789", 10);
+  check(written == 10, "fixture file written");
+
+  bool fsync_ok = true;
+  try {
+    fkcpp::posix::fsync(write_fd);
+  } catch (const fkcpp::posix::posix_error &) {
+    fsync_ok = false;
+  }
+  check(fsync_ok, "fsync succeeds on a valid descriptor");
+  fkcpp::posix::close(write_fd);
+
+  const auto read_fd =
+      fkcpp::posix::open(path, fkcpp::posix::open_option::read_only);
+  check(fkcpp::posix::lseek(read_fd, 4, fkcpp::posix::seek_origin::set) == 4,
+        "lseek SEEK_SET returns the new offset");
+  char character = '?';
+  const std::size_t read_count = fkcpp::posix::read(read_fd, &character, 1);
+  check(read_count == 1 && character == '4',
+        "reads start at the sought offset");
+  check(
+      fkcpp::posix::lseek(read_fd, 2, fkcpp::posix::seek_origin::current) == 7,
+      "lseek SEEK_CUR advances from the current offset");
+  check(fkcpp::posix::lseek(read_fd, -1, fkcpp::posix::seek_origin::end) == 9,
+        "lseek SEEK_END measures from the end");
+  fkcpp::posix::close(read_fd);
+
+  bool threw_with_bad_fd = false;
+  try {
+    fkcpp::posix::lseek(file_descriptor(-1), 0, fkcpp::posix::seek_origin::set);
+  } catch (const fkcpp::posix::posix_error &e) {
+    threw_with_bad_fd = e.error_code() == EBADF;
+  }
+  check(threw_with_bad_fd, "lseek on an invalid descriptor throws EBADF");
+
+  // umask: setting returns the previous mask; restore it right away —
+  // process-global state must not leak into other tests.
+  const unsigned int previous_mask = fkcpp::posix::umask(0022);
+  const unsigned int restored_mask = fkcpp::posix::umask(previous_mask);
+  check(restored_mask == 0022, "umask returns the previous mask");
+
+  std::remove(path.c_str());
+}
+
+// ---------------------------------------------------------------------------
 
 }  // namespace
 
@@ -223,6 +276,7 @@ int main() {
   test_terminal_attribute_accessors();
   test_terminal_attributes();
   test_terminal_size();
+  test_seek_fsync_umask();
 
   if (failures == 0) {
     std::cout << "\nall posix tests passed\n";

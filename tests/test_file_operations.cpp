@@ -247,6 +247,228 @@ void test_existence_and_directories() {
 }
 
 // ---------------------------------------------------------------------------
+void test_file_metadata() {
+  const std::string path = workspace_path("metadata.txt");
+  fkcpp::posix::save_file(path, "0123456789");
+
+  const auto info = fkcpp::posix::stat(path);
+  check(info.type == fkcpp::posix::file_type::regular_file,
+        "stat reports a regular file");
+  check(info.size_in_bytes == 10, "size_in_bytes matches the content length");
+  check((info.mode & 0400) != 0, "owner read bit present in mode");
+  check(info.link_count >= 1, "link_count at least 1");
+  const auto seconds_since_modification =
+      std::chrono::duration_cast<std::chrono::seconds>(
+          std::chrono::system_clock::now() - info.modification_time)
+          .count();
+  check(seconds_since_modification > -60 && seconds_since_modification < 60,
+        "modification_time is recent (within a minute)");
+
+  const auto dir_info = fkcpp::posix::stat(workspace_directory);
+  check(dir_info.type == fkcpp::posix::file_type::directory,
+        "stat reports the workspace as a directory");
+
+  // fstat agrees with stat on the same inode.
+  const auto fd =
+      fkcpp::posix::open(path, fkcpp::posix::open_option::read_only);
+  const auto fd_info = fkcpp::posix::fstat(fd);
+  check(fd_info.inode_number == info.inode_number &&
+            fd_info.size_in_bytes == info.size_in_bytes,
+        "fstat matches stat for the same file");
+  fkcpp::posix::close(fd);
+
+  // stat FOLLOWS symbolic links (Funky std::stat parity).
+  const std::string link_path = workspace_path("metadata_link");
+  if (::symlink(path.c_str(), link_path.c_str()) == 0) {
+    const auto link_info = fkcpp::posix::stat(link_path);
+    check(link_info.type == fkcpp::posix::file_type::regular_file &&
+              link_info.inode_number == info.inode_number,
+          "stat follows the symbolic link to its target");
+  }
+
+  // Missing path: posix_error with ENOENT preserved.
+  bool threw = false;
+  int error_code = 0;
+  try {
+    fkcpp::posix::stat(workspace_directory + "/does_not_exist.txt");
+  } catch (const posix_error &e) {
+    threw = true;
+    error_code = e.error_code();
+  }
+  check(threw && error_code == ENOENT,
+        "missing path throws posix_error with ENOENT");
+}
+
+// ---------------------------------------------------------------------------
+void test_access_checks() {
+  using fkcpp::posix::access_mode;
+
+  const std::string rw_path = workspace_path("access_rw.txt");
+  fkcpp::posix::save_file(rw_path, "content");
+
+  check(fkcpp::posix::accessible(rw_path, access_mode::existence),
+        "existing file: existence granted");
+  check(fkcpp::posix::accessible(rw_path, access_mode::read),
+        "existing file: read granted");
+  check(
+      fkcpp::posix::accessible(rw_path, access_mode::read | access_mode::write),
+      "combined modes: all granted -> true");
+
+  // Read-only file: write denied, read still granted.
+  ::chmod(rw_path.c_str(), 0444);
+  check(!fkcpp::posix::accessible(rw_path, access_mode::write),
+        "read-only file: write denied");
+  check(fkcpp::posix::accessible(rw_path, access_mode::read),
+        "read-only file: read still granted");
+
+  // Execute bit semantics (file without +x).
+  check(!fkcpp::posix::accessible(rw_path, access_mode::execute),
+        "non-executable file: execute denied");
+  ::chmod(rw_path.c_str(), 0755);
+  check(fkcpp::posix::accessible(rw_path, access_mode::execute),
+        "+x file: execute granted");
+
+  // Directory search permission.
+  check(fkcpp::posix::accessible(workspace_directory, access_mode::execute),
+        "searchable directory: execute granted");
+
+  // Missing path: the negative answer, no throw (file_exists precedent).
+  check(!fkcpp::posix::accessible(workspace_directory + "/no_such_file",
+                                  access_mode::existence),
+        "missing path: existence denied without throwing");
+}
+
+// ---------------------------------------------------------------------------
+void test_current_directory_and_paths() {
+  const std::string original_directory = fkcpp::posix::getcwd();
+  check(!original_directory.empty() && original_directory[0] == '/',
+        "getcwd returns an absolute path");
+
+  fkcpp::posix::chdir(workspace_directory);
+  check(fkcpp::posix::getcwd() == fkcpp::posix::realpath(workspace_directory),
+        "chdir moves the working directory");
+
+  // realpath resolves a symbolic link to its canonical target.
+  const std::string target = workspace_path("realpath_target.txt");
+  fkcpp::posix::save_file(target, "x");
+  const std::string link = workspace_path("realpath_link");
+  check(::symlink(target.c_str(), link.c_str()) == 0,
+        "symlink fixture created");
+  check(fkcpp::posix::realpath(link) == fkcpp::posix::realpath(target),
+        "realpath resolves a symlink to its target");
+
+  // Relative names resolve against the (now changed) working directory.
+  check(fkcpp::posix::realpath("realpath_target.txt") ==
+            fkcpp::posix::realpath(target),
+        "realpath resolves relative names against the working directory");
+
+  bool threw = false;
+  int error_code = 0;
+  try {
+    fkcpp::posix::chdir(workspace_directory + "/no_such_dir");
+  } catch (const posix_error &e) {
+    threw = true;
+    error_code = e.error_code();
+  }
+  check(threw && error_code == ENOENT, "chdir to missing path throws ENOENT");
+
+  threw = false;
+  error_code = 0;
+  try {
+    fkcpp::posix::realpath(workspace_directory + "/no_such_file");
+  } catch (const posix_error &e) {
+    threw = true;
+    error_code = e.error_code();
+  }
+  check(threw && error_code == ENOENT,
+        "realpath of missing path throws ENOENT");
+
+  fkcpp::posix::chdir(original_directory);  // restore the process CWD
+}
+
+// ---------------------------------------------------------------------------
+void test_filesystem_operations() {
+  // mkdir + type check; rmdir removes it again (the test cleans up after
+  // itself so the workspace stays tidy).
+  const std::string new_dir = workspace_directory + "/fs_ops_dir";
+  fkcpp::posix::mkdir(new_dir, 0755);
+  check(fkcpp::posix::stat(new_dir).type == fkcpp::posix::file_type::directory,
+        "mkdir creates a directory");
+
+  bool threw = false;
+  try {
+    fkcpp::posix::mkdir(new_dir);  // already exists
+  } catch (const posix_error &e) {
+    threw = e.error_code() == EEXIST;
+  }
+  check(threw, "mkdir on an existing path throws EEXIST");
+
+  // rename moves the file.
+  const std::string source = workspace_path("rename_source.txt");
+  fkcpp::posix::save_file(source, "movable");
+  const std::string destination = workspace_path("rename_destination.txt");
+  fkcpp::posix::rename(source, destination);
+  check(!fkcpp::posix::file_exists(source) &&
+            fkcpp::posix::load_file(destination) == "movable",
+        "rename moves the file content");
+
+  // unlink removes; a second unlink reports ENOENT.
+  fkcpp::posix::unlink(destination);
+  check(!fkcpp::posix::file_exists(destination), "unlink removes the file");
+  threw = false;
+  try {
+    fkcpp::posix::unlink(destination);
+  } catch (const posix_error &e) {
+    threw = e.error_code() == ENOENT;
+  }
+  check(threw, "unlink on a missing path throws ENOENT");
+
+  // A hard link shares the inode; removing one name leaves the other.
+  const std::string original = workspace_path("hardlink_original.txt");
+  fkcpp::posix::save_file(original, "shared");
+  const std::string duplicate = workspace_path("hardlink_duplicate.txt");
+  fkcpp::posix::link(original, duplicate);
+  check(fkcpp::posix::stat(original).inode_number ==
+                fkcpp::posix::stat(duplicate).inode_number &&
+            fkcpp::posix::stat(original).link_count == 2,
+        "hard link shares the inode (link_count 2)");
+  fkcpp::posix::unlink(duplicate);
+  check(fkcpp::posix::file_exists(original),
+        "the original survives removal of its link");
+
+  // mkfifo creates a named pipe.
+  const std::string fifo = workspace_path("test_fifo");
+  fkcpp::posix::mkfifo(fifo, 0644);
+  check(fkcpp::posix::stat(fifo).type == fkcpp::posix::file_type::named_pipe,
+        "mkfifo creates a named pipe");
+
+  // chmod changes the permission bits.
+  const std::string mode_target = workspace_path("chmod_target.txt");
+  fkcpp::posix::save_file(mode_target, "x");
+  fkcpp::posix::chmod(mode_target, 0600);
+  check((fkcpp::posix::stat(mode_target).mode & 0777) == 0600,
+        "chmod sets the permission bits");
+
+  // rmdir removes an EMPTY directory only.
+  fkcpp::posix::rmdir(new_dir);
+  check(!fkcpp::posix::file_exists(new_dir),
+        "rmdir removes an empty directory");
+
+  fkcpp::posix::mkdir(new_dir, 0755);
+  const std::string inner_file = new_dir + "/inner.txt";
+  fkcpp::posix::save_file(inner_file, "x");
+  threw = false;
+  try {
+    fkcpp::posix::rmdir(new_dir);  // not empty
+  } catch (const posix_error &e) {
+    threw = e.error_code() == ENOTEMPTY;
+  }
+  check(threw, "rmdir on a non-empty directory throws ENOTEMPTY");
+  fkcpp::posix::unlink(inner_file);
+  fkcpp::posix::rmdir(new_dir);  // clean up after ourselves
+}
+
+// ---------------------------------------------------------------------------
 void test_locking() {
   const std::string path = workspace_path("locktarget.txt");
   fkcpp::posix::save_file(path, "locked content");
@@ -316,6 +538,10 @@ int main() {
   test_save_file_atomic();
   test_append();
   test_existence_and_directories();
+  test_file_metadata();
+  test_access_checks();
+  test_current_directory_and_paths();
+  test_filesystem_operations();
   test_locking();
   test_sleep();
 
