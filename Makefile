@@ -134,6 +134,14 @@ build/test_unicode: tests/test_unicode.cpp build/libfkcpp-io.so build/libfkcpp-t
 	$(CXX) $(CXXFLAGS) -o $@ $< -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LIBS) \
 	  $(RPATH_OPTIONS) $(LDFLAGS) $(LIBS)
 
+.PHONY: test_terminal
+test_terminal: build/test_terminal
+	./build/test_terminal
+
+build/test_terminal: tests/test_terminal.cpp build/libfkcpp-io.so build/libfkcpp-term.so | build
+	$(CXX) $(CXXFLAGS) -o $@ $< -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LIBS) \
+	  $(RPATH_OPTIONS) $(LDFLAGS) $(LIBS)
+
 .PHONY: test_exit
 test_exit: build/test_exit
 	./build/test_exit
@@ -199,7 +207,7 @@ build/difftest_editor: examples/difftest_editor.cpp \
 	  $(RPATH_OPTIONS) $(LDFLAGS) $(LIBS)
 
 .PHONY: test
-test: test_posix test_file_operations test_io test_events test_unicode test_exit
+test: test_posix test_file_operations test_io test_events test_unicode test_terminal test_exit
 
 
 .PHONY: install

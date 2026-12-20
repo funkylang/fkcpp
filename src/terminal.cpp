@@ -51,6 +51,29 @@ void resolve_size(const file_descriptor &fd, int &width_out, int &height_out) {
   }
 }
 
+// SGR on/off code pairs for every text attribute — Funky's toggle-pair
+// emission (terminal.fky:1137-1190) extended to the full attribute set
+// (design doc fkcpp-wm §B.1). dim shares its off-code with bold: SGR 22
+// means "normal intensity" on xterm-family terminals, a terminal quirk we
+// document rather than paper over.
+struct sgr_attribute_pair {
+  uint16_t attribute_bit;
+  int on_code;
+  int off_code;
+};
+
+constexpr sgr_attribute_pair text_attribute_sgr_pairs[] = {
+    {static_cast<uint16_t>(text_attribute::bold), 1, 22},
+    {static_cast<uint16_t>(text_attribute::dim), 2, 22},
+    {static_cast<uint16_t>(text_attribute::italic), 3, 23},
+    {static_cast<uint16_t>(text_attribute::underline), 4, 24},
+    {static_cast<uint16_t>(text_attribute::blink), 5, 25},
+    {static_cast<uint16_t>(text_attribute::reverse), 7, 27},
+    {static_cast<uint16_t>(text_attribute::conceal), 8, 28},
+    {static_cast<uint16_t>(text_attribute::strikethrough), 9, 29},
+    {static_cast<uint16_t>(text_attribute::overline), 53, 55},
+};
+
 }  // namespace
 
 std::optional<TerminalSize> query_terminal_size(const file_descriptor &fd) {
@@ -118,6 +141,11 @@ void Terminal::initialize(io::IoObject &io, const file_descriptor &new_input_fd,
   write_direct("\x1b[2J\x1b[H\x1b[0m");
   write_direct("\x1b[33s");
   write_direct("\x1b[?25h");
+
+  // The escapes above established a fully reset device — bring the tracking
+  // state in line so the first update() re-emits colours/attributes that a
+  // previous session's tracking would otherwise consider already set.
+  reset_hardware_tracking();
 
   // Register LAST: the transient io reference is used only for this call and
   // never stored (no object holds an io reference; design doc §12 ruling 1).
@@ -187,6 +215,7 @@ std::string Terminal::update() {
   int current_row = hw_cursor_row;
   uint32_t current_draw_colour = hw_draw_colour;  // INVALID_COLOUR sentinel
   uint32_t current_clear_colour = hw_clear_colour;
+  int current_text_attributes = hw_text_attributes;  // -1 = undefined
 
   // Funky move_to (terminal.fky:1054-1119): relative arrows when one
   // coordinate is unchanged; absolute H only when both change. Relative
@@ -231,9 +260,11 @@ std::string Terminal::update() {
   };
 
   // Funky use_draw_colour (terminal.fky:1121-1192): emit SGR only when the
-  // colour actually changed. (Text attributes — bold/italic/underline/
-  // strikethrough packed into the top 8 bits in Funky — are not modelled
-  // by Cell yet.)
+  // colour actually changed. Funky packs the text attributes into the top
+  // bits of the colour word and emits them inside this function; fkcpp
+  // carries them per cell (Cell::text_attributes) and emits them through
+  // use_text_attributes below — same toggle-pair algorithm, same emission
+  // order (colours first, then attribute codes).
   auto use_draw_colour = [&](uint32_t color) {
     if (color == current_draw_colour) return;
     current_draw_colour = color;
@@ -247,6 +278,33 @@ std::string Terminal::update() {
     current_clear_colour = color;
     output << "\x1b[48;2;" << ((color >> 16) & 0xFF) << ";"
            << ((color >> 8) & 0xFF) << ";" << (color & 0xFF) << "m";
+  };
+
+  // Funky use_draw_colour's attribute logic (terminal.fky:1131-1190):
+  // with tracking UNDEFINED the terminal was just SGR-reset (initialize),
+  // so only the on-codes of the set attributes are emitted; afterwards
+  // every difference gets its toggle pair (on-code when set, off-code
+  // when cleared) — never a blanket reset (the colour-inversion lesson).
+  auto use_text_attributes = [&](uint16_t attributes) {
+    if (current_text_attributes < 0) {
+      for (const auto &pair : text_attribute_sgr_pairs) {
+        if ((attributes & pair.attribute_bit) != 0) {
+          output << "\x1b[" << pair.on_code << "m";
+        }
+      }
+    } else {
+      const int previous_attributes = current_text_attributes;
+      for (const auto &pair : text_attribute_sgr_pairs) {
+        const bool now_set = (attributes & pair.attribute_bit) != 0;
+        const bool was_set = (previous_attributes & pair.attribute_bit) != 0;
+        if (now_set && !was_set) {
+          output << "\x1b[" << pair.on_code << "m";
+        } else if (!now_set && was_set) {
+          output << "\x1b[" << pair.off_code << "m";
+        }
+      }
+    }
+    current_text_attributes = attributes;
   };
 
   // Funky emit_character (terminal.fky:1259-1275): width-aware; a wide
@@ -315,9 +373,15 @@ std::string Terminal::update() {
       // Move cursor to this position
       move_to(column, row);
 
-      // Emit colors if changed
-      use_draw_colour(new_cell.fg_color);
-      use_clear_colour(new_cell.bg_color);
+      // Emit colours if changed — reverse swaps fg/bg at emission time
+      // (cells keep their semantic colours; the terminal applies the
+      // effect), then the attribute toggle pairs. The CSI K trailing-clear
+      // branch above needs no swap: cleared regions carry no glyphs.
+      const bool reversed =
+          has_attribute(new_cell.text_attributes, text_attribute::reverse);
+      use_draw_colour(reversed ? new_cell.bg_color : new_cell.fg_color);
+      use_clear_colour(reversed ? new_cell.fg_color : new_cell.bg_color);
+      use_text_attributes(new_cell.text_attributes);
 
       // Emit character (UTF-8 encoded, width-aware)
       emit_character(new_cell.character);
@@ -386,6 +450,7 @@ std::string Terminal::update() {
   hw_cursor_row = current_row;
   hw_draw_colour = current_draw_colour;
   hw_clear_colour = current_clear_colour;
+  hw_text_attributes = current_text_attributes;
 
   return output.str();
 }

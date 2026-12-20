@@ -34,30 +34,34 @@ std::string bg_color(uint32_t color) {
   return result;
 }
 
-std::string attributes(TextAttr attr) {
-  if (attr == TextAttr::NORMAL) {
+std::string attributes(text_attribute attr) {
+  const uint16_t mask = static_cast<uint16_t>(attr);
+  if (mask == 0) {
     return std::string(RESET);
   }
 
   std::string result = "\x1b[";
   bool first = true;
 
-  // Map each attribute to its escape code
-  auto add_attr = [&result, &first, attr](uint8_t code, TextAttr test) {
-    uint8_t attr_value = static_cast<uint8_t>(attr);
-    uint8_t test_value = static_cast<uint8_t>(test);
-
-    if ((attr_value & test_value) == test_value) {
+  // Map each attribute to its SGR on-code (the full set; off-codes are
+  // the business of Terminal::update's toggle-pair emission).
+  auto add_attr = [&result, &first, mask](uint16_t code, text_attribute test) {
+    if ((mask & static_cast<uint16_t>(test)) != 0) {
       if (!first) result += ";";
       result += std::to_string(code);
       first = false;
     }
   };
 
-  add_attr(1, TextAttr::BOLD);           // Bold
-  add_attr(3, TextAttr::ITALIC);         // Italic
-  add_attr(4, TextAttr::UNDERLINE);      // Underline
-  add_attr(9, TextAttr::STRIKETHROUGH);  // Strikethrough
+  add_attr(1, text_attribute::bold);           // Bold
+  add_attr(2, text_attribute::dim);            // Dim/faint
+  add_attr(3, text_attribute::italic);         // Italic
+  add_attr(4, text_attribute::underline);      // Underline
+  add_attr(5, text_attribute::blink);          // Blink
+  add_attr(7, text_attribute::reverse);        // Reverse video
+  add_attr(8, text_attribute::conceal);        // Conceal
+  add_attr(9, text_attribute::strikethrough);  // Strikethrough
+  add_attr(53, text_attribute::overline);      // Overline
 
   result += "m";
   return result;

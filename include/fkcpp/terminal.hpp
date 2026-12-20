@@ -124,6 +124,11 @@ class Terminal : public Canvas, public io::resource {
   int hw_cursor_row = -1;
   uint32_t hw_draw_colour = 0xFFFFFFFF;  // INVALID_COLOUR sentinel
   uint32_t hw_clear_colour = 0xFFFFFFFF;
+  // Text-attribute mask last emitted (design doc fkcpp-wm B.1). -1 =
+  // undefined: initialize's SGR reset means nothing is known set, so the
+  // first emission sends on-codes only — Funky's INVALID_COLOUR branch
+  // (terminal.fky:1131-1145).
+  int hw_text_attributes = -1;
   bool hw_cursor_visible = true;             // visibility as last emitted
   std::optional<uint32_t> hw_cursor_colour;  // nullopt = default (Funky
                                              // cursor_colour.is_undefined)
@@ -157,6 +162,23 @@ class Terminal : public Canvas, public io::resource {
     const Cell sentinel{static_cast<char32_t>(0xFFFFFFFFu), 0, 0};
     current_buffer.assign(size, sentinel);
     buffer_initialized = true;
+  }
+
+  // Reset the hardware tracking to "unknown" — called by initialize() after
+  // its setup escapes (\x1b[2J\x1b[H\x1b[0m + cursor show) put the device
+  // into exactly this state: default colours/attributes, cursor visible.
+  // Without it, a RE-initialized Terminal would skip emitting colours and
+  // attributes that happen to match the previous session's tracking while
+  // the physical terminal shows defaults (the clean-slate contract, design
+  // doc fkcpp-wm §B.1).
+  void reset_hardware_tracking() noexcept {
+    hw_cursor_column = -1;  // -1 = undefined (forces absolute positioning)
+    hw_cursor_row = -1;
+    hw_draw_colour = 0xFFFFFFFF;  // INVALID_COLOUR sentinel
+    hw_clear_colour = 0xFFFFFFFF;
+    hw_text_attributes = -1;   // undefined: first emission sends on-codes only
+    hw_cursor_visible = true;  // \x1b[?25h was just written
+    hw_cursor_colour.reset();  // device cursor colour is at its default
   }
 };
 

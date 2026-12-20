@@ -63,21 +63,43 @@ std::string bg_color(uint32_t color);
 constexpr std::string_view RESET = "\x1b[0m";
 
 /**
- * @brief Text attributes as bit flags
+ * @brief Text attributes as bit flags (mask type: uint16_t)
+ *
+ * The complete practical SGR attribute set, each with its standard
+ * off-code pair (see Terminal::update emission). Funky's implemented four
+ * are included; the rest follow the same toggle-pair pattern. Bit values
+ * are internal — combine and test with the bitwise operators below.
  */
-enum class TextAttr : uint8_t {
-  NORMAL = 0,              // No attributes
-  BOLD = 1 << 0,           // Bold/bright text
-  ITALIC = 1 << 1,         // Italic text
-  UNDERLINE = 1 << 2,      // Underlined text
-  STRIKETHROUGH = 1 << 3,  // Strikethrough text
+enum class text_attribute : uint16_t {
+  bold = 1,       // SGR 1  (off: 22)
+  dim = 2,        // SGR 2  (off: 22 — shared with bold; see emission note)
+  italic = 4,     // SGR 3  (off: 23)
+  underline = 8,  // SGR 4  (off: 24)
+  blink = 16,     // SGR 5  (off: 25)
+  reverse = 32,   // SGR 7  (off: 27) — fg/bg swapped at emission time
+  conceal = 64,   // SGR 8  (off: 28)
+  strikethrough = 128,  // SGR 9  (off: 29)
+  overline = 256,       // SGR 53 (off: 55)
 };
+
+// Bitmask operators (the open_option pattern).
+inline constexpr text_attribute operator|(text_attribute a, text_attribute b) {
+  return static_cast<text_attribute>(static_cast<uint16_t>(a) |
+                                     static_cast<uint16_t>(b));
+}
+inline constexpr text_attribute operator&(text_attribute a, text_attribute b) {
+  return static_cast<text_attribute>(static_cast<uint16_t>(a) &
+                                     static_cast<uint16_t>(b));
+}
+inline constexpr bool has_attribute(uint16_t mask, text_attribute attribute) {
+  return (mask & static_cast<uint16_t>(attribute)) != 0;
+}
 
 /**
  * @brief Generate escape sequence for text attributes
  *
  * Combines multiple attributes into a single escape sequence.
  */
-std::string attributes(TextAttr attr);
+std::string attributes(text_attribute attr);
 
 }  // namespace fkcpp::term

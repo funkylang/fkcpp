@@ -17,6 +17,8 @@
 #include <vector>
 #include <cassert>
 
+#include <fkcpp/color.hpp>  // text_attribute for cell + drawing state
+
 namespace fkcpp::term {
 
 // Default drawing colours of a clean canvas. The clean-slate contract
@@ -26,7 +28,7 @@ namespace fkcpp::term {
 inline constexpr uint32_t DEFAULT_FG_COLOR = 0x000000;
 inline constexpr uint32_t DEFAULT_BG_COLOR = 0xFFFFFF;
 
-// A single cell in the canvas: character + colors.
+// A single cell in the canvas: character + colors + text attributes.
 //
 // EMPTY convention (ported from Funky's terminal.fky): a cell holding
 // U' ' is "empty". Empty cells are not emitted as characters; trailing
@@ -37,16 +39,24 @@ struct Cell {
   char32_t character = U' ';
   uint32_t fg_color = DEFAULT_FG_COLOR;  // RGB
   uint32_t bg_color = DEFAULT_BG_COLOR;  // RGB
+  uint16_t text_attributes = 0;          // bitmask of term::text_attribute
 
   Cell() = default;
   Cell(char32_t cell_character, uint32_t foreground, uint32_t background)
       : character(cell_character), fg_color(foreground), bg_color(background) {}
+  Cell(char32_t cell_character, uint32_t foreground, uint32_t background,
+       text_attribute cell_text_attributes)
+      : character(cell_character),
+        fg_color(foreground),
+        bg_color(background),
+        text_attributes(static_cast<uint16_t>(cell_text_attributes)) {}
 
   [[nodiscard]] bool is_empty() const noexcept { return character == U' '; }
 
   bool operator==(const Cell& other) const noexcept {
     return character == other.character && fg_color == other.fg_color &&
-           bg_color == other.bg_color;
+           bg_color == other.bg_color &&
+           text_attributes == other.text_attributes;
   }
 };
 
@@ -105,6 +115,18 @@ class Canvas {
   void set_fg_color(uint32_t rgb) noexcept { fg_color = rgb; }
   void set_bg_color(uint32_t rgb) noexcept { bg_color = rgb; }
 
+  // Current text-attribute drawing state (same pattern as the colours):
+  // set REPLACES the mask, add ORs bits in, clear resets to none. Cells
+  // born from draw_text/clear_cell carry it (the viewers' markdown/HTML/
+  // source styling runs set this before drawing).
+  void set_text_attributes(text_attribute attributes) noexcept {
+    text_attributes = static_cast<uint16_t>(attributes);
+  }
+  void add_text_attributes(text_attribute attributes) noexcept {
+    text_attributes |= static_cast<uint16_t>(attributes);
+  }
+  void clear_text_attributes() noexcept { text_attributes = 0; }
+
   // Desired cursor position (cell coordinates). update() moves the
   // hardware cursor here in its finish step.
   void set_cursor(int column, int row) noexcept {
@@ -116,20 +138,32 @@ class Canvas {
   // Single buffer: what we want the screen to be
   std::vector<Cell> cells;
 
-  // Current drawing state (colours + desired cursor position)
+  // Current drawing state (colours + text attributes + desired cursor
+  // position)
   uint32_t fg_color = DEFAULT_FG_COLOR;
   uint32_t bg_color = DEFAULT_BG_COLOR;
+  uint16_t text_attributes = 0;
   int cursor_column = 0;
   int cursor_row = 0;
 
-  // Reset the drawing settings (colours, desired cursor position) to the
-  // construction-time defaults. The cell buffer's clean state is covered by
-  // resize()/init_buffer(); this completes the clean-slate contract for
-  // re-initialization (Terminal::initialize implies clear — ruling
-  // 2026-12-19). Cursor VISIBILITY lives in Terminal, not here.
+  // A cell carrying the FULL current drawing state (colours + attributes)
+  // — the single place desired-state cells are born (clear_cell/draw_text).
+  Cell styled_cell(char32_t cell_character) const noexcept {
+    Cell cell{cell_character, fg_color, bg_color};
+    cell.text_attributes = text_attributes;
+    return cell;
+  }
+
+  // Reset the drawing settings (colours, text attributes, desired cursor
+  // position) to the construction-time defaults. The cell buffer's clean
+  // state is covered by resize()/init_buffer(); this completes the
+  // clean-slate contract for re-initialization (Terminal::initialize
+  // implies clear — ruling 2026-12-19). Cursor VISIBILITY lives in
+  // Terminal, not here.
   void reset_settings() noexcept {
     fg_color = DEFAULT_FG_COLOR;
     bg_color = DEFAULT_BG_COLOR;
+    text_attributes = 0;
     cursor_column = 0;
     cursor_row = 0;
   }

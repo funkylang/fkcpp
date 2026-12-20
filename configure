@@ -390,6 +390,7 @@ make_test_target test_file_operations tests/test_file_operations.cpp
 make_test_target test_io tests/test_io.cpp term
 make_test_target test_events tests/test_events.cpp
 make_test_target test_unicode tests/test_unicode.cpp term
+make_test_target test_terminal tests/test_terminal.cpp term
 make_test_target test_exit tests/test_exit.cpp
 make_test_target smoke_io examples/smoke_io.cpp term
 make_test_target test_char_width examples/test_char_width.cpp term
@@ -412,7 +413,7 @@ echo "${TAB}  \$(RPATH_OPTIONS) \$(LDFLAGS) \$(LIBS)"
 # ------------------------------------------------------------------ test runner
 echo
 echo '.PHONY: test'
-echo "test: test_posix test_file_operations test_io test_events test_unicode test_exit"
+echo "test: test_posix test_file_operations test_io test_events test_unicode test_terminal test_exit"
 echo
 
 # --------------------------------------------------------------------- install

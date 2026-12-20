@@ -35,7 +35,7 @@ void Canvas::clear_cell(int column, int row) {
   if (!in_bounds(column, row)) [[unlikely]]
     return;
 
-  cells[index(column, row)] = Cell{U' ', fg_color, bg_color};
+  cells[index(column, row)] = styled_cell(U' ');
 }
 
 void Canvas::clear_region(int column, int row, int region_width,
@@ -62,7 +62,7 @@ void Canvas::draw_text(int column, int row, const std::u32string& text) {
 
   int current_column = start_column;
   for (auto it = text_begin; it != text_end; ++it, ++current_column) {
-    set_cell(current_column, row, Cell{*it, fg_color, bg_color});
+    set_cell(current_column, row, styled_cell(*it));
   }
 }
 
