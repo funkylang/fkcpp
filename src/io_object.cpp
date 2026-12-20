@@ -321,6 +321,23 @@ file_descriptor IoObject::load_file(job *job, const std::string &path,
   }
 }
 
+void IoObject::load_directory(job *job, const std::string &path, bool sorted) {
+  try {
+    // POSIX has no non-blocking directory read: the listing is collected
+    // in one synchronous burst (Funky's $load_directory does the same)
+    // and only its DELIVERY is event-driven — through the ordinary job
+    // protocol, so applications never see the difference.
+    auto loaded_event = std::make_unique<directory_loaded_event>();
+    loaded_event->job_ptr = job;
+    loaded_event->entries = posix::list_directory(path, sorted);
+    queued_events.push_back(std::move(loaded_event));
+  } catch (const posix_error &e) {
+    // Same failure shape as load_file: the job gets a JOB_FAILED with
+    // the reason; the event loop is never interrupted by a throw here.
+    queue_job_failed(job, e.what());
+  }
+}
+
 void IoObject::queue_job_failed(job *job, const std::string &error) {
   auto failed_job_event = std::make_unique<job_failed_event>();
   failed_job_event->job_ptr = job;

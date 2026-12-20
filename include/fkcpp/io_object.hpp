@@ -29,9 +29,11 @@
 #include <utility>
 #include <vector>
 
-#include <fkcpp/posix.hpp>  // file_descriptor for the typed API
+#include <fkcpp/posix.hpp>            // file_descriptor for the typed API
+#include <fkcpp/file_operations.hpp>  // directory_entry for load_directory
 
 // Generated type ID headers (cryptographic hashes, computed at build time)
+#include <fkcpp/io/directory_loaded_event.h>
 #include <fkcpp/io/read_event.h>
 #include <fkcpp/io/write_completed_event.h>
 #include <fkcpp/io/write_failed_event.h>
@@ -185,6 +187,24 @@ struct job_failed_event : event {
   std::string error;
 };
 
+// A directory load completed; the collected entries travel with the event
+// (Funky parity: io/directory's JOB_COMPLETED carries the entry list —
+// io.fky's $load_directory). Directory reading CANNOT be event-driven:
+// POSIX gives DIR* no readiness semantics (read(2) on a directory fd
+// fails), so the io system collects the listing in one synchronous burst
+// and queues this event for delivery through the ordinary job protocol —
+// applications see the same request/complete shape as load_file and never
+// have to know that (Funky hides the same fact behind its job events).
+struct directory_loaded_event : event {
+  job *job_ptr;  // the job whose directory was loaded (dispatch target)
+
+  // Constructor that calls base class with this event's type
+  directory_loaded_event()
+      : event(directory_loaded_event_type), job_ptr(nullptr) {}
+
+  std::vector<posix::directory_entry> entries;
+};
+
 // A handler callback that receives events and may emit new events.
 // Following the Funky pattern: handlers can return a list of events that
 // get immediately re-dispatched (e.g., raw READ -> protocol-level events).
@@ -298,6 +318,14 @@ class IoObject {
   // owned by the io system for the lifetime of the job.
   file_descriptor load_file(job *job, const std::string &path,
                             std::size_t max_length = 0);
+
+  // Load a directory listing for `job` (Funky's io/directory parity). The
+  // entries are collected SYNCHRONOUSLY — POSIX offers no non-blocking
+  // directory read — and a directory_loaded_event carrying them is queued
+  // for delivery through the ordinary job protocol; an open/read failure
+  // queues a job_failed_event instead (never throws, like load_file).
+  // `sorted` mirrors list_directory: deterministic name order by default.
+  void load_directory(job *job, const std::string &path, bool sorted = true);
 
   // ------------------------------------------------------------------------
   // Per-fd data map (renamed for clarity)

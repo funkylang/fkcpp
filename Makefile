@@ -38,6 +38,7 @@ CXXFLAGS = $(CXXSTD) $(WARN_FLAGS) $(PIC_FLAGS) $(OPT_FLAGS) \
 
 # Type ID header generation from templates
 TYPE_ID_TEMPLATES = \
+  include/fkcpp/io/directory_loaded_event.h.template \
   include/fkcpp/io/job_completed_event.h.template \
   include/fkcpp/io/job_failed_event.h.template \
   include/fkcpp/io/key_event.h.template \

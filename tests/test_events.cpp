@@ -4,15 +4,20 @@
 //
 //  Covers: the event class hierarchy + dynamic_cast dispatch, load_file
 //  with io-side accumulation (Funky load_buffer pattern), max_length,
-//  job_failed on open error, job hashability, and the per-fd
-//  attach_data / retrieve_data / detach_data map including pointer
-//  stability.
+//  job_failed on open error, load_directory with synchronous collection
+//  delivered through the job protocol (Funky io/directory parity), job
+//  hashability, and the per-fd attach_data / retrieve_data / detach_data
+//  map including pointer stability.
 //
 
 #include <fkcpp/io_object.hpp>
 #include <fkcpp/posix.hpp>
 
+#include <sys/stat.h>  // ::mkdir for the directory fixtures
+
+#include <algorithm>
 #include <chrono>
+#include <cstdio>  // std::remove for fixture cleanup
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -58,6 +63,7 @@ struct job_outcome {
   bool failed = false;
   std::string data;
   std::string error;
+  std::vector<fkcpp::posix::directory_entry> entries;  // directory payload
   bool event_seen = false;
 };
 
@@ -84,6 +90,14 @@ job_outcome run_until_job_event(fkcpp::io::IoObject &io, fkcpp::io::job *job,
         if (failed_job->job_ptr == job) {
           out.failed = true;
           out.error = failed_job->error;
+          out.event_seen = true;
+        }
+      } else if (auto *loaded_directory =
+                     dynamic_cast<fkcpp::io::directory_loaded_event *>(
+                         current_event.get())) {
+        if (loaded_directory->job_ptr == job) {
+          out.completed = true;
+          out.entries = loaded_directory->entries;
           out.event_seen = true;
         }
       }
@@ -148,6 +162,61 @@ void test_load_file_missing_fails() {
 
   job_outcome out = run_until_job_event(io, &job);
   check(out.failed, "missing file emits job_failed_event for its job");
+}
+
+// load_directory: the io system collects the listing in one synchronous
+// burst (POSIX has no non-blocking directory read) and delivers it through
+// the ordinary job protocol — a directory_loaded_event carrying the entries
+// for the requesting job (Funky's io/directory JOB_COMPLETED parity).
+void test_load_directory_completes() {
+  const std::string directory = "/tmp/fkcpp_test_io_dir_load";
+  ::mkdir(directory.c_str(), 0755);
+  make_temp_file(directory + "/alpha.txt", "a");
+  make_temp_file(directory + "/beta.txt", "b");
+  const std::string subdir = directory + "/subdir";
+  ::mkdir(subdir.c_str(), 0755);
+
+  test_job job("viewer-1");
+  fkcpp::io::IoObject io;
+  io.load_directory(&job, directory);
+
+  job_outcome out = run_until_job_event(io, &job);
+  check(out.completed, "load_directory delivers its event for the job");
+
+  std::vector<std::string> names;
+  bool subdir_flagged = false;
+  bool dots_excluded = true;
+  for (const auto &entry : out.entries) {
+    names.push_back(entry.name);
+    if (entry.name == "subdir") {
+      subdir_flagged = entry.is_directory;
+    }
+    if (entry.name == "." || entry.name == "..") {
+      dots_excluded = false;
+    }
+  }
+  check(names.size() == 3, "the event carries exactly the directory contents");
+  check(std::is_sorted(names.begin(), names.end()),
+        "entries arrive sorted by name (deterministic default)");
+  check(subdir_flagged, "the subdirectory entry is flagged as a directory");
+  check(dots_excluded, ". and .. are excluded");
+
+  std::remove((directory + "/alpha.txt").c_str());
+  std::remove((directory + "/beta.txt").c_str());
+  ::rmdir(subdir.c_str());
+  ::rmdir(directory.c_str());
+}
+
+// A directory that does not exist: load_directory must not throw; the job
+// receives a job_failed_event with the reason — the same failure shape as
+// load_file.
+void test_load_directory_missing_fails() {
+  test_job job;
+  fkcpp::io::IoObject io;
+  io.load_directory(&job, "/tmp/fkcpp_does_not_exist_43");
+
+  job_outcome out = run_until_job_event(io, &job);
+  check(out.failed, "missing directory emits job_failed_event for its job");
 }
 
 // Job identity: operator==/!= and std::hash so jobs can key tables, with
@@ -246,6 +315,8 @@ int main() {
   test_load_file_completes();
   test_load_file_max_length();
   test_load_file_missing_fails();
+  test_load_directory_completes();
+  test_load_directory_missing_fails();
   test_job_identity();
   test_fd_data_map();
   test_resource_finalize_hook();
