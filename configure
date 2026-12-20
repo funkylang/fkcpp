@@ -301,6 +301,7 @@ echo """"
 # ---------------------------------------------------------------- source lists
 IO_SRC='src/io_object.cpp src/posix.cpp src/file_operations.cpp'
 TERM_SRC='src/unicode.cpp src/keys.cpp src/editor.cpp src/color.cpp src/canvas.cpp src/terminal.cpp src/edit_window.cpp'
+WM_SRC='src/wm/window_manager.cpp'
 
 printf 'IO_SRC ='
 for FILENAME in $IO_SRC
@@ -316,15 +317,24 @@ do
   printf "  $FILENAME"
 done
 echo
+printf 'WM_SRC ='
+for FILENAME in $WM_SRC
+do
+  echo ' \\'
+  printf "  $FILENAME"
+done
+echo
 echo "IO_OBJ = \$(patsubst src/%.cpp,build/%.o,\$(IO_SRC))"
 echo
 echo "TERM_OBJ = \$(patsubst src/%.cpp,build/%.o,\$(TERM_SRC))"
+echo
+echo "WM_OBJ = \$(patsubst src/%.cpp,build/%.o,\$(WM_SRC))"
 echo
 
 # ------------------------------------------------------------------ make rules
 echo
 echo '.PHONY: all'
-echo "all: libfkcpp-io libfkcpp-term"
+echo "all: libfkcpp-io libfkcpp-term libfkcpp-wm"
 echo
 
 echo '.PHONY: libfkcpp-io'
@@ -335,14 +345,18 @@ echo ".PHONY: libfkcpp-term"
 echo "libfkcpp-term: build/libfkcpp-term$DLL_EXTENSION"
 echo
 
-# object rule shared by both libraries; the generated type-ID headers are
+echo ".PHONY: libfkcpp-wm"
+echo "libfkcpp-wm: build/libfkcpp-wm$DLL_EXTENSION"
+echo
+
+# object rule shared by all libraries; the generated type-ID headers are
 # order-only prerequisites so a clean build regenerates them before compiling
 echo 'build/%.o: src/%.cpp | build $(GENERATED_TYPE_IDS)'
 echo "${TAB}\$(CXX) \$(CXXFLAGS) -c \$< -o \$@"
 echo
 
 echo 'build:'
-echo "${TAB}mkdir -p build"
+echo "${TAB}mkdir -p build build/wm"
 echo
 
 # io library
@@ -354,6 +368,13 @@ echo
 echo "build/libfkcpp-term$DLL_EXTENSION: \$(TERM_OBJ) build/libfkcpp-io$DLL_EXTENSION"
 echo "${TAB}\$(CXX) \$(DLL_LINK_OPTIONS) -o \$@ \$(TERM_OBJ) \\"
 echo "${TAB}  -Lbuild -lfkcpp-io \$(ICU_LIBS) \$(RPATH_OPTIONS) \$(LDFLAGS) \$(LIBS)"
+echo
+
+# wm library (links against term and io — the widget toolkit sits on top;
+# concept doc fkcpp-wm §C.1: dependencies point downward only)
+echo "build/libfkcpp-wm$DLL_EXTENSION: \$(WM_OBJ) build/libfkcpp-term$DLL_EXTENSION build/libfkcpp-io$DLL_EXTENSION"
+echo "${TAB}\$(CXX) \$(DLL_LINK_OPTIONS) -o \$@ \$(WM_OBJ) \\"
+echo "${TAB}  -Lbuild -lfkcpp-term -lfkcpp-io \$(RPATH_OPTIONS) \$(LDFLAGS) \$(LIBS)"
 echo
 
 # ------------------------------------------------------------- test programs
@@ -391,6 +412,7 @@ make_test_target test_io tests/test_io.cpp term
 make_test_target test_events tests/test_events.cpp
 make_test_target test_unicode tests/test_unicode.cpp term
 make_test_target test_terminal tests/test_terminal.cpp term
+make_test_target test_wm tests/test_wm.cpp term wm
 make_test_target test_exit tests/test_exit.cpp
 make_test_target smoke_io examples/smoke_io.cpp term
 make_test_target test_char_width examples/test_char_width.cpp term
@@ -413,7 +435,7 @@ echo "${TAB}  \$(RPATH_OPTIONS) \$(LDFLAGS) \$(LIBS)"
 # ------------------------------------------------------------------ test runner
 echo
 echo '.PHONY: test'
-echo "test: test_posix test_file_operations test_io test_events test_unicode test_terminal test_exit"
+echo "test: test_posix test_file_operations test_io test_events test_unicode test_terminal test_wm test_exit"
 echo
 
 # --------------------------------------------------------------------- install
@@ -424,7 +446,10 @@ echo "${TAB}mkdir -p -- \"\$(DESTDIR)$PREFIX/lib/\""
 echo "${TAB}mkdir -p -- \"\$(DESTDIR)$PREFIX/include/fkcpp/\""
 echo "${TAB}cp build/libfkcpp-io$DLL_EXTENSION \"\$(DESTDIR)$PREFIX/lib/\""
 echo "${TAB}cp build/libfkcpp-term$DLL_EXTENSION \"\$(DESTDIR)$PREFIX/lib/\""
+echo "${TAB}cp build/libfkcpp-wm$DLL_EXTENSION \"\$(DESTDIR)$PREFIX/lib/\""
 echo "${TAB}cp include/fkcpp/*.hpp \"\$(DESTDIR)$PREFIX/include/fkcpp/\""
+echo "${TAB}mkdir -p -- \"\$(DESTDIR)$PREFIX/include/fkcpp/wm/\""
+echo "${TAB}cp include/fkcpp/wm/*.hpp \"\$(DESTDIR)$PREFIX/include/fkcpp/wm/\""
 if [ $OS = 'linux' ]
 then
   echo "${TAB}@echo '+++ It might be necessary to run ldconfig! +++'"
@@ -435,6 +460,7 @@ echo '.PHONY: uninstall'
 echo 'uninstall:'
 echo "${TAB}rm -f \"\$(DESTDIR)$PREFIX/lib/libfkcpp-io$DLL_EXTENSION\""
 echo "${TAB}rm -f \"\$(DESTDIR)$PREFIX/lib/libfkcpp-term$DLL_EXTENSION\""
+echo "${TAB}rm -f \"\$(DESTDIR)$PREFIX/lib/libfkcpp-wm$DLL_EXTENSION\""
 echo "${TAB}rm -rf \"\$(DESTDIR)$PREFIX/include/fkcpp\""
 
 # ----------------------------------------------------------------- formatting
@@ -442,7 +468,7 @@ echo "${TAB}rm -rf \"\$(DESTDIR)$PREFIX/include/fkcpp\""
 echo
 echo '.PHONY: format'
 echo "format:"
-echo "${TAB}clang-format -i examples/*.cpp tests/*.cpp src/*.cpp include/fkcpp/*.hpp"
+echo "${TAB}clang-format -i examples/*.cpp tests/*.cpp src/*.cpp src/wm/*.cpp include/fkcpp/*.hpp include/fkcpp/wm/*.hpp"
 echo
 echo '.PHONY: check-format'
 echo "check-format:"

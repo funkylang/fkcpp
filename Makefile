@@ -67,13 +67,17 @@ TERM_SRC = \
   src/canvas.cpp \
   src/terminal.cpp \
   src/edit_window.cpp
+WM_SRC = \
+  src/wm/window_manager.cpp
 IO_OBJ = $(patsubst src/%.cpp,build/%.o,$(IO_SRC))
 
 TERM_OBJ = $(patsubst src/%.cpp,build/%.o,$(TERM_SRC))
 
+WM_OBJ = $(patsubst src/%.cpp,build/%.o,$(WM_SRC))
+
 
 .PHONY: all
-all: libfkcpp-io libfkcpp-term
+all: libfkcpp-io libfkcpp-term libfkcpp-wm
 
 .PHONY: libfkcpp-io
 libfkcpp-io: build/libfkcpp-io.so
@@ -81,11 +85,14 @@ libfkcpp-io: build/libfkcpp-io.so
 .PHONY: libfkcpp-term
 libfkcpp-term: build/libfkcpp-term.so
 
+.PHONY: libfkcpp-wm
+libfkcpp-wm: build/libfkcpp-wm.so
+
 build/%.o: src/%.cpp | build $(GENERATED_TYPE_IDS)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 build:
-	mkdir -p build
+	mkdir -p build build/wm
 
 build/libfkcpp-io.so: $(IO_OBJ)
 	$(CXX) $(DLL_LINK_OPTIONS) -o $@ $(IO_OBJ) $(LDFLAGS) $(LIBS)
@@ -93,6 +100,10 @@ build/libfkcpp-io.so: $(IO_OBJ)
 build/libfkcpp-term.so: $(TERM_OBJ) build/libfkcpp-io.so
 	$(CXX) $(DLL_LINK_OPTIONS) -o $@ $(TERM_OBJ) \
 	  -Lbuild -lfkcpp-io $(ICU_LIBS) $(RPATH_OPTIONS) $(LDFLAGS) $(LIBS)
+
+build/libfkcpp-wm.so: $(WM_OBJ) build/libfkcpp-term.so build/libfkcpp-io.so
+	$(CXX) $(DLL_LINK_OPTIONS) -o $@ $(WM_OBJ) \
+	  -Lbuild -lfkcpp-term -lfkcpp-io $(RPATH_OPTIONS) $(LDFLAGS) $(LIBS)
 
 
 .PHONY: test_posix
@@ -141,6 +152,14 @@ test_terminal: build/test_terminal
 
 build/test_terminal: tests/test_terminal.cpp build/libfkcpp-io.so build/libfkcpp-term.so | build
 	$(CXX) $(CXXFLAGS) -o $@ $< -Lbuild -lfkcpp-io -lfkcpp-term $(ICU_LIBS) \
+	  $(RPATH_OPTIONS) $(LDFLAGS) $(LIBS)
+
+.PHONY: test_wm
+test_wm: build/test_wm
+	./build/test_wm
+
+build/test_wm: tests/test_wm.cpp build/libfkcpp-io.so build/libfkcpp-term.so build/libfkcpp-wm.so | build
+	$(CXX) $(CXXFLAGS) -o $@ $< -Lbuild -lfkcpp-io -lfkcpp-term -lfkcpp-wm $(ICU_LIBS) \
 	  $(RPATH_OPTIONS) $(LDFLAGS) $(LIBS)
 
 .PHONY: test_exit
@@ -208,7 +227,7 @@ build/difftest_editor: examples/difftest_editor.cpp \
 	  $(RPATH_OPTIONS) $(LDFLAGS) $(LIBS)
 
 .PHONY: test
-test: test_posix test_file_operations test_io test_events test_unicode test_terminal test_exit
+test: test_posix test_file_operations test_io test_events test_unicode test_terminal test_wm test_exit
 
 
 .PHONY: install
@@ -217,18 +236,22 @@ install: all
 	mkdir -p -- "$(DESTDIR)/usr/local/include/fkcpp/"
 	cp build/libfkcpp-io.so "$(DESTDIR)/usr/local/lib/"
 	cp build/libfkcpp-term.so "$(DESTDIR)/usr/local/lib/"
+	cp build/libfkcpp-wm.so "$(DESTDIR)/usr/local/lib/"
 	cp include/fkcpp/*.hpp "$(DESTDIR)/usr/local/include/fkcpp/"
+	mkdir -p -- "$(DESTDIR)/usr/local/include/fkcpp/wm/"
+	cp include/fkcpp/wm/*.hpp "$(DESTDIR)/usr/local/include/fkcpp/wm/"
 	@echo '+++ It might be necessary to run ldconfig! +++'
 
 .PHONY: uninstall
 uninstall:
 	rm -f "$(DESTDIR)/usr/local/lib/libfkcpp-io.so"
 	rm -f "$(DESTDIR)/usr/local/lib/libfkcpp-term.so"
+	rm -f "$(DESTDIR)/usr/local/lib/libfkcpp-wm.so"
 	rm -rf "$(DESTDIR)/usr/local/include/fkcpp"
 
 .PHONY: format
 format:
-	clang-format -i examples/*.cpp tests/*.cpp src/*.cpp include/fkcpp/*.hpp
+	clang-format -i examples/*.cpp tests/*.cpp src/*.cpp src/wm/*.cpp include/fkcpp/*.hpp include/fkcpp/wm/*.hpp
 
 .PHONY: check-format
 check-format:
