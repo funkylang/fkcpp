@@ -1,11 +1,15 @@
 //
-//  Tests for fkcpp::term text attributes — Cell attribute state, Canvas
-//  drawing-state API, and Terminal::update()'s toggle-pair SGR emission
-//  (design doc fkcpp-wm §B.1). update() is PURE (no io, no PTY): a resized
-//  Terminal with drawn cells is the whole fixture; hardware tracking
-//  resumes across updates exactly as it does in an application loop.
+//  Tests for fkcpp::term rendering and input decoding — text attributes
+//  (Cell state, Canvas drawing-state API, Terminal::update() toggle-pair
+//  SGR emission; design doc fkcpp-wm §B.1) and mouse decoding (§B.2: the
+//  mixed chunk parser + the handler's wheel promotion). update() and the
+//  parsers are PURE (no io, no PTY): a resized Terminal with drawn cells, or
+//  recorded wire bytes, are the whole fixtures; hardware tracking resumes
+//  across updates exactly as it does in an application loop.
 //
 
+#include <fkcpp/key_scan.hpp>  // create_key_events (wheel promotion)
+#include <fkcpp/keys.hpp>      // KC, MouseEvent, extract_input_events
 #include <fkcpp/terminal.hpp>
 
 #include <iostream>
@@ -134,16 +138,157 @@ void test_reverse_swaps_colours() {
         "the swap is undone: semantic colours are re-emitted");
 }
 
+// ---------------------------------------------------------------------------
+// Mouse decoding (B.2): the mixed chunk parser + the handler's wheel
+// promotion (Funky events.fky:50-57). Sequences are the wire format the
+// reporting modes deliver (`CSI < button;x;y M/m`, 1-based coordinates).
+void test_mouse_decoding() {
+  using fkcpp::term::extract_input_events;
+  using fkcpp::term::mouse_button;
+
+  const auto parse = [](const std::string &bytes) {
+    return extract_input_events(reinterpret_cast<const uint8_t *>(bytes.data()),
+                                bytes.size());
+  };
+
+  // A left press at column 5, row 7.
+  auto events = parse("\x1b[<0;5;7M");
+  check(events.size() == 1 && events[0]->type == fkcpp::io::mouse_event_type,
+        "a mouse report decodes to exactly one mouse event");
+  if (events.size() == 1) {
+    const auto *mouse =
+        static_cast<const fkcpp::term::MouseEvent *>(events[0].get());
+    check(mouse->x == 5 && mouse->y == 7,
+          "coordinates are the 1-based wire values");
+    check(mouse->button == mouse_button::left, "button code 0 is left");
+    check(!mouse->released, "'M' final byte means press");
+  }
+
+  // 'm' final byte = release.
+  events = parse("\x1b[<0;5;7m");
+  check(events.size() == 1 &&
+            static_cast<const fkcpp::term::MouseEvent *>(events[0].get())
+                ->released,
+        "'m' final byte decodes as release");
+
+  // Middle (1) and right (2) buttons.
+  events = parse("\x1b[<1;2;3M");
+  check(events.size() == 1 &&
+            static_cast<const fkcpp::term::MouseEvent *>(events[0].get())
+                    ->button == mouse_button::middle,
+        "button code 1 is middle");
+  events = parse("\x1b[<2;2;3M");
+  check(events.size() == 1 &&
+            static_cast<const fkcpp::term::MouseEvent *>(events[0].get())
+                    ->button == mouse_button::right,
+        "button code 2 is right");
+
+  // Wheel codes 64/65 (Funky convention) decode to wheel buttons.
+  events = parse("\x1b[<64;3;2M");
+  check(events.size() == 1 &&
+            static_cast<const fkcpp::term::MouseEvent *>(events[0].get())
+                    ->button == mouse_button::wheel_up,
+        "button code 64 is wheel up");
+  events = parse("\x1b[<65;3;2M");
+  check(events.size() == 1 &&
+            static_cast<const fkcpp::term::MouseEvent *>(events[0].get())
+                    ->button == mouse_button::wheel_down,
+        "button code 65 is wheel down");
+
+  // SGR modifier bits ride on the button number (shift=*** alt=8,
+  // ctrl=16) and are masked off — raw 9 is alt+middle.
+  events = parse("\x1b[<4;1;1M");
+  check(events.size() == 1 &&
+            static_cast<const fkcpp::term::MouseEvent *>(events[0].get())
+                    ->button == mouse_button::left,
+        "shift modifier bit is masked (raw 4 decodes left)");
+  events = parse("\x1b[<9;1;1M");
+  check(events.size() == 1 &&
+            static_cast<const fkcpp::term::MouseEvent *>(events[0].get())
+                    ->button == mouse_button::middle,
+        "alt modifier bit is masked (raw 9 decodes middle)");
+
+  // Mixed chunk: keys AND mouse in stream order (single-pass parity).
+  events = parse("a\x1b[<0;1;2Mb");
+  check(events.size() == 3 && events[0]->type == fkcpp::io::key_event_type &&
+            events[1]->type == fkcpp::io::mouse_event_type &&
+            events[2]->type == fkcpp::io::key_event_type,
+        "interleaved input keeps its order");
+  if (events.size() == 3) {
+    const auto *first =
+        static_cast<const fkcpp::term::KeyEvent *>(events[0].get());
+    const auto *last =
+        static_cast<const fkcpp::term::KeyEvent *>(events[2].get());
+    check(first->code == 'a' && last->code == 'b',
+          "the surrounding characters still decode");
+  }
+
+  // Button numbers that map to nothing (raw 3 is the X10-legacy release
+  // code; with SGR reporting enabled it must not arrive) drop the whole
+  // sequence — csi_table-miss parity — without disturbing neighbours.
+  events = parse("x\x1b[<3;5;5My");
+  check(events.size() == 2, "unmappable mouse buttons are dropped whole");
+  if (events.size() == 2) {
+    const auto *first =
+        static_cast<const fkcpp::term::KeyEvent *>(events[0].get());
+    check(first->code == 'x', "keys around a dropped report survive");
+  }
+
+  // Incomplete report at chunk end: dropped silently (chunk-pure contract).
+  events = parse("\x1b[<0;5");
+  check(events.empty(), "incomplete mouse reports are dropped");
+
+  // extract_keys stays the key-only view of a mixed chunk.
+  const std::string mixed = "\x1b[<0;1;2Mk";
+  const auto keys_only = fkcpp::term::extract_keys(
+      reinterpret_cast<const uint8_t *>(mixed.data()), mixed.size());
+  check(keys_only.size() == 1 && keys_only[0].code == 'k',
+        "extract_keys filters mouse events out");
+}
+
+// The handler promotes wheel codes to cursor keys (Funky events.fky:50-57)
+// and passes clicks through as MouseEvents.
+void test_wheel_promotion_in_handler() {
+  const auto handle = [](const std::string &bytes) {
+    fkcpp::io::read_event read;
+    read.fd = fkcpp::posix::stdin_fd;
+    read.data = bytes;
+    return fkcpp::term::create_key_events(read);
+  };
+
+  auto events = handle("\x1b[<64;3;2M");
+  check(events.size() == 1 && events[0]->type == fkcpp::io::key_event_type,
+        "wheel up is promoted to a key event");
+  if (events.size() == 1) {
+    const auto *key =
+        static_cast<const fkcpp::term::KeyEvent *>(events[0].get());
+    check(key->code == fkcpp::term::KC::CURSOR_UP,
+          "wheel up becomes CURSOR_UP");
+  }
+
+  events = handle("\x1b[<65;3;2M");
+  check(events.size() == 1 &&
+            static_cast<const fkcpp::term::KeyEvent *>(events[0].get())->code ==
+                fkcpp::term::KC::CURSOR_DOWN,
+        "wheel down becomes CURSOR_DOWN");
+
+  events = handle("\x1b[<0;3;2M");
+  check(events.size() == 1 && events[0]->type == fkcpp::io::mouse_event_type,
+        "a click passes through as a mouse event");
+}
+
 }  // namespace
 
 int main() {
-  std::cout << "fkcpp::term text attribute tests\n";
+  std::cout << "fkcpp::term rendering and input tests\n";
   test_canvas_drawing_state();
   test_attribute_emission_toggle_pairs();
   test_reverse_swaps_colours();
+  test_mouse_decoding();
+  test_wheel_promotion_in_handler();
 
   if (failures == 0) {
-    std::cout << "\nall terminal attribute tests passed\n";
+    std::cout << "\nall terminal tests passed\n";
     return 0;
   }
   std::cout << "\n" << failures << " test(s) FAILED\n";

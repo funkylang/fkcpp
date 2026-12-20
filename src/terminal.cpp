@@ -142,6 +142,25 @@ void Terminal::initialize(io::IoObject &io, const file_descriptor &new_input_fd,
   write_direct("\x1b[33s");
   write_direct("\x1b[?25h");
 
+  // Mouse reporting (device transition — direct io): enable the caller's
+  // configured mode. The sequences follow Funky's tmux-corrected set
+  // (Hermes 2026-12-20: the legacy ?9 mode dropped — CLICKS is
+  // ?1000;1006;1015h, DRAG ?1002;…, MOVE ?1003;…); finalize() disables
+  // symmetrically. Disabled mode sends nothing.
+  switch (mouse_reporting) {
+    case mouse_reporting_mode::clicks:
+      write_direct("\x1b[?1000;1006;1015h");
+      break;
+    case mouse_reporting_mode::drag:
+      write_direct("\x1b[?1002;1006;1015h");
+      break;
+    case mouse_reporting_mode::move:
+      write_direct("\x1b[?1003;1006;1015h");
+      break;
+    case mouse_reporting_mode::disabled:
+      break;
+  }
+
   // The escapes above established a fully reset device — bring the tracking
   // state in line so the first update() re-emits colours/attributes that a
   // previous session's tracking would otherwise consider already set.
@@ -177,6 +196,23 @@ void Terminal::finalize() {
   write_direct("\x1b]112\x07");  // OSC 112 - reset cursor colour to default
   write_direct("\x1b[u");        // DECRC - Restore Cursor Position
   write_direct("\x1b[?25h");     // Show cursor
+
+  // Mouse reporting off — symmetric to initialize() (Funky finalize disables
+  // at 863-866 with the same sequences it enabled; the mode was fixed at
+  // initialize time, so exactly one disable can be pending).
+  switch (mouse_reporting) {
+    case mouse_reporting_mode::clicks:
+      write_direct("\x1b[?1000;1006;1015l");
+      break;
+    case mouse_reporting_mode::drag:
+      write_direct("\x1b[?1002;1006;1015l");
+      break;
+    case mouse_reporting_mode::move:
+      write_direct("\x1b[?1003;1006;1015l");
+      break;
+    case mouse_reporting_mode::disabled:
+      break;
+  }
 
   // Restore the physical terminal state (termios via posix — never io).
   exit_raw_mode();

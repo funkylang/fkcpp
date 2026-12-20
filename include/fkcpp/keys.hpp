@@ -219,8 +219,6 @@ enum Value : int {
   CTRL_Z,
 
   NEW_WINDOW_SIZE,  // carries width/height in separate fields
-  MOUSE_CLICK,
-  MOUSE_RELEASE,
 };
 }  // namespace KC
 
@@ -244,6 +242,32 @@ struct KeyEvent : io::event {
   bool is_printable() const { return code >= 0 && code <= UNICODE_MAX; }
 };
 
+// Mouse buttons as decoded from the terminal's reporting sequences. The
+// wheel entries carry Funky's raw X10 wheel codes 64/65 (events.fky:52-55)
+// in semantic form; create_key_events() promotes them to CURSOR_UP /
+// CURSOR_DOWN KeyEvents exactly like Funky's event layer does, so plain
+// editors scroll with the wheel without ever seeing a mouse event.
+enum class mouse_button { left, middle, right, wheel_up, wheel_down };
+
+// A decoded mouse-reporting sequence (Funky parity: keys.fky decodes
+// `CSI < button;x;y M/m` in the SAME pure chunk parser as keys, and
+// events.fky promotes the tuples to MOUSE_CLICK / MOUSE_RELEASE events).
+// Coordinates are 1-based cell numbers exactly as the wire format delivers
+// them — applications convert to their own geometry. SGR 1006 modifier bits
+// (shift/alt/ctrl) ride in the raw button field; v1 decodes the button
+// itself and ignores the modifiers (additive extension when a consumer
+// needs shift-clicks). The concept doc's dragged/moved flags are deferred
+// until the PTY probe pins how motion events actually arrive per mode.
+struct MouseEvent : io::event {
+  int x = 0;  // 1-based cell column
+  int y = 0;  // 1-based cell row
+  mouse_button button = mouse_button::left;
+  bool released = false;  // 'm' final byte = release; 'M' = press/motion
+
+  // Constructor that calls base class with this event's type
+  MouseEvent() : io::event(io::mouse_event_type) {}
+};
+
 // Pure chunk parser: raw terminal bytes (UTF-8) -> symbolic keys and
 // printable characters. Follows Funky's production-proven model (keys.fky
 // extract_keys): each chunk is processed independently — NO persistent escape
@@ -258,5 +282,14 @@ struct KeyEvent : io::event {
 // create_key_events() in key_scan.hpp.
 std::vector<KeyEvent> extract_keys(const uint8_t* data, std::size_t length,
                                    char32_t backspace_character = 0x7F);
+
+// Mixed input parser — the FULL decoder (Funky's single-pass model): keys
+// AND mouse events from one scan, in stream order, so interleaved input
+// keeps its sequence. Mouse sequences (`CSI < b;x;y M/m`) become
+// MouseEvent; everything else behaves exactly as extract_keys. This is what
+// create_key_events() dispatches; extract_keys remains the key-only view.
+std::vector<std::unique_ptr<io::event>> extract_input_events(
+    const uint8_t* data, std::size_t length,
+    char32_t backspace_character = 0x7F);
 
 }  // namespace fkcpp::term

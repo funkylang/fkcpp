@@ -42,6 +42,7 @@ TYPE_ID_TEMPLATES = \
   include/fkcpp/io/job_completed_event.h.template \
   include/fkcpp/io/job_failed_event.h.template \
   include/fkcpp/io/key_event.h.template \
+  include/fkcpp/io/mouse_event.h.template \
   include/fkcpp/io/read_event.h.template \
   include/fkcpp/io/write_completed_event.h.template \
   include/fkcpp/io/write_failed_event.h.template \

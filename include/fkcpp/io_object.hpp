@@ -40,6 +40,7 @@
 #include <fkcpp/io/job_completed_event.h>
 #include <fkcpp/io/job_failed_event.h>
 #include <fkcpp/io/key_event.h>
+#include <fkcpp/io/mouse_event.h>
 
 namespace fkcpp::term {
 struct KeyEvent;  // Forward declaration - defined in keys.hpp

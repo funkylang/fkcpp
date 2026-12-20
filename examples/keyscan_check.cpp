@@ -391,10 +391,6 @@ static std::string key_to_string(Key k) {
 
     case KC::NEW_WINDOW_SIZE:
       return "@NEW_WINDOW_SIZE";
-    case KC::MOUSE_CLICK:
-      return "MOUSE_CLICK";
-    case KC::MOUSE_RELEASE:
-      return "MOUSE_RELEASE";
   }
   return "UNKNOWN";
 }

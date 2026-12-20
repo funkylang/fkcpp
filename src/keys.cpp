@@ -1,6 +1,8 @@
 #include <fkcpp/keys.hpp>
 #include <fkcpp/unicode.hpp>  // char_width / combining detection
 
+#include <cstdlib>  // atoi for mouse-report field decoding
+#include <memory>
 #include <optional>
 #include <unicode/uchar.h>  // ICU combining detection
 
@@ -118,6 +120,72 @@ bool is_csi_terminator(char ch) {
   return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch == '~';
 }
 
+// Decode the raw SGR/X10 button field to a semantic button. Modifier bits
+// (SGR 1006: shift=*** alt=8, ctrl=16) ride on top of the button number
+// and are masked off — with 1006 enabled every click can carry them.
+// Wheel codes 64/65 follow Funky's convention (events.fky:52-55). Unknown
+// numbers yield nullopt: the caller drops the whole sequence, exactly like
+// a csi_table miss (Funky add_csi_key semantics).
+std::optional<mouse_button> decode_mouse_button(int raw_button) {
+  switch (raw_button & ~28) {  // ~28 clears the shift/alt/ctrl bits
+    case 0:
+      return mouse_button::left;
+    case 1:
+      return mouse_button::middle;
+    case 2:
+      return mouse_button::right;
+    case 64:
+      return mouse_button::wheel_up;
+    case 65:
+      return mouse_button::wheel_down;
+    default:
+      return std::nullopt;
+  }
+}
+
+// Decode a complete mouse-report body: "<button;x;y" plus the final byte
+// 'M' (press/motion) or 'm' (release) — Funky's $add_csi_key '<' branch
+// (keys.fky). Coordinates stay 1-based exactly as the wire delivers them;
+// applications convert to their own geometry. Malformed bodies yield
+// nullptr — dropped whole like any unknown CSI sequence.
+std::unique_ptr<MouseEvent> parse_mouse_report(const std::string& body) {
+  const char final_byte = body.back();
+  if (final_byte != 'M' && final_byte != 'm') {
+    return nullptr;
+  }
+
+  // Strip the '<' prefix and the final byte; the fields are button;x;y.
+  const std::string fields = body.substr(1, body.size() - 2);
+  const std::size_t first_separator = fields.find(';');
+  if (first_separator == std::string::npos) {
+    return nullptr;
+  }
+  const std::size_t second_separator = fields.find(';', first_separator + 1);
+  if (second_separator == std::string::npos) {
+    return nullptr;
+  }
+
+  // atoi needs NUL-terminated text — the substrings are copies, so their
+  // c_str() is safe for the full expressions they live in.
+  const int raw_button = std::atoi(fields.substr(0, first_separator).c_str());
+  const int column = std::atoi(
+      fields.substr(first_separator + 1, second_separator - first_separator - 1)
+          .c_str());
+  const int row = std::atoi(fields.substr(second_separator + 1).c_str());
+
+  const auto button = decode_mouse_button(raw_button);
+  if (!button.has_value()) {
+    return nullptr;
+  }
+
+  auto mouse_event = std::make_unique<MouseEvent>();
+  mouse_event->x = column;
+  mouse_event->y = row;
+  mouse_event->button = *button;
+  mouse_event->released = final_byte == 'm';
+  return mouse_event;
+}
+
 bool is_combining_code_point(char32_t code_point) {
   UCharCategory category = static_cast<UCharCategory>(u_charType(code_point));
   return category == U_NON_SPACING_MARK ||
@@ -134,7 +202,13 @@ class KeyScanner {
  public:
   explicit KeyScanner(char32_t initial_backspace_character = 0x7F);
 
-  // Parse one raw chunk; returns the parsed keys/characters. Chunk-pure.
+  // Parse one raw chunk into MIXED events (keys + mouse), in stream order —
+  // Funky's single-pass model (extract_keys yields the tuples; the event
+  // layer promotes them). Chunk-pure.
+  std::vector<std::unique_ptr<io::event>> scan(const uint8_t* data,
+                                               std::size_t length);
+
+  // Key-only view of one chunk (compatibility: the pre-mouse public API).
   std::vector<KeyEvent> feed(const uint8_t* data, std::size_t length);
 
  private:
@@ -142,17 +216,17 @@ class KeyScanner {
 
   // Try to parse an escape sequence starting at pos (which points to ESC).
   // On success sets *consumed to the number of code points the sequence
-  // occupies (ESC included) and returns the key event. On failure (incomplete
+  // occupies (ESC included) and returns the event. On failure (incomplete
   // or unknown) returns nullopt; the caller then emits ESCAPE and consumes
   // just the ESC (Funky behaviour for a bare ESC).
-  std::optional<KeyEvent> try_parse_escape_sequence(
+  std::optional<std::unique_ptr<io::event>> try_parse_escape_sequence(
       const std::u32string& text, std::size_t pos, std::size_t* consumed) const;
 
-  // Try to parse a CSI sequence (ESC [ ... final-byte). Same contract: on
-  // success *consumed covers ESC '[' body terminator.
-  std::optional<KeyEvent> try_parse_csi_sequence(const std::u32string& text,
-                                                 std::size_t pos,
-                                                 std::size_t* consumed) const;
+  // Try to parse a CSI sequence (ESC [ ... final-byte), INCLUDING mouse
+  // reports (`CSI < b;x;y M/m`). Same contract: on success *consumed covers
+  // ESC '[' body terminator.
+  std::optional<std::unique_ptr<io::event>> try_parse_csi_sequence(
+      const std::u32string& text, std::size_t pos, std::size_t* consumed) const;
 
   // Look up a complete CSI body; returns the key plus window dims for
   // NEW_WINDOW_SIZE.
@@ -165,9 +239,9 @@ class KeyScanner {
 KeyScanner::KeyScanner(char32_t initial_backspace_character)
     : backspace_character(initial_backspace_character) {}
 
-std::vector<KeyEvent> KeyScanner::feed(const uint8_t* data,
-                                       std::size_t length) {
-  std::vector<KeyEvent> keys;
+std::vector<std::unique_ptr<io::event>> KeyScanner::scan(const uint8_t* data,
+                                                         std::size_t length) {
+  std::vector<std::unique_ptr<io::event>> events;
 
   // Funky model (keys.fky extract_keys): process the entire input chunk
   // independently — no persistent escape state across calls. If a sequence
@@ -188,15 +262,15 @@ std::vector<KeyEvent> KeyScanner::feed(const uint8_t* data,
     if (code_point == 0x1B) {
       // Try to parse escape sequence from remaining input
       std::size_t consumed = 1;
-      std::optional<KeyEvent> key_event =
+      std::optional<std::unique_ptr<io::event>> event =
           try_parse_escape_sequence(text, i, &consumed);
-      if (key_event.has_value()) {
-        keys.push_back(std::move(*key_event));
+      if (event.has_value()) {
+        events.push_back(std::move(*event));
         i += consumed;  // advance past the whole sequence
       } else if (consumed == 1) {
         // Bare ESC or unknown non-CSI follower — Funky emits ESCAPE for the
         // ESC and re-processes the next character as its own input.
-        keys.push_back(KeyEvent(KC::ESCAPE));
+        events.push_back(std::make_unique<KeyEvent>(KC::ESCAPE));
         ++i;
       } else {
         // Complete-but-unknown CSI (Funky: csi_table miss pushes nothing)
@@ -208,13 +282,24 @@ std::vector<KeyEvent> KeyScanner::feed(const uint8_t* data,
     }
 
     // Regular character
-    std::optional<KeyEvent> event = process_regular_char(code_point);
-    if (event.has_value()) {
-      keys.push_back(std::move(*event));
+    std::optional<KeyEvent> key_event = process_regular_char(code_point);
+    if (key_event.has_value()) {
+      events.push_back(std::make_unique<KeyEvent>(std::move(*key_event)));
     }
     ++i;
   }
 
+  return events;
+}
+
+std::vector<KeyEvent> KeyScanner::feed(const uint8_t* data,
+                                       std::size_t length) {
+  std::vector<KeyEvent> keys;
+  for (auto& event : scan(data, length)) {
+    if (event->type == io::key_event_type) {
+      keys.push_back(*static_cast<KeyEvent*>(event.get()));
+    }
+  }
   return keys;
 }
 
@@ -256,7 +341,7 @@ std::optional<KeyEvent> KeyScanner::process_regular_char(char32_t code_point) {
 // caller drops silently — Funky: "i > len -> keys") or a bare ESC / unknown
 // non-CSI sequence (consumed = 1, caller emits ESCAPE and re-processes the
 // follower — Funky's escape_sequences mismatch path).
-std::optional<KeyEvent> KeyScanner::try_parse_escape_sequence(
+std::optional<std::unique_ptr<io::event>> KeyScanner::try_parse_escape_sequence(
     const std::u32string& text, std::size_t pos, std::size_t* consumed) const {
   // pos points to ESC (0x1B). Look at what follows.
   if (pos + 1 >= text.size()) {
@@ -279,7 +364,7 @@ std::optional<KeyEvent> KeyScanner::try_parse_escape_sequence(
   for (const auto& entry : kSimpleEscapeSequences) {
     if (entry.first.size() == 1 && entry.first[0] == seq[0]) {
       *consumed = 2;  // ESC + char
-      return KeyEvent(entry.second);
+      return std::make_unique<KeyEvent>(entry.second);
     }
   }
 
@@ -289,7 +374,7 @@ std::optional<KeyEvent> KeyScanner::try_parse_escape_sequence(
     for (const auto& entry : kSimpleEscapeSequences) {
       if (entry.first == seq) {
         *consumed = 3;  // ESC + two chars
-        return KeyEvent(entry.second);
+        return std::make_unique<KeyEvent>(entry.second);
       }
     }
   }
@@ -305,7 +390,7 @@ std::optional<KeyEvent> KeyScanner::try_parse_escape_sequence(
 // terminator is found — known bodies resolve to a key, unknown bodies are
 // dropped silently (no ESCAPE). Incomplete at end of chunk: everything
 // remaining is dropped silently.
-std::optional<KeyEvent> KeyScanner::try_parse_csi_sequence(
+std::optional<std::unique_ptr<io::event>> KeyScanner::try_parse_csi_sequence(
     const std::u32string& text, std::size_t pos, std::size_t* consumed) const {
   // pos points to ESC, pos+1 should be '['
   if (pos + 2 >= text.size()) {
@@ -326,18 +411,27 @@ std::optional<KeyEvent> KeyScanner::try_parse_csi_sequence(
       // outcome of the table lookup.
       *consumed = i - pos + 1;
 
+      // Mouse report first (Funky's '<' branch in add_csi_key):
+      // "<button;x;y" with final byte M (press/motion) or m (release).
+      // Malformed bodies fall through to the key path and drop there.
+      if (body.starts_with("<")) {
+        if (auto mouse_event = parse_mouse_report(body)) {
+          return mouse_event;
+        }
+      }
+
       int width = 0, height = 0;
       Key key = resolve_csi_sequence(body, &width, &height);
 
       if (key == KC::NEW_WINDOW_SIZE) {
-        KeyEvent key_event(KC::NEW_WINDOW_SIZE);
-        key_event.window_width = width;
-        key_event.window_height = height;
+        auto key_event = std::make_unique<KeyEvent>(KC::NEW_WINDOW_SIZE);
+        key_event->window_width = width;
+        key_event->window_height = height;
         return key_event;
       }
 
       if (key != 0) {
-        return KeyEvent(key);
+        return std::make_unique<KeyEvent>(key);
       }
 
       // Unknown CSI sequence — dropped silently (Funky: csi_table lookup
@@ -379,6 +473,12 @@ std::vector<KeyEvent> extract_keys(const uint8_t* data, std::size_t length,
                                    char32_t backspace_character) {
   KeyScanner scanner(backspace_character);
   return scanner.feed(data, length);
+}
+
+std::vector<std::unique_ptr<io::event>> extract_input_events(
+    const uint8_t* data, std::size_t length, char32_t backspace_character) {
+  KeyScanner scanner(backspace_character);
+  return scanner.scan(data, length);
 }
 
 }  // namespace fkcpp::term

@@ -24,7 +24,7 @@
 #include <vector>
 
 #include <fkcpp/io_object.hpp>  // event types + file_descriptor
-#include <fkcpp/keys.hpp>       // extract_keys, KeyEvent
+#include <fkcpp/keys.hpp>       // extract_input_events, KeyEvent, MouseEvent
 
 namespace fkcpp::term {
 
@@ -38,13 +38,30 @@ inline std::vector<std::unique_ptr<io::event>> create_key_events(
   if (received_event.type == io::read_event_type) {
     const auto *read = static_cast<const io::read_event *>(&received_event);
     if (!read->fd.valid()) return out;
-    // extract_keys is the pure chunk parser (keys.hpp): every read parses
-    // independently — nothing is carried between chunks. (read->data is a
-    // string; the parser takes bytes — same cast shape the old scan_keys used.)
-    for (auto &key :
-         extract_keys(reinterpret_cast<const uint8_t *>(read->data.data()),
-                      read->data.size())) {
-      out.push_back(std::make_unique<KeyEvent>(std::move(key)));
+    // extract_input_events is the pure MIXED chunk parser (keys.hpp): keys
+    // and mouse events from one scan, in stream order — every read parses
+    // independently, nothing is carried between chunks. (read->data is a
+    // string; the parser takes bytes — same cast shape the old scan_keys
+    // used.)
+    for (auto &parsed_event : extract_input_events(
+             reinterpret_cast<const uint8_t *>(read->data.data()),
+             read->data.size())) {
+      if (parsed_event->type == io::mouse_event_type) {
+        const auto *mouse = static_cast<const MouseEvent *>(parsed_event.get());
+        // Funky's event-layer promotion (events.fky:50-57): the wheel
+        // becomes CURSOR_UP / CURSOR_DOWN so plain editors scroll with the
+        // wheel without ever seeing a mouse event. Clicks, releases and
+        // the middle/right buttons pass through as MouseEvents.
+        if (mouse->button == mouse_button::wheel_up) {
+          out.push_back(std::make_unique<KeyEvent>(KC::CURSOR_UP));
+          continue;
+        }
+        if (mouse->button == mouse_button::wheel_down) {
+          out.push_back(std::make_unique<KeyEvent>(KC::CURSOR_DOWN));
+          continue;
+        }
+      }
+      out.push_back(std::move(parsed_event));
     }
   }
   return out;
