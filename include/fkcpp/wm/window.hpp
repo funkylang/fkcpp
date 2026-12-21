@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <utility>  // std::move
 
@@ -22,7 +23,7 @@ enum class window_size_state { normal, minimized, maximized };
 // The window is DESIRED STATE ONLY (§C.3): geometry fields are assigned by
 // the WM's layout pass, the title bar and content are painted by the WM into
 // the shared Canvas, and the Window itself performs no I/O and holds no
-// back-references. Widgets plug into the content band in a later step (C2+);
+// back-references. Widgets plug into the content band in a later step (C8+);
 // v1 windows carry an empty content region.
 class Window {
  public:
@@ -49,6 +50,32 @@ class Window {
   int y = 0;
   int width = 0;
   int height = 0;
+
+  // Scroll state — Funky's window state machine (proto_window,
+  // window_manager.fky:194-226). Coordinates here are LOGICAL CONTENT
+  // coordinates, 1-based exactly like Funky (first_visible_row_of defaults
+  // to 1, the move functions floor at 1, cursor_y <= 1 is the top bound):
+  // they index the window's content rows, NOT canvas cells — canvas space
+  // is only entered at paint time. first_visible_row/column = the content
+  // row/column shown at the band's top-left corner.
+  int first_visible_row = 1;
+  int first_visible_column = 1;
+
+  // The cursor position within the content, Funky parity: nullopt = the
+  // window has no cursor (Funky's undefined) — navigation then scrolls the
+  // band instead of moving a cursor (move_up/move_down's two branches).
+  // 1-based logical content coordinates like the offsets above.
+  std::optional<int> cursor_column;
+  std::optional<int> cursor_row;
+
+  // The window's content extent in rows/columns — Funky derives these from
+  // the content buffer (height_of(content_of(window))); fkcpp windows have
+  // no buffer of their own yet (widgets arrive in C8), so the extent is
+  // public data its owner sets. All move_* bounds and check_contents'
+  // margins read these. Default 0 = empty content (navigation is inert,
+  // matching a window with no content).
+  int content_width = 0;
+  int content_height = 0;
 
  private:
   // Only the owning manager constructs windows (create_window) — the

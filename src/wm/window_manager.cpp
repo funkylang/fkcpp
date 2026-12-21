@@ -1,11 +1,12 @@
 #include <fkcpp/wm/window_manager.hpp>
 
-#include <algorithm>  // std::find_if / std::any_of
+#include <algorithm>  // std::find_if / std::any_of / std::min / std::max
 #include <cstddef>    // std::size_t
 #include <iterator>   // std::next / std::prev / std::distance
 #include <stdexcept>  // std::invalid_argument
 
 #include <fkcpp/color.hpp>  // BLACK for the title-bar text
+#include <fkcpp/keys.hpp>   // KeyEvent / MouseEvent / KC (routing types)
 
 namespace fkcpp::wm {
 
@@ -111,7 +112,314 @@ void WindowManager::focus_window(Window& window) {
 
 Window* WindowManager::focused_window() { return focused; }
 
+// ============================================================================
+// Event routing (concept §C.6 — Funky handle_window_event parity)
+// ============================================================================
+
+bool WindowManager::handle_event(const io::event& event) {
+  if (event.type == io::key_event_type) {
+    const auto* key = static_cast<const term::KeyEvent*>(&event);
+    Window* target = focused;
+    if (target == nullptr) {
+      return false;  // no window: nothing consumes navigation
+    }
+    switch (key->code) {
+      case term::KC::CURSOR_LEFT:
+        move_left(*target);
+        return true;
+      case term::KC::CURSOR_RIGHT:
+        move_right(*target);
+        return true;
+      case term::KC::CURSOR_UP:
+        move_up(*target);
+        return true;
+      case term::KC::CURSOR_DOWN:
+        move_down(*target);
+        return true;
+      case term::KC::PAGE_UP:
+        move_page_up(*target);
+        return true;
+      case term::KC::PAGE_DOWN:
+        move_page_down(*target);
+        return true;
+      case term::KC::HOME:
+        move_home(*target);
+        return true;
+      case term::KC::END:
+        move_end(*target);
+        return true;
+      case term::KC::CTRL_HOME:
+        move_top(*target);
+        return true;
+      case term::KC::CTRL_END:
+        move_bottom(*target);
+        return true;
+      default:
+        return false;  // pass-through — the app handles its own keys
+    }
+  }
+
+  if (event.type == io::mouse_event_type) {
+    const auto* mouse = static_cast<const term::MouseEvent*>(&event);
+    // Click-to-focus (R5, Funky handle_windows' hit-test): a press inside a
+    // window's rectangle focuses it. Coordinates arrive 1-based from the
+    // wire; window geometry is 0-based canvas space, so the comparison
+    // converts once here. Button hit-tests (ENLARGE/SHRINK/CLOSE) and
+    // scrollbars belong to C6/C7 — for now every in-rect press focuses.
+    if (mouse->released || windows.empty()) {
+      return false;  // releases carry no focus change; nothing to hit
+    }
+    const int column = mouse->x - 1;
+    const int row = mouse->y - 1;
+    for (auto& owned_window : windows) {
+      Window& candidate = *owned_window;
+      if (column >= candidate.x && column < candidate.x + candidate.width &&
+          row >= candidate.y && row < candidate.y + candidate.height) {
+        focus_window(candidate);
+        return true;
+      }
+    }
+    return false;  // click outside every window: pass-through
+  }
+
+  return false;  // other event types are never WM business
+}
+
+// ============================================================================
+// The ten move operations (Funky window_manager.fky:1240-1545)
+// ============================================================================
+//
+// Every function follows Funky's two branches: a window WITH a cursor moves
+// the cursor within the content bounds; a window WITHOUT one scrolls the
+// band (first_visible_row/column). Coordinates are Funky's 1-based logical
+// content space (Window's field docs); mutations clear up_to_date so the
+// next update() re-runs scroll-follow. The band size is the canvas height
+// minus the title row (R3: content starts at y+1).
+
+namespace {
+
+int band_height_of(const Window& window) {
+  return std::max(0, window.height - 1);
+}
+
+int band_width_of(const Window& window) { return std::max(0, window.width); }
+
+}  // namespace
+
+void WindowManager::move_left(Window& window) {
+  if (window.cursor_column.has_value()) {
+    if (*window.cursor_column <= 1) {
+      return;  // Funky: cursor_x <= 1 is the top/left bound — no-op
+    }
+    *window.cursor_column -= 1;
+    up_to_date = false;
+    return;
+  }
+  if (window.first_visible_column > 1) {
+    window.first_visible_column -= 1;
+    up_to_date = false;
+  }
+}
+
+void WindowManager::move_right(Window& window) {
+  if (window.cursor_column.has_value()) {
+    // Funky's quirk, kept verbatim: the cursor may run ten columns past
+    // the wider of content and inbounds width (window_manager.fky's
+    // `max(content_width inbounds_width)+10`) — typing room at line ends.
+    // DEVIATION (flagged): Funky's second term is the window's dedicated
+    // inbounds_width_of field (default 80, set from content); fkcpp has no
+    // inbounds field until content widgets land (C8), so the band width
+    // stands in for it here. Revisit when TextWidget defines real extents.
+    const int max_x = std::max(window.content_width, window.width) + 10;
+    if (*window.cursor_column < max_x) {
+      *window.cursor_column += 1;
+      up_to_date = false;
+    }
+    return;
+  }
+  if (window.first_visible_column + band_width_of(window) <=
+      window.content_width) {
+    window.first_visible_column += 1;
+    up_to_date = false;
+  }
+}
+
+void WindowManager::move_up(Window& window) {
+  if (window.cursor_row.has_value()) {
+    if (*window.cursor_row <= 1) {
+      return;
+    }
+    *window.cursor_row -= 1;
+    up_to_date = false;
+    return;
+  }
+  if (window.first_visible_row > 1) {
+    window.first_visible_row -= 1;
+    up_to_date = false;
+  }
+}
+
+void WindowManager::move_down(Window& window) {
+  if (window.cursor_row.has_value()) {
+    if (*window.cursor_row >= window.content_height) {
+      return;  // Funky: cursor_y >= content height is the bottom bound
+    }
+    *window.cursor_row += 1;
+    up_to_date = false;
+    return;
+  }
+  if (window.first_visible_row + band_height_of(window) <=
+      window.content_height) {
+    window.first_visible_row += 1;
+    up_to_date = false;
+  }
+}
+
+void WindowManager::move_page_up(Window& window) {
+  const int band = band_height_of(window);
+  if (window.cursor_row.has_value()) {
+    if (*window.cursor_row <= 1) {
+      return;
+    }
+    window.cursor_row = std::max(1, *window.cursor_row - band);
+    up_to_date = false;
+    return;
+  }
+  if (window.first_visible_row > 1) {
+    window.first_visible_row = std::max(1, window.first_visible_row - band);
+    up_to_date = false;
+  }
+}
+
+void WindowManager::move_page_down(Window& window) {
+  const int band = band_height_of(window);
+  if (window.cursor_row.has_value()) {
+    if (*window.cursor_row >= window.content_height) {
+      return;
+    }
+    window.cursor_row =
+        std::min(window.content_height, *window.cursor_row + band);
+    up_to_date = false;
+    return;
+  }
+  if (window.first_visible_row + band <= window.content_height) {
+    // Funky's cap: never scroll past content_height+1-band (the last full
+    // band position) — window_manager.fky move_page_down.
+    window.first_visible_row = std::min(window.content_height + 1 - band,
+                                        window.first_visible_row + band);
+    up_to_date = false;
+  }
+}
+
+void WindowManager::move_home(Window& window) {
+  window.first_visible_column = 1;
+  if (window.cursor_column.has_value()) {
+    window.cursor_column = 1;
+  }
+  up_to_date = false;
+}
+
+void WindowManager::move_end(Window& window) {
+  if (window.cursor_column.has_value()) {
+    // Funky's text-content branch: the cursor goes to the end of its line.
+    // With no content buffer yet (widgets arrive in C8) there are no line
+    // lengths to read — the faithful stand-in is the content extent's end.
+    window.cursor_column = std::max(1, window.content_width);
+    up_to_date = false;
+    return;
+  }
+  window.first_visible_column =
+      window.content_width - band_width_of(window) + 1;
+  // No floor at 1: Funky's move_end transcribes as-is — narrow content can
+  // park the offset at or below zero (quirk = spec).
+  up_to_date = false;
+}
+
+void WindowManager::move_top(Window& window) {
+  window.first_visible_row = 1;
+  if (window.cursor_row.has_value()) {
+    window.cursor_row = 1;
+  }
+  up_to_date = false;
+}
+
+void WindowManager::move_bottom(Window& window) {
+  if (window.cursor_row.has_value()) {
+    window.cursor_row = window.content_height;
+    up_to_date = false;
+    return;
+  }
+  window.first_visible_row = window.content_height - band_height_of(window) + 1;
+  // No floor at 1 — same transcription note as move_end.
+  up_to_date = false;
+}
+
+// ============================================================================
+// Scroll-follow (Funky check_contents, window_manager.fky:520-576)
+// ============================================================================
+
+void WindowManager::check_contents() {
+  for (auto& owned_window : windows) {
+    Window& window = *owned_window;
+    const int band_height = band_height_of(window);
+    const int band_width = band_width_of(window);
+
+    // Vertical: keep cursor_row inside the central (band - 2*margin) zone.
+    if (window.cursor_row.has_value()) {
+      const int margin = band_height >> 2;  // Funky's 25% margin
+      const int top_y = window.first_visible_row + margin;
+      if (*window.cursor_row < top_y) {
+        window.first_visible_row = std::max(*window.cursor_row - margin, 1);
+      } else {
+        const int bottom_y =
+            window.first_visible_row + band_height - 1 - margin;
+        if (*window.cursor_row > bottom_y && bottom_y > 0) {
+          const int last_y = window.content_height;
+          const int last_visible_row =
+              std::max(std::min(*window.cursor_row + margin, last_y),
+                       *window.cursor_row);
+          window.first_visible_row =
+              std::max(last_visible_row - band_height + 1, 1);
+        }
+      }
+    }
+
+    // Horizontal: the same arithmetic on columns (Funky check_column).
+    if (window.cursor_column.has_value()) {
+      const int margin = band_width >> 2;
+      const int left_x = window.first_visible_column + margin;
+      if (*window.cursor_column < left_x) {
+        window.first_visible_column =
+            std::max(*window.cursor_column - margin, 1);
+      } else {
+        const int right_x =
+            window.first_visible_column + band_width - 1 - margin;
+        if (*window.cursor_column > right_x && right_x > 0) {
+          // Funky bounds this at inbounds_width_of(window); the same
+          // stand-in as move_right's DEVIATION note applies until content
+          // widgets (C8) define real extents.
+          const int last_x = std::max(window.content_width, window.width);
+          const int last_visible_column =
+              std::max(std::min(*window.cursor_column + margin, last_x),
+                       *window.cursor_column);
+          window.first_visible_column =
+              std::max(last_visible_column - band_width + 1, 1);
+        }
+      }
+    }
+  }
+}
+
 std::string WindowManager::update() {
+  // Funky's prepare_update cycle (window_manager.fky:490-518): when a
+  // mutation left the manager not up to date, scroll-follow runs BEFORE
+  // painting — the cursor stays visible in the band it was moved into.
+  // Layout recomputation joins this spot in C3.
+  if (!up_to_date) {
+    check_contents();
+    up_to_date = true;
+  }
+
   // Paint order = creation order; until the pane tree (C3) assigns distinct
   // geometry, every window is full-screen and later windows paint over
   // earlier ones. The Terminal's two-buffer diff turns the repaint into a

@@ -9,6 +9,7 @@
 #include <fkcpp/wm/window.hpp>
 #include <fkcpp/wm/window_manager.hpp>
 
+#include <fkcpp/keys.hpp>  // KeyEvent / MouseEvent / KC (C2 routing tests)
 #include <fkcpp/terminal.hpp>
 
 #include <cstdint>
@@ -241,6 +242,299 @@ void test_closed_window_stops_being_painted() {
         "after close+create the new window owns the title row");
 }
 
+// ---------------------------------------------------------------------------
+// C2 — scrolling, scroll-follow and event routing
+// ---------------------------------------------------------------------------
+
+// Feed one navigation key through the WM's routing; returns consumed-or-not.
+bool press_key(fkcpp::wm::WindowManager &windows, int key_code) {
+  fkcpp::term::KeyEvent key_event(static_cast<fkcpp::term::Key>(key_code));
+  return windows.handle_event(key_event);
+}
+
+// ---------------------------------------------------------------------------
+void test_navigation_routing() {
+  fkcpp::term::Terminal terminal;
+  terminal.resize(20, 10);
+  fkcpp::wm::WindowManager windows(terminal);
+
+  // No windows: navigation is inert and passes through.
+  fkcpp::term::KeyEvent cursor_down(fkcpp::term::KC::CURSOR_DOWN);
+  check(!windows.handle_event(cursor_down),
+        "with no windows navigation passes through");
+
+  fkcpp::wm::Window &window = windows.create_window("Nav");
+  window.content_width = 40;
+  window.content_height = 40;
+
+  // The ten navigation keys are consumed (Funky handle_window_event's set).
+  const int nav_keys[] = {
+      fkcpp::term::KC::CURSOR_LEFT, fkcpp::term::KC::CURSOR_RIGHT,
+      fkcpp::term::KC::CURSOR_UP,   fkcpp::term::KC::CURSOR_DOWN,
+      fkcpp::term::KC::PAGE_UP,     fkcpp::term::KC::PAGE_DOWN,
+      fkcpp::term::KC::HOME,        fkcpp::term::KC::END,
+      fkcpp::term::KC::CTRL_HOME,   fkcpp::term::KC::CTRL_END};
+  bool all_consumed = true;
+  for (int key_code : nav_keys) {
+    all_consumed = all_consumed && press_key(windows, key_code);
+  }
+  check(all_consumed, "all ten navigation keys are consumed");
+
+  // Everything else passes through to the app.
+  fkcpp::term::KeyEvent letter(U'q');
+  check(!windows.handle_event(letter), "ordinary keys pass through");
+  fkcpp::term::KeyEvent escape(fkcpp::term::KC::ESCAPE);
+  check(!windows.handle_event(escape), "ESCAPE passes through (app quits)");
+
+  // Wheel parity: the term layer promotes wheel to CURSOR_UP/DOWN, so at
+  // the WM those ARE the routing keys — one stream (B.2's design).
+  window.first_visible_row = 5;
+  press_key(windows, fkcpp::term::KC::CURSOR_DOWN);
+  check(window.first_visible_row == 6,
+        "a promoted wheel key scrolls the band like a cursor key");
+}
+
+// ---------------------------------------------------------------------------
+void test_band_scrolling_without_cursor() {
+  fkcpp::term::Terminal terminal;
+  terminal.resize(20, 10);  // band = 9 rows (title takes one)
+  fkcpp::wm::WindowManager windows(terminal);
+
+  fkcpp::wm::Window &window = windows.create_window("Scroll");
+  check(window.first_visible_row == 1 && window.first_visible_column == 1,
+        "scroll offsets start at Funky's 1-based top-left");
+  check(!window.cursor_row.has_value(),
+        "a fresh window has no cursor (Funky undefined)");
+
+  window.content_height = 40;
+  window.content_width = 60;
+
+  // Band scrolls down while a full band fits inside the content.
+  press_key(windows, fkcpp::term::KC::CURSOR_DOWN);
+  check(window.first_visible_row == 2, "CURSOR_DOWN scrolls one row");
+  // Bound: first+band <= content_height stops at row 32 (32+9-1 = 40).
+  window.first_visible_row = 32;
+  press_key(windows, fkcpp::term::KC::CURSOR_DOWN);
+  check(window.first_visible_row == 32, "band scroll stops at content end");
+
+  // Top bound: row 1 never scrolls up.
+  window.first_visible_row = 1;
+  press_key(windows, fkcpp::term::KC::CURSOR_UP);
+  check(window.first_visible_row == 1, "band scroll floors at row 1");
+
+  // Page jump: one band height, capped so the last band stays full.
+  window.first_visible_row = 1;
+  press_key(windows, fkcpp::term::KC::PAGE_DOWN);
+  check(window.first_visible_row == 10, "PAGE_DOWN jumps one band (9 rows)");
+  window.first_visible_row = 32;
+  press_key(windows, fkcpp::term::KC::PAGE_DOWN);
+  check(window.first_visible_row == 32,
+        "PAGE_DOWN caps at the last full-band position");
+  window.first_visible_row = 3;
+  press_key(windows, fkcpp::term::KC::PAGE_UP);
+  check(window.first_visible_row == 1, "PAGE_UP floors at row 1");
+
+  // HOME/END go to the horizontal edges (no cursor: band scrolls).
+  window.first_visible_column = 20;
+  press_key(windows, fkcpp::term::KC::HOME);
+  check(window.first_visible_column == 1, "HOME resets the column offset");
+  window.content_width = 60;  // 60 - 20 + 1 = 41: last full-band column
+  press_key(windows, fkcpp::term::KC::END);
+  check(window.first_visible_column == 41, "END scrolls to the line end");
+
+  // CTRL_HOME/CTRL_END: rows to the extremes.
+  window.first_visible_row = 20;
+  press_key(windows, fkcpp::term::KC::CTRL_HOME);
+  check(window.first_visible_row == 1, "CTRL_HOME resets the row offset");
+  press_key(windows, fkcpp::term::KC::CTRL_END);
+  check(window.first_visible_row == 32,
+        "CTRL_END scrolls to the last full band (40-9+1)");
+}
+
+// ---------------------------------------------------------------------------
+void test_cursor_movement_branch() {
+  fkcpp::term::Terminal terminal;
+  terminal.resize(20, 10);
+  fkcpp::wm::WindowManager windows(terminal);
+
+  fkcpp::wm::Window &window = windows.create_window("Cursor");
+  window.content_width = 40;
+  window.content_height = 40;
+  window.cursor_column = 5;
+  window.cursor_row = 5;
+
+  // With a cursor, navigation moves the CURSOR — the band stays put.
+  press_key(windows, fkcpp::term::KC::CURSOR_DOWN);
+  check(window.cursor_row == 6 && window.first_visible_row == 1,
+        "CURSOR_DOWN moves the cursor, not the band");
+  press_key(windows, fkcpp::term::KC::CURSOR_RIGHT);
+  check(window.cursor_column == 6, "CURSOR_RIGHT moves the cursor");
+  press_key(windows, fkcpp::term::KC::CURSOR_LEFT);
+  check(window.cursor_column == 5, "CURSOR_LEFT moves back");
+
+  // Bounds: top/left floor at 1, bottom bound is the content height.
+  window.cursor_row = 1;
+  press_key(windows, fkcpp::term::KC::CURSOR_UP);
+  check(window.cursor_row == 1, "cursor floors at row 1");
+  window.cursor_row = 40;
+  press_key(windows, fkcpp::term::KC::CURSOR_DOWN);
+  check(window.cursor_row == 40, "cursor stops at the content height");
+  window.cursor_column = 1;
+  press_key(windows, fkcpp::term::KC::CURSOR_LEFT);
+  check(window.cursor_column == 1, "cursor floors at column 1");
+
+  // Funky's typing-room quirk: the cursor may run +10 past the wider of
+  // content and band width (window_manager.fky move_right).
+  window.cursor_column = 49;  // max(40, 20) + 10 = 50 is the bound
+  press_key(windows, fkcpp::term::KC::CURSOR_RIGHT);
+  check(window.cursor_column == 50, "cursor reaches the +10 typing room");
+  press_key(windows, fkcpp::term::KC::CURSOR_RIGHT);
+  check(window.cursor_column == 50, "typing-room bound holds");
+
+  // Page jumps and edges on the cursor branch.
+  window.cursor_row = 20;
+  press_key(windows, fkcpp::term::KC::PAGE_DOWN);
+  check(window.cursor_row == 29, "PAGE_DOWN jumps a band (capped at 40)");
+  window.cursor_row = 5;
+  press_key(windows, fkcpp::term::KC::PAGE_UP);
+  check(window.cursor_row == 1, "PAGE_UP floors the cursor at row 1");
+  press_key(windows, fkcpp::term::KC::HOME);
+  check(window.cursor_column == 1 && window.first_visible_column == 1,
+        "HOME takes the cursor and the band to column 1");
+  press_key(windows, fkcpp::term::KC::END);
+  check(
+      window.cursor_column == 40,
+      "END takes the cursor to the content-width stand-in (no line data yet)");
+  press_key(windows, fkcpp::term::KC::CTRL_HOME);
+  check(window.cursor_row == 1 && window.first_visible_row == 1,
+        "CTRL_HOME resets row for cursor and band");
+  press_key(windows, fkcpp::term::KC::CTRL_END);
+  check(window.cursor_row == 40, "CTRL_END takes the cursor to the bottom");
+}
+
+// ---------------------------------------------------------------------------
+void test_scroll_follow_check_contents() {
+  fkcpp::term::Terminal terminal;
+  terminal.resize(20, 10);  // band height 9 → margin = 9 >> 2 = 2
+  fkcpp::wm::WindowManager windows(terminal);
+
+  fkcpp::wm::Window &window = windows.create_window("Follow");
+  window.content_height = 100;
+  window.content_width = 100;
+  window.cursor_row = 5;
+  window.cursor_column = 5;
+  windows.update();  // baseline (clean pass: no scroll-follow runs)
+
+  // The dirty flag gates the follow (Funky's prepare_update): direct field
+  // writes do NOT re-arm it — only WM mutations do. A cursor parked far
+  // outside the margins stays parked on clean passes.
+  window.cursor_row = 50;
+  windows.update();
+  check(window.first_visible_row == 1,
+        "clean passes never run scroll-follow (direct writes stay inert)");
+
+  // Arming via a WM mutation runs the follow on the next update. Cursor 50
+  // with the band at row 1: bottom_y = 1+9-1-2 = 7, 50 > 7 → last_visible =
+  // min(50+2, 100) = 52 → first = max(52-9+1, 1) = 44. The cursor lands
+  // exactly `margin` above the band bottom — stable on the next pass.
+  press_key(windows, fkcpp::term::KC::CURSOR_LEFT);  // any move arms the flag
+  windows.update();
+  check(window.first_visible_row == 44,
+        "a deep cursor scrolls until the margin opens below it");
+  windows.update();
+  check(window.first_visible_row == 44 && window.cursor_row == 50,
+        "the follow is stable and never moves the cursor itself");
+
+  // One more armed pass scrolls again: cursor 46, band at 44 → bottom_y =
+  // 44+9-1-2 = 50; 46 < top_y = 44+2 = 46? No — inside. Move the cursor up
+  // past the TOP margin instead: cursor_row 20, band 44 → top_y = 46,
+  // 20 < 46 → first = max(20-2, 1) = 18.
+  window.cursor_row = 20;
+  press_key(windows, fkcpp::term::KC::CURSOR_LEFT);
+  windows.update();
+  check(window.first_visible_row == 18,
+        "a cursor above the top margin scrolls the band up after it");
+
+  // Floor: a cursor far above row 1 floors the band at 1.
+  window.cursor_row = 1;
+  window.first_visible_row = 30;
+  press_key(windows, fkcpp::term::KC::CURSOR_LEFT);
+  windows.update();
+  check(window.first_visible_row == 1,
+        "the upward follow floors at content row 1");
+
+  // Horizontal mirror: margin = 20 >> 2 = 5 columns. Cursor 30 with the
+  // band at column 1 → right_x = 1+20-1-5 = 15; 30 > 15 → last_visible =
+  // min(35, max(content_width, width)=100) = 35 → first = max(35-20+1,1)
+  // = 16.
+  window.cursor_row = 5;
+  window.first_visible_row = 1;
+  window.cursor_column = 30;
+  window.first_visible_column = 1;
+  press_key(windows, fkcpp::term::KC::CURSOR_UP);
+  windows.update();
+  check(window.first_visible_column == 16,
+        "cursor past the right margin scrolls columns after it");
+  windows.update();
+  check(window.first_visible_column == 16,
+        "the horizontal follow is stable once inside");
+
+  // Left mirror: cursor 2, band at 16 → left_x = 16+5 = 21; 2 < 21 →
+  // first = max(2-5, 1) = 1.
+  window.cursor_column = 2;
+  press_key(windows, fkcpp::term::KC::CURSOR_RIGHT);
+  windows.update();
+  check(window.first_visible_column == 1,
+        "a cursor left of the band scrolls back to column 1");
+}
+
+// ---------------------------------------------------------------------------
+void test_click_to_focus() {
+  fkcpp::term::Terminal terminal;
+  terminal.resize(20, 10);
+  fkcpp::wm::WindowManager windows(terminal);
+
+  fkcpp::wm::Window &first = windows.create_window("First");
+  fkcpp::wm::Window &second = windows.create_window("Second");
+
+  // Distinct rectangles so the hit-test is observable (C1a' gives both
+  // full-screen geometry; C3's pane tree will assign it properly).
+  first.x = 0;
+  first.y = 0;
+  first.width = 10;
+  first.height = 5;
+  second.x = 10;
+  second.y = 0;
+  second.width = 10;
+  second.height = 5;
+
+  // Wire coordinates are 1-based; the hit-test converts to canvas space.
+  fkcpp::term::MouseEvent click;
+  click.x = 12;  // column 11 → inside `second` (x=10..19)
+  click.y = 3;   // row 2 → inside both windows' rows
+  windows.focus_window(first);
+  check(windows.handle_event(click), "a press inside a window is consumed");
+  check(windows.focused_window() == &second, "the clicked window takes focus");
+
+  // A release carries no focus change (press semantics — Funky parity).
+  click.x = 5;
+  click.released = true;
+  windows.focus_window(second);
+  check(!windows.handle_event(click), "a release passes through");
+  check(windows.focused_window() == &second, "a release does not change focus");
+
+  // A press outside every window passes through.
+  click.released = false;
+  click.x = 15;  // column 14 → beyond both rectangles (0..19 x, rows 0..4)
+  click.y = 8;   // row 7 → below both
+  check(!windows.handle_event(click), "a click outside all windows passes");
+  check(windows.focused_window() == &second, "focus is unchanged");
+
+  // Mouse reporting off (the C1a' default) means no mouse events ever
+  // arrive — routing simply never fires; nothing to assert beyond the
+  // type dispatch above. Non-WM event types pass through untouched.
+}
+
 }  // namespace
 
 int main() {
@@ -253,6 +547,11 @@ int main() {
   test_focus_tint_switching();
   test_minimized_shows_title_bar_only();
   test_closed_window_stops_being_painted();
+  test_navigation_routing();
+  test_band_scrolling_without_cursor();
+  test_cursor_movement_branch();
+  test_scroll_follow_check_contents();
+  test_click_to_focus();
 
   if (failures == 0) {
     std::cout << "\nall wm window-core tests passed\n";

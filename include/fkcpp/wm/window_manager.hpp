@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include <fkcpp/io_object.hpp>  // io::event for handle_event dispatch
 #include <fkcpp/wm/window.hpp>  // Window + window_size_state
 #include <fkcpp/terminal.hpp>   // the Canvas paint surface (wm paints into it)
 
@@ -55,11 +56,24 @@ class WindowManager {
   void focus_window(Window& window);
   Window* focused_window();
 
-  // Pure render pass (§12 ruling 2): paint every window's title bar and
-  // content band into the Canvas (later windows paint over earlier ones
-  // until the pane tree assigns distinct geometry in C3), then return the
-  // Terminal's escape diff. An empty string means nothing changed — the
-  // app skips the write.
+  // Event routing (concept §C.6, Funky's handle_window_event parity):
+  // navigation keys move the FOCUSED window — cursor keys scroll or move
+  // its cursor, page keys jump by a band, HOME/END and CTRL_HOME/CTRL_END
+  // go to the edges; a mouse click focuses the window under it (R5, button
+  // hit-tests arrive with C6). Returns true when the event was consumed;
+  // false means pass-through — the app handles it itself (the C.X3 ruling:
+  // consumption is visible at the call site, not in a query accessor).
+  // Wheel events need no special case here: the term layer already
+  // promotes them to CURSOR_UP/CURSOR_DOWN keys (B.2), so scrolling with
+  // the wheel IS key routing — Funky's single-stream model.
+  bool handle_event(const io::event& event);
+
+  // Pure render pass (§12 ruling 2): when a mutation left the manager not
+  // up to date, run the scroll-follow check (check_contents, Funky parity)
+  // over every window FIRST; then paint each window's title bar into the
+  // Canvas (later windows paint over earlier ones until the pane tree
+  // assigns distinct geometry in C3) and return the Terminal's escape
+  // diff. An empty string means nothing changed — the app skips the write.
   std::string update();
 
  private:
@@ -75,9 +89,37 @@ class WindowManager {
   // text, attributes cleared, title left-aligned at the window's x.
   void paint_window(Window& window) const;
 
+  // The ten move operations (Funky window_manager.fky:1240-1545, one
+  // function per key). Every mutation clears up_to_date so the next
+  // update() re-runs scroll-follow. Cursor-bearing windows move the
+  // cursor; cursor-less windows scroll the band — Funky's two branches.
+  // All coordinates are 1-based logical content space (Window's field
+  // docs); the band size is the window's canvas height minus its title row.
+  void move_left(Window& window);
+  void move_right(Window& window);
+  void move_up(Window& window);
+  void move_down(Window& window);
+  void move_page_up(Window& window);
+  void move_page_down(Window& window);
+  void move_home(Window& window);
+  void move_end(Window& window);
+  void move_top(Window& window);
+  void move_bottom(Window& window);
+
+  // Scroll-follow (Funky check_contents, window_manager.fky:520-576): for
+  // every window with a cursor, keep the cursor inside the central band —
+  // when it drifts past the 25% margin (band >> 2), scroll just far enough
+  // that the margin opens up around it again. Horizontal mirrors vertical.
+  void check_contents();
+
   term::Terminal& terminal;
   std::vector<std::unique_ptr<Window>> windows;
   Window* focused = nullptr;
+
+  // Funky's WM-level dirty flag (is_up_to_date): mutations clear it,
+  // update() consumes it by running scroll-follow before painting. Layout
+  // recomputation joins this cycle in C3.
+  bool up_to_date = true;
 
   // Title-bar background colours — Funky parity (window_manager.fky
   // $update_everything, lines 600-680). Named constants per the naming
