@@ -11,8 +11,10 @@
 
 #include <fkcpp/keys.hpp>  // KeyEvent / MouseEvent / KC (C2 routing tests)
 #include <fkcpp/terminal.hpp>
-#include <fkcpp/wm/pane_tree.hpp>  // C3a pane-tree structure tests
+#include <fkcpp/wm/band_layout.hpp>  // C3b distribution ground truth
+#include <fkcpp/wm/pane_tree.hpp>    // C3a pane-tree structure tests
 
+#include <algorithm>  // std::min / std::max (distribution invariant sweep)
 #include <cstdint>
 #include <iostream>
 #include <stdexcept>  // std::invalid_argument (ownership-guard checks)
@@ -746,6 +748,151 @@ void test_pane_tree_close() {
   check(threw, "closing a leaf with windows throws");
 }
 
+// ---------------------------------------------------------------------------
+// C3b — band layout: the Bresenham height distribution, pinned against
+// Funky's OWN test outputs (fkyrun test_suite/bresenham_delta.fky, run
+// 2026-12-21) — the distribution is a transcription, so the reference's
+// numbers are the spec.
+// ---------------------------------------------------------------------------
+void test_distribute_heights_ground_truth() {
+  // (3, 10) -> 3, 4, 3
+  std::vector<int> three_ten = fkcpp::wm::distribute_heights(3, 10);
+  check(three_ten.size() == 3 && three_ten[0] == 3 && three_ten[1] == 4 &&
+            three_ten[2] == 3,
+        "bresenham_delta(3,10) matches Funky: 3,4,3");
+
+  // (4, 10) -> 2, 3, 2, 3 — remainders alternate, never pile up.
+  std::vector<int> four_ten = fkcpp::wm::distribute_heights(4, 10);
+  check(four_ten.size() == 4 && four_ten[0] == 2 && four_ten[1] == 3 &&
+            four_ten[2] == 2 && four_ten[3] == 3,
+        "bresenham_delta(4,10) matches Funky: 2,3,2,3");
+
+  // (3, 11) -> 4, 3, 4 — remainder on the edges when delta > base.
+  std::vector<int> three_eleven = fkcpp::wm::distribute_heights(3, 11);
+  check(three_eleven.size() == 3 && three_eleven[0] == 4 &&
+            three_eleven[1] == 3 && three_eleven[2] == 4,
+        "bresenham_delta(3,11) matches Funky: 4,3,4");
+
+  // (4, 11) -> 3, 2, 3, 3 — the case a hand-trace got WRONG; the
+  // ground-truth run is why this suite exists.
+  std::vector<int> four_eleven = fkcpp::wm::distribute_heights(4, 11);
+  check(four_eleven.size() == 4 && four_eleven[0] == 3 && four_eleven[1] == 2 &&
+            four_eleven[2] == 3 && four_eleven[3] == 3,
+        "bresenham_delta(4,11) matches Funky: 3,2,3,3");
+
+  // Invariants beyond the pinned cases: shares always sum to amount and
+  // never differ by more than one across the stack.
+  bool sums_and_spreads_hold = true;
+  for (int count = 1; count <= 12; ++count) {
+    for (int amount = 0; amount <= 60; ++amount) {
+      const std::vector<int> shares =
+          fkcpp::wm::distribute_heights(count, amount);
+      int total = 0;
+      int minimum = shares[0];
+      int maximum = shares[0];
+      for (int share : shares) {
+        total += share;
+        minimum = std::min(minimum, share);
+        maximum = std::max(maximum, share);
+      }
+      if (shares.size() != static_cast<std::size_t>(count) || total != amount ||
+          maximum - minimum > 1) {
+        sums_and_spreads_hold = false;
+      }
+    }
+  }
+  check(sums_and_spreads_hold,
+        "every distribution sums to amount with a spread <= 1 cell");
+
+  // Degenerate guards.
+  check(fkcpp::wm::distribute_heights(0, 10).empty(),
+        "zero windows distribute nothing");
+  const std::vector<int> zero_amount = fkcpp::wm::distribute_heights(3, 0);
+  check(zero_amount.size() == 3 && zero_amount[0] == 0 && zero_amount[1] == 0 &&
+            zero_amount[2] == 0,
+        "a zero amount yields all-zero shares");
+}
+
+// ---------------------------------------------------------------------------
+// C3b — band layout inside a leaf pane: Funky's $layout_variable_sized_
+// windows accounting (titles first, even distribution over the rest, R3
+// minimize collapsing non-focused bands to their title line).
+// ---------------------------------------------------------------------------
+
+// Build n windows through a throwaway manager (Window's constructor is
+// WM-private) and hand back their pointers as bands.
+std::vector<fkcpp::wm::Window *> make_bands(fkcpp::wm::WindowManager &windows,
+                                            int count) {
+  std::vector<fkcpp::wm::Window *> bands;
+  for (int i = 0; i < count; ++i) {
+    bands.push_back(&windows.create_window("Band" + std::to_string(i)));
+  }
+  return bands;
+}
+
+void test_layout_leaf_bands() {
+  using fkcpp::wm::PaneRect;
+
+  fkcpp::term::Terminal terminal;
+  terminal.resize(20, 10);
+  fkcpp::wm::WindowManager windows(terminal);
+
+  // Two bands split ten rows: titles take two, the rest distributes 4+4.
+  auto bands = make_bands(windows, 2);
+  fkcpp::wm::layout_leaf_bands(PaneRect{0, 0, 20, 10}, bands,
+                               windows.focused_window());
+  check(bands[0]->y == 0 && bands[0]->height == 5 && bands[0]->x == 0 &&
+            bands[0]->width == 20,
+        "first band: title row + even share at the leaf origin");
+  check(bands[1]->y == 5 && bands[1]->height == 5,
+        "second band stacks directly below, same height");
+  check(bands[0]->content_height == 4 && bands[1]->content_height == 4 &&
+            bands[0]->content_width == 20,
+        "content extents mirror the assigned band (scroll state reads true)");
+
+  // Remainders spread instead of piling: three bands over eleven rows.
+  // Titles take three; eight remaining share as 3,2,3 (the ground-truth
+  // bresenham pattern for count=3, amount=8).
+  auto three = make_bands(windows, 3);
+  fkcpp::wm::layout_leaf_bands(PaneRect{0, 0, 20, 11}, three, nullptr);
+  const int total_rows = three[0]->height + three[1]->height + three[2]->height;
+  check(total_rows == 11 && three[0]->height == 4 && three[1]->height == 3 &&
+            three[2]->height == 4,
+        "eleven rows over three bands tile exactly with spread remainders");
+  check(three[0]->y == 0 && three[1]->y == 4 && three[2]->y == 7,
+        "the y-walk stacks bands contiguously from the leaf origin");
+
+  // R3: a minimized NON-focused band keeps only its title line; the freed
+  // rows go to its sibling.
+  three[0]->size_state = fkcpp::wm::window_size_state::minimized;
+  fkcpp::wm::layout_leaf_bands(PaneRect{0, 0, 20, 11}, three, nullptr);
+  check(three[0]->height == 1 && three[0]->content_height == 0,
+        "a minimized band collapses to its title line");
+  check(three[1]->y == 1 && three[1]->height + three[2]->height == 10,
+        "the freed rows flow to the siblings below");
+
+  // Funky's exclusion quirk: a minimized FOCUSED window keeps its content.
+  fkcpp::wm::layout_leaf_bands(PaneRect{0, 0, 20, 11}, three, three[0]);
+  check(three[0]->height > 1,
+        "the minimized focused window is spared the collapse (Funky branch 1)");
+
+  // Non-origin leaf: geometry comes from the rectangle, not the canvas.
+  auto solo = make_bands(windows, 1);
+  fkcpp::wm::layout_leaf_bands(PaneRect{5, 3, 30, 8}, solo, solo[0]);
+  check(solo[0]->x == 5 && solo[0]->y == 3 && solo[0]->width == 30 &&
+            solo[0]->height == 8,
+        "a leaf away from the origin places its band inside the rectangle");
+
+  // The whole stack tiles its pane exactly — the invariant that matters
+  // for painting: no gaps, no overlaps, no overflow (with sane inputs).
+  int walked = 0;
+  for (fkcpp::wm::Window *band : three) {
+    check(band->y == walked, "stack contiguity holds across mixed states");
+    walked += band->height;
+  }
+  check(walked == 11, "the mixed-state stack still tiles the pane exactly");
+}
+
 }  // namespace
 
 int main() {
@@ -766,6 +913,8 @@ int main() {
   test_pane_tree_split_geometry();
   test_pane_tree_resize();
   test_pane_tree_close();
+  test_distribute_heights_ground_truth();
+  test_layout_leaf_bands();
 
   if (failures == 0) {
     std::cout << "\nall wm window-core tests passed\n";
