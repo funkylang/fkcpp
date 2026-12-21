@@ -139,15 +139,43 @@ void test_focus_cycling() {
 }
 
 // ---------------------------------------------------------------------------
-void test_full_screen_geometry() {
+void test_band_geometry() {
   fkcpp::term::Terminal terminal;
   terminal.resize(24, 8);
   fkcpp::wm::WindowManager windows(terminal);
 
+  // A single window fills the root leaf — the degenerate tree IS Funky's
+  // flat stack (concept §C.5), so the geometry matches C1a' exactly.
   fkcpp::wm::Window &window = windows.create_window("Geo");
   check(window.x == 0 && window.y == 0 && window.width == 24 &&
             window.height == 8,
-        "C1a' geometry: the window covers the whole canvas");
+        "one window covers the whole canvas (the degenerate tree)");
+  check(window.content_height == 7 && window.content_width == 24,
+        "the content extent mirrors the band minus the title row");
+
+  // Two windows stack as bands: titles take two of ten rows, the rest
+  // distributes evenly — no more full-screen overlap (C3c).
+  fkcpp::term::Terminal stacked_terminal;
+  stacked_terminal.resize(20, 10);
+  fkcpp::wm::WindowManager stacked(stacked_terminal);
+  fkcpp::wm::Window &first = stacked.create_window("First");
+  fkcpp::wm::Window &second = stacked.create_window("Second");
+  check(
+      first.y == 0 && first.height == 5 && second.y == 5 && second.height == 5,
+      "two windows stack as even bands over the canvas");
+  check(first.content_height == 4 && second.content_height == 4,
+        "each band's content is its share minus the title row");
+
+  // A third window re-shares the SAME rows: geometry updates eagerly on
+  // the structural change (no update() call in between). Seven content
+  // rows over three bands spread as 2,3,2 (bresenham — the remainder
+  // lands mid-stack), so heights are 3,4,3 with title rows included.
+  stacked.create_window("Third");
+  check(
+      first.y == 0 && first.height == 3 && second.y == 3 && second.height == 4,
+      "a new window re-shares the stack eagerly (remainders mid-stack)");
+  check(first.content_height == 2 && second.content_height == 3,
+        "re-shared bands keep title-row accounting");
 }
 
 // ---------------------------------------------------------------------------
@@ -179,20 +207,27 @@ void test_focus_tint_switching() {
   terminal.resize(20, 5);
   fkcpp::wm::WindowManager windows(terminal);
 
+  // Two stacked bands (C3c): three content rows over two titles leave
+  // shares 1+2, so "First" owns rows 0-1 and "Second" (created last,
+  // focused) rows 2-4 — the geometry is disjoint, nothing paints over.
   fkcpp::wm::Window &first = windows.create_window("First");
-  windows.create_window("Second");  // focused, painted over the first
+  windows.create_window("Second");
   windows.update();
 
-  check(terminal.get_cell(0, 0).bg_color == 0x00C0C0u,
-        "the focused window's title bar is tinted focused");
+  check(terminal.get_cell(0, 0).character == U'F' &&
+            terminal.get_cell(0, 0).bg_color == 0x70A0A0u,
+        "the unfocused band keeps its own title row (unfocused tint)");
+  check(terminal.get_cell(0, 2).character == U'S' &&
+            terminal.get_cell(0, 2).bg_color == 0x00C0C0u,
+        "the focused band's title bar carries the focused tint");
 
-  // Focus moves to the first window: it repaints UNDER the second (paint
-  // order = creation order until C3), so the visible top bar becomes the
-  // second window's — now UNFOCUSED tint.
+  // Focus moves to the first window: both tints flip in their own rows —
+  // with disjoint geometry each title stays visible beside the other's.
   windows.focus_window(first);
   windows.update();
-  check(terminal.get_cell(0, 0).bg_color == 0x70A0A0u,
-        "an unfocused title bar carries the unfocused tint");
+  check(terminal.get_cell(0, 0).bg_color == 0x00C0C0u &&
+            terminal.get_cell(0, 2).bg_color == 0x70A0A0u,
+        "focus repaints both title bars in place (no paint-over)");
 }
 
 // ---------------------------------------------------------------------------
@@ -210,9 +245,12 @@ void test_minimized_shows_title_bar_only() {
   check(terminal.get_cell(0, 2).character == U'c',
         "app content lives in the window's band");
 
-  // Minimize (R3): the title line stays, the content band is skipped —
-  // NOT cleared; the freed rows belong to siblings once the pane tree
-  // lands in C3, and until then they simply keep their cells.
+  // Minimize (R3): the layout collapses a minimized NON-focused band to
+  // its title line and flows the freed rows to siblings — but only when
+  // the change is armed. Direct field writes do not arm a relayout (the
+  // shrink/enlarge WM operations that will, are a later step), so this
+  // pass paints exactly as before: Funky's branch-1 exclusion also spares
+  // the FOCUSED window's band from the collapse outright.
   window.size_state = fkcpp::wm::window_size_state::minimized;
   windows.update();
 
@@ -224,6 +262,9 @@ void test_minimized_shows_title_bar_only() {
         "minimized paint skips the content band entirely");
   check(windows.update().empty(),
         "a second minimized pass emits nothing (diff model)");
+
+  // The collapse itself is C3b's accounting, verified directly in
+  // test_layout_leaf_bands (title-line collapse + sibling absorption).
 }
 
 // ---------------------------------------------------------------------------
@@ -237,11 +278,13 @@ void test_closed_window_stops_being_painted() {
   check(terminal.get_cell(0, 0).character == U'D',
         "the window's title bar is on the canvas");
 
-  // Close it and create a replacement: the new window paints over the
-  // closed one's stale cells (full-screen geometry until C3), proving the
-  // manager stopped owning and painting the closed window.
+  // Close it and create a replacement: the closed window is scrubbed from
+  // the root leaf's band stack (C3c) and the new one re-lays-out over the
+  // freed rows — with a single band left, it fills the whole canvas again.
   windows.close_window(*windows.focused_window());
-  windows.create_window("New");
+  fkcpp::wm::Window &replacement = windows.create_window("New");
+  check(replacement.height == terminal.height && replacement.y == 0,
+        "the replacement band fills the leaf after the close re-stack");
   windows.update();
   check(terminal.get_cell(0, 0).character == U'N',
         "after close+create the new window owns the title row");
@@ -502,27 +545,27 @@ void test_click_to_focus() {
   fkcpp::wm::Window &first = windows.create_window("First");
   fkcpp::wm::Window &second = windows.create_window("Second");
 
-  // Distinct rectangles so the hit-test is observable (C1a' gives both
-  // full-screen geometry; C3's pane tree will assign it properly).
-  first.x = 0;
-  first.y = 0;
-  first.width = 10;
-  first.height = 5;
-  second.x = 10;
-  second.y = 0;
-  second.width = 10;
-  second.height = 5;
+  // Real pane geometry (C3c): the two bands stack — "First" owns rows
+  // 0-4 (title + four content rows), "Second" rows 5-9. The hit-test
+  // below reads exactly these rectangles; no hand-assigned geometry.
+  check(
+      first.y == 0 && first.height == 5 && second.y == 5 && second.height == 5,
+      "the bands stack for the hit-test (real pane geometry)");
 
   // Wire coordinates are 1-based; the hit-test converts to canvas space.
   fkcpp::term::MouseEvent click;
-  click.x = 12;  // column 11 → inside `second` (x=10..19)
-  click.y = 3;   // row 2 → inside both windows' rows
+  click.x = 5;  // column 4 → inside both bands' columns
+  click.y = 8;  // row 7 → inside `second` (rows 5-9), below `first`
   windows.focus_window(first);
   check(windows.handle_event(click), "a press inside a window is consumed");
   check(windows.focused_window() == &second, "the clicked window takes focus");
 
+  click.y = 3;  // row 2 → inside `first` (rows 0-4)
+  windows.focus_window(second);
+  check(windows.handle_event(click), "a press in the upper band is consumed");
+  check(windows.focused_window() == &first, "the upper band takes focus");
+
   // A release carries no focus change (press semantics — Funky parity).
-  click.x = 5;
   click.released = true;
   windows.focus_window(second);
   check(!windows.handle_event(click), "a release passes through");
@@ -530,14 +573,18 @@ void test_click_to_focus() {
 
   // A press outside every window passes through.
   click.released = false;
-  click.x = 15;  // column 14 → beyond both rectangles (0..19 x, rows 0..4)
-  click.y = 8;   // row 7 → below both
+  terminal.resize(30, 12);  // bounds grow: relayout on the next update
+  windows.update();
+  check(first.height == 6 && second.y == 6,
+        "a terminal resize re-lays-out the stack (update_size parity)");
+  click.x = 25;  // column 24 → inside the wider bands' columns...
+  click.y = 20;  // row 19 → below both bands (rows 0-11) — outside
   check(!windows.handle_event(click), "a click outside all windows passes");
   check(windows.focused_window() == &second, "focus is unchanged");
 
-  // Mouse reporting off (the C1a' default) means no mouse events ever
-  // arrive — routing simply never fires; nothing to assert beyond the
-  // type dispatch above. Non-WM event types pass through untouched.
+  // Mouse reporting off (the default) means no mouse events ever arrive —
+  // routing simply never fires; nothing to assert beyond the type dispatch
+  // above. Non-WM event types pass through untouched.
 }
 
 // ---------------------------------------------------------------------------
@@ -833,6 +880,12 @@ std::vector<fkcpp::wm::Window *> make_bands(fkcpp::wm::WindowManager &windows,
 void test_layout_leaf_bands() {
   using fkcpp::wm::PaneRect;
 
+  // Each phase mints its bands through a FRESH throwaway manager: since
+  // C3c, create_window joins the root leaf and relayouts eagerly, so a
+  // shared manager would stomp earlier phases' geometry with every later
+  // window creation (the direct layout_leaf_bands calls below own their
+  // bands exclusively — nothing else may rewrite them).
+
   fkcpp::term::Terminal terminal;
   terminal.resize(20, 10);
   fkcpp::wm::WindowManager windows(terminal);
@@ -853,7 +906,10 @@ void test_layout_leaf_bands() {
   // Remainders spread instead of piling: three bands over eleven rows.
   // Titles take three; eight remaining share as 3,2,3 (the ground-truth
   // bresenham pattern for count=3, amount=8).
-  auto three = make_bands(windows, 3);
+  fkcpp::term::Terminal eleven_terminal;
+  eleven_terminal.resize(20, 11);
+  fkcpp::wm::WindowManager eleven_windows(eleven_terminal);
+  auto three = make_bands(eleven_windows, 3);
   fkcpp::wm::layout_leaf_bands(PaneRect{0, 0, 20, 11}, three, nullptr);
   const int total_rows = three[0]->height + three[1]->height + three[2]->height;
   check(total_rows == 11 && three[0]->height == 4 && three[1]->height == 3 &&
@@ -877,7 +933,10 @@ void test_layout_leaf_bands() {
         "the minimized focused window is spared the collapse (Funky branch 1)");
 
   // Non-origin leaf: geometry comes from the rectangle, not the canvas.
-  auto solo = make_bands(windows, 1);
+  fkcpp::term::Terminal solo_terminal;
+  solo_terminal.resize(20, 10);
+  fkcpp::wm::WindowManager solo_windows(solo_terminal);
+  auto solo = make_bands(solo_windows, 1);
   fkcpp::wm::layout_leaf_bands(PaneRect{5, 3, 30, 8}, solo, solo[0]);
   check(solo[0]->x == 5 && solo[0]->y == 3 && solo[0]->width == 30 &&
             solo[0]->height == 8,
@@ -900,7 +959,7 @@ int main() {
   test_skeleton_update_contract();
   test_window_identity_and_ownership();
   test_focus_cycling();
-  test_full_screen_geometry();
+  test_band_geometry();
   test_title_bar_painting();
   test_focus_tint_switching();
   test_minimized_shows_title_bar_only();

@@ -5,9 +5,10 @@
 #include <string>
 #include <vector>
 
-#include <fkcpp/io_object.hpp>  // io::event for handle_event dispatch
-#include <fkcpp/wm/window.hpp>  // Window + window_size_state
-#include <fkcpp/terminal.hpp>   // the Canvas paint surface (wm paints into it)
+#include <fkcpp/io_object.hpp>     // io::event for handle_event dispatch
+#include <fkcpp/wm/pane_tree.hpp>  // PaneTree + PaneRect (the split layout)
+#include <fkcpp/wm/window.hpp>     // Window + window_size_state
+#include <fkcpp/terminal.hpp>  // the Canvas paint surface (wm paints into it)
 
 namespace fkcpp::wm {
 
@@ -36,11 +37,12 @@ class WindowManager {
 
   ~WindowManager() = default;
 
-  // Create a window owned by this manager; the new window gets focus and
-  // full-screen geometry (the C1a' layout — the pane tree arrives in C3,
-  // concept §C.5). The reference stays valid for the manager's lifetime or
-  // until close_window() (Window* identity is stamped at construction and
-  // nothing about a window is ever copied, §C.4).
+  // Create a window owned by this manager; the new window joins the root
+  // leaf's band stack (C3c: the pane tree lays every window out — Funky's
+  // flat stack is the degenerate single-leaf tree, concept §C.5) and takes
+  // focus. The reference stays valid for the manager's lifetime or until
+  // close_window() (Window* identity is stamped at construction and nothing
+  // about a window is ever copied, §C.4).
   Window& create_window(const std::string& title);
 
   // Close a window and free it. Closing the focused window moves focus to
@@ -68,19 +70,25 @@ class WindowManager {
   // the wheel IS key routing — Funky's single-stream model.
   bool handle_event(const io::event& event);
 
-  // Pure render pass (§12 ruling 2): when a mutation left the manager not
-  // up to date, run the scroll-follow check (check_contents, Funky parity)
-  // over every window FIRST; then paint each window's title bar into the
-  // Canvas (later windows paint over earlier ones until the pane tree
-  // assigns distinct geometry in C3) and return the Terminal's escape
-  // diff. An empty string means nothing changed — the app skips the write.
+  // Pure render pass (§12 ruling 2): first detect a terminal resize and
+  // relayout when the bounds changed (C3c); then — when a mutation left
+  // the manager not up to date — run the scroll-follow check
+  // (check_contents, Funky parity) over every window; then paint each
+  // window's title bar into the Canvas in tree order (leaf by leaf, bands
+  // top-to-bottom — disjoint geometry since C3c, so windows no longer
+  // paint over each other) and return the Terminal's escape diff. An empty
+  // string means nothing changed — the app skips the write.
   std::string update();
 
  private:
-  // Assign the C1a' full-screen geometry to a window (x/y at the origin,
-  // width/height from the Canvas). The pane-tree layout replaces this in
-  // C3; keeping it a named step makes that swap explicit.
-  void assign_full_screen_geometry(Window& window) const;
+  // Derive every pane rectangle from the current terminal bounds and lay
+  // out each leaf's window bands (C3c — the tree replaces the C1a'
+  // full-screen placeholder). Called after every structural change so
+  // geometry is never stale between passes, and from update() when the
+  // terminal was resized underneath (Funky's update_size parity: a resize
+  // re-derives everything from scratch; the per-mille shares keep splits
+  // proportional across the new bounds).
+  void relayout();
 
   // Paint one window: focus-tinted title bar (R3 — always present, even
   // minimized) + content band. Title-bar colours follow Funky's
@@ -116,9 +124,23 @@ class WindowManager {
   std::vector<std::unique_ptr<Window>> windows;
   Window* focused = nullptr;
 
+  // The split layout tree (concept §C.5). v1 wiring keeps every window in
+  // the root leaf's band stack — Funky's flat stack IS this degenerate
+  // single-leaf tree; the WM's pane operations (split/resize/close exposed
+  // to apps) are a separate step after C3c.
+  PaneTree pane_tree;
+
+  // The terminal bounds the tree was last laid out for — relayout() keeps
+  // it in sync, update() compares against the live Canvas size to detect
+  // resizes (the WM has no resize event of its own; the Terminal's public
+  // width/height are the observable truth).
+  PaneRect root_bounds;
+
   // Funky's WM-level dirty flag (is_up_to_date): mutations clear it,
   // update() consumes it by running scroll-follow before painting. Layout
-  // recomputation joins this cycle in C3.
+  // recomputation is eager on structural changes (create/close) and on
+  // detected resizes — geometry is never stale between passes, so the
+  // move functions can read band sizes without an update() in between.
   bool up_to_date = true;
 
   // Title-bar background colours — Funky parity (window_manager.fky

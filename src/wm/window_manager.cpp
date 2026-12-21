@@ -7,6 +7,7 @@
 
 #include <fkcpp/color.hpp>  // BLACK for the title-bar text
 #include <fkcpp/keys.hpp>   // KeyEvent / MouseEvent / KC (routing types)
+#include <fkcpp/wm/band_layout.hpp>  // layout_leaf_bands (leaf band geometry)
 
 namespace fkcpp::wm {
 
@@ -16,25 +17,29 @@ Window& WindowManager::create_window(const std::string& title) {
   // `new` would run inside <memory> where the friendship does not reach —
   // in C terms, this is the malloc whose ownership transfers immediately.
   std::unique_ptr<Window> window(new Window(title));
-  assign_full_screen_geometry(*window);
+  // The new window joins the root leaf's band stack (C3c — v1 wiring keeps
+  // every window in the single-leaf tree; pane operations arrive as their
+  // own step). Structural change: relayout eagerly so the geometry is valid
+  // immediately and the move functions can read true band sizes without an
+  // update() in between.
+  PaneNode& root_leaf = pane_tree.node_at(pane_tree.root_handle());
+  root_leaf.window_bands.push_back(window.get());
   windows.push_back(std::move(window));
   // The new window takes focus (Funky parity: creating a window makes it
   // the active one — window_manager.fky's create path).
   focused = windows.back().get();
+  relayout();
 
-  // Clean slate under the title bar, ONCE: the content band is empty when
-  // the window appears. Later updates do NOT re-clear it — the Canvas holds
-  // the desired state between passes (the Terminal two-buffer contract),
-  // and from C2 on the band belongs to the window's widget, not to the WM.
-  // (Painted through `focused`, not `window`: the unique_ptr was moved into
-  // the list above and is null now.)
+  // Clean slate across the WHOLE canvas, ONCE at creation: bands shift on
+  // every structural change, so cells left by an earlier layout are not
+  // necessarily covered by the new one (a shrunk stack or a closed window
+  // would otherwise leak stale rows). Later updates do NOT re-clear — the
+  // Canvas holds the desired state between passes (the Terminal two-buffer
+  // contract), and from C8 on each band belongs to its window's widget.
   terminal.set_fg_color(term::DEFAULT_FG_COLOR);
   terminal.set_bg_color(term::DEFAULT_BG_COLOR);
   terminal.clear_text_attributes();
-  if (focused->height > 1) {
-    terminal.clear_region(focused->x, focused->y + 1, focused->width,
-                          focused->height - 1);
-  }
+  terminal.clear_region(0, 0, terminal.width, terminal.height);
   return *focused;
 }
 
@@ -62,7 +67,18 @@ void WindowManager::close_window(Window& window) {
       focused = windows[successor].get();
     }
   }
+  // Scrub the closed window from every leaf's band stack (the panes hold
+  // non-owning Window* — governance §C.4) BEFORE erasing, then relayout so
+  // the surviving bands re-stack over the freed rows. Structural change:
+  // eager like create_window's.
+  std::vector<PaneNode*> leaves;
+  pane_tree.collect_leaves(leaves);
+  for (PaneNode* leaf : leaves) {
+    auto& bands = leaf->window_bands;
+    bands.erase(std::remove(bands.begin(), bands.end(), &window), bands.end());
+  }
   windows.erase(window_it);
+  relayout();
 }
 
 void WindowManager::focus_next_window() {
@@ -411,21 +427,39 @@ void WindowManager::check_contents() {
 }
 
 std::string WindowManager::update() {
+  // Resize detection (Funky's update_size parity): the terminal can change
+  // size between passes without any WM mutation, so compare the live Canvas
+  // bounds against the ones the tree was last laid out for and relayout when
+  // they differ. The per-mille shares keep any split proportional across
+  // the new bounds (a later step's concern — v1 is the single-leaf tree).
+  const PaneRect current_bounds{0, 0, terminal.width, terminal.height};
+  if (current_bounds.x != root_bounds.x || current_bounds.y != root_bounds.y ||
+      current_bounds.width != root_bounds.width ||
+      current_bounds.height != root_bounds.height) {
+    relayout();
+  }
+
   // Funky's prepare_update cycle (window_manager.fky:490-518): when a
   // mutation left the manager not up to date, scroll-follow runs BEFORE
   // painting — the cursor stays visible in the band it was moved into.
-  // Layout recomputation joins this spot in C3.
+  // Layout is eager on structural changes (create/close) and on the resize
+  // detected above, so by here every band size is current.
   if (!up_to_date) {
     check_contents();
     up_to_date = true;
   }
 
-  // Paint order = creation order; until the pane tree (C3) assigns distinct
-  // geometry, every window is full-screen and later windows paint over
-  // earlier ones. The Terminal's two-buffer diff turns the repaint into a
+  // Paint order = tree order: leaf by leaf (first child before second —
+  // collect_leaves' reading order), bands top-to-bottom inside each leaf.
+  // Since C3c the rectangles are disjoint, so windows no longer paint over
+  // each other. The Terminal's two-buffer diff turns the repaint into a
   // minimal escape stream — unchanged cells emit nothing.
-  for (auto& owned_window : windows) {
-    paint_window(*owned_window);
+  std::vector<PaneNode*> leaves;
+  pane_tree.collect_leaves(leaves);
+  for (PaneNode* leaf : leaves) {
+    for (Window* window : leaf->window_bands) {
+      paint_window(*window);
+    }
   }
 
   // Leave the Canvas in clean-slate drawing state: the title-bar painting
@@ -441,11 +475,20 @@ std::string WindowManager::update() {
   return terminal.update();
 }
 
-void WindowManager::assign_full_screen_geometry(Window& window) const {
-  window.x = 0;
-  window.y = 0;
-  window.width = terminal.width;
-  window.height = terminal.height;
+void WindowManager::relayout() {
+  // Derive every rectangle from the live terminal bounds, then lay out each
+  // leaf's band stack (C3b's accounting: title rows first, remaining rows
+  // distributed evenly, minimized non-focused bands collapsed). root_bounds
+  // records what we laid out for — update()'s resize check compares against
+  // it. Eager on every structural change, so geometry is never stale
+  // between passes.
+  root_bounds = PaneRect{0, 0, terminal.width, terminal.height};
+  pane_tree.relayout_rectangles(root_bounds);
+  std::vector<PaneNode*> leaves;
+  pane_tree.collect_leaves(leaves);
+  for (PaneNode* leaf : leaves) {
+    layout_leaf_bands(leaf->rectangle, leaf->window_bands, focused);
+  }
 }
 
 void WindowManager::paint_window(Window& window) const {
@@ -470,11 +513,12 @@ void WindowManager::paint_window(Window& window) const {
   // deferred to the C6 mouse-integration step by design.
   terminal.draw_text(window.x, window.y, window.title);
 
-  // The content band is NOT touched here: it was cleared once at creation
-  // (clean slate), and from C2 on the window's widget paints it. A
-  // minimized window skips its band entirely (R3) — with no widget yet
-  // that means "leave the cells as they are", and the freed rows belong
-  // to siblings once the pane tree lands in C3.
+  // The content band is NOT touched here: it was cleared at creation (clean
+  // slate), and from C8 on the window's widget paints it. A minimized
+  // window's layout collapses its band to the title line (R3, C3b's
+  // accounting) and the freed rows flow to siblings — but the collapsed
+  // band's cells are simply left as they are: clearing them would erase
+  // widget content the moment a window shrinks.
 }
 
 }  // namespace fkcpp::wm

@@ -239,6 +239,18 @@ std::string Terminal::update() {
     init_current_buffer();
   }
 
+  // Mid-stream resize (the app resized the Canvas — a SIGWINCH flow or a
+  // test): the tracking buffer no longer matches the cell grid, and the
+  // diff loop below would index it out of bounds. Rebuild it with
+  // sentinels (full redraw) and reset the hardware tracking — the same
+  // pairing initialize() uses — so the diff model stays sound across a
+  // size change. A resize to the SAME dimensions is not a mismatch: the
+  // desired state survives untouched.
+  if (current_buffer.size() != static_cast<std::size_t>(width) * height) {
+    init_current_buffer();
+    reset_hardware_tracking();
+  }
+
   std::ostringstream output;
 
   // Faithful port of Funky's terminal.fky $std_types::terminal/update
