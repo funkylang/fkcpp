@@ -123,6 +123,93 @@ int main() {
       tests_failed++;
   }
 
+  // Test 6: BACKSPACE at a paragraph head joins with the paragraph above
+  // (pyterm parity: test_delete_left_at_line_start_joins_previous).
+  {
+    WordWrapEditor editor(10);
+    editor.set_text(U"abc\ndef");
+    editor.cursor_column = 0;
+    editor.cursor_line = 1;  // head of "def"
+
+    bool changed = press(editor, KeyEvent(KC::BACKSPACE));
+
+    bool test6 = changed && to_text(editor.lines()) == U"abcdef" &&
+                 editor.cursor_column == 3 && editor.cursor_line == 0;
+    std::cout << "\nTest 6: Join with previous on BACKSPACE at head"
+              << std::endl;
+    print_test_result("abc+def -> abcdef, cursor at join point (3,0)", test6);
+    if (test6)
+      tests_passed++;
+    else
+      tests_failed++;
+  }
+
+  // Test 7: DELETE at a paragraph end joins the next paragraph up
+  // (pyterm parity: test_delete_right_at_line_end_joins_next).
+  {
+    WordWrapEditor editor(10);
+    editor.set_text(U"abc\ndef");
+    editor.cursor_column = 3;  // end of "abc"
+    editor.cursor_line = 0;
+
+    bool changed = press(editor, KeyEvent(KC::DELETE));
+
+    bool test7 = changed && to_text(editor.lines()) == U"abcdef" &&
+                 editor.cursor_column == 3 && editor.cursor_line == 0;
+    std::cout << "\nTest 7: Join with next on DELETE at end" << std::endl;
+    print_test_result("abc+def -> abcdef, cursor stays at (3,0)", test7);
+    if (test7)
+      tests_passed++;
+    else
+      tests_failed++;
+  }
+
+  // Test 8: joining rewraps the combined text as one paragraph, across
+  // already-wrapped paragraphs (pyterm parity:
+  // test_join_across_wrapped_paragraphs).
+  {
+    WordWrapEditor editor(5);
+    editor.set_text(U"aaa bbb\nccc ddd");  // wraps to aaa/bbb/ccc/ddd
+    editor.cursor_column = 0;
+    editor.cursor_line = 2;  // head of "ccc"
+
+    bool changed = press(editor, KeyEvent(KC::BACKSPACE));
+
+    bool test8 = changed && to_text(editor.lines()) == U"aaa bbbccc ddd";
+    std::cout << "\nTest 8: Join across wrapped paragraphs" << std::endl;
+    print_test_result("combined text rewraps as one paragraph", test8);
+    if (test8)
+      tests_passed++;
+    else
+      tests_failed++;
+  }
+
+  // Test 9: document boundaries stay no-ops — DELETE at the last line's
+  // end and BACKSPACE at the very first line (pyterm parity:
+  // test_delete_right_at_document_end_is_noop + the par_y==0 guard).
+  {
+    WordWrapEditor editor(10);
+    editor.set_text(U"abc\ndef");
+
+    editor.cursor_column = 3;  // end of the last line "def"
+    editor.cursor_line = 1;
+    bool changed_at_end = press(editor, KeyEvent(KC::DELETE));
+
+    editor.cursor_column = 0;  // head of the first line "abc"
+    editor.cursor_line = 0;
+    bool changed_at_start = press(editor, KeyEvent(KC::BACKSPACE));
+
+    bool test9 = !changed_at_end && !changed_at_start &&
+                 to_text(editor.lines()) == U"abc\ndef";
+    std::cout << "\nTest 9: Document boundaries are no-ops" << std::endl;
+    print_test_result("DELETE at doc end / BACKSPACE at doc start: false",
+                      test9);
+    if (test9)
+      tests_passed++;
+    else
+      tests_failed++;
+  }
+
   std::cout << "\n====================================" << std::endl;
   std::cout << "Total: " << (tests_passed + tests_failed) << " tests"
             << std::endl;

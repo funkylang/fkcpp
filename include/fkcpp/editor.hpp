@@ -85,6 +85,12 @@ class WordWrapEditor {
   int logical_cursor_offset() const;
   void restore_cursor(int paragraph_line, int target_offset);
 
+  // Line joins: deleting the hard break at a paragraph boundary — called
+  // from delete_left/delete_right (standard line-join, pyterm parity
+  // word_wrap_editor._join_with_previous / _join_with_next).
+  bool join_with_previous(int paragraph_line);
+  bool join_with_next(int paragraph_line);
+
   std::vector<Line> document_lines;
   int max_width = 80;
 };

@@ -507,8 +507,13 @@ bool WordWrapEditor::delete_left() {
   int offset = logical_cursor_offset();
 
   if (offset == 0) {
-    // On a paragraph head's first column: nothing to delete.
-    return false;
+    // First column of a paragraph head: join with the paragraph above
+    // (standard line-join). The document's first line has no break above
+    // it — that boundary stays a no-op.
+    if (paragraph_line == 0) {
+      return false;
+    }
+    return join_with_previous(paragraph_line);
   }
 
   // Remove char at clamped index (Python/Rust remove_char_at).
@@ -539,12 +544,14 @@ bool WordWrapEditor::delete_right() {
 
   if (offset >= static_cast<int>(joined.size())) {
     // Nothing after the cursor in this paragraph; when it floats
-    // past the visible text just pull it back one cell.
+    // past the visible text just pull it back one cell. Otherwise the
+    // hard break is deleted and the next paragraph joins up — the helper
+    // owns the document-end no-op.
     if (offset > display_width(visual_line().text)) {
       --cursor_column;
       return true;
     }
-    return false;
+    return join_with_next(paragraph_line);
   }
 
   std::u32string new_text = joined;
@@ -756,6 +763,57 @@ void WordWrapEditor::restore_cursor(int paragraph_line, int target_offset) {
   // The paragraph wrapped away entirely: land on its head.
   cursor_line = (paragraph_line < n) ? paragraph_line : std::max(0, n - 1);
   cursor_column = 0;
+}
+
+// Join the paragraph at paragraph_line with the one above (hard break gone).
+// Both paragraphs' logical texts concatenate directly — the deleted hard
+// break contributes nothing — and the combined text rewraps as one
+// paragraph. The cursor lands where the break was: at the join point, the
+// end of the former first paragraph's text. (pyterm parity:
+// word_wrap_editor._join_with_previous.)
+bool WordWrapEditor::join_with_previous(int paragraph_line) {
+  int previous_paragraph_line =
+      get_paragraph_line(paragraph_line - 1, document_lines);
+  int last_y = find_last_line_of_paragraph(document_lines, paragraph_line);
+  std::u32string previous_text = paragraph_text(previous_paragraph_line);
+  // Captured BEFORE the splice: the cursor lands at the join point.
+  const int join_offset = display_width(previous_text);
+  std::u32string joined = previous_text + paragraph_text(paragraph_line);
+  std::vector<Line> rebuilt = wrap_text(joined, max_width);
+  document_lines.erase(document_lines.begin() + previous_paragraph_line,
+                       document_lines.begin() + last_y + 1);
+  document_lines.insert(document_lines.begin() + previous_paragraph_line,
+                        std::make_move_iterator(rebuilt.begin()),
+                        std::make_move_iterator(rebuilt.end()));
+  restore_cursor(previous_paragraph_line, join_offset);
+  return true;
+}
+
+// Mirror of join_with_previous: the next paragraph's text moves up,
+// rewrapping together with this one. The cursor stays at the end of this
+// paragraph's text — exactly where the deleted break was. The document's
+// last paragraph has no break below it: a no-op. (pyterm parity:
+// word_wrap_editor._join_with_next; its None-slot skipping has no C++
+// counterpart — a vector<Line> cannot hold holes.)
+bool WordWrapEditor::join_with_next(int paragraph_line) {
+  if (paragraph_line + 1 >= static_cast<int>(document_lines.size())) {
+    return false;  // last paragraph: no break to delete
+  }
+  const int next_paragraph_line = paragraph_line + 1;
+  int next_last_y =
+      find_last_line_of_paragraph(document_lines, next_paragraph_line);
+  std::u32string this_text = paragraph_text(paragraph_line);
+  // Captured BEFORE the splice: the cursor stays at the join point.
+  const int join_offset = display_width(this_text);
+  std::u32string joined = this_text + paragraph_text(next_paragraph_line);
+  std::vector<Line> rebuilt = wrap_text(joined, max_width);
+  document_lines.erase(document_lines.begin() + paragraph_line,
+                       document_lines.begin() + next_last_y + 1);
+  document_lines.insert(document_lines.begin() + paragraph_line,
+                        std::make_move_iterator(rebuilt.begin()),
+                        std::make_move_iterator(rebuilt.end()));
+  restore_cursor(paragraph_line, join_offset);
+  return true;
 }
 
 }  // namespace fkcpp::term
