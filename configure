@@ -301,7 +301,7 @@ echo """"
 # ---------------------------------------------------------------- source lists
 IO_SRC='src/io_object.cpp src/posix.cpp src/file_operations.cpp'
 TERM_SRC='src/unicode.cpp src/keys.cpp src/editor.cpp src/color.cpp src/canvas.cpp src/terminal.cpp src/edit_window.cpp'
-WM_SRC='src/wm/window_manager.cpp'
+WM_SRC='src/wm/window_manager.cpp src/wm/pane_tree.cpp'
 
 printf 'IO_SRC ='
 for FILENAME in $IO_SRC

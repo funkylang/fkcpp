@@ -68,7 +68,8 @@ TERM_SRC = \
   src/terminal.cpp \
   src/edit_window.cpp
 WM_SRC = \
-  src/wm/window_manager.cpp
+  src/wm/window_manager.cpp \
+  src/wm/pane_tree.cpp
 IO_OBJ = $(patsubst src/%.cpp,build/%.o,$(IO_SRC))
 
 TERM_OBJ = $(patsubst src/%.cpp,build/%.o,$(TERM_SRC))

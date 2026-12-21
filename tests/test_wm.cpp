@@ -11,10 +11,13 @@
 
 #include <fkcpp/keys.hpp>  // KeyEvent / MouseEvent / KC (C2 routing tests)
 #include <fkcpp/terminal.hpp>
+#include <fkcpp/wm/pane_tree.hpp>  // C3a pane-tree structure tests
 
 #include <cstdint>
 #include <iostream>
+#include <stdexcept>  // std::invalid_argument (ownership-guard checks)
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -535,6 +538,214 @@ void test_click_to_focus() {
   // type dispatch above. Non-WM event types pass through untouched.
 }
 
+// ---------------------------------------------------------------------------
+// C3a — the pane tree: structure and rectangle maths (concept §C.5)
+// ---------------------------------------------------------------------------
+
+void test_pane_tree_split_geometry() {
+  using fkcpp::wm::split_direction;
+
+  fkcpp::wm::PaneTree tree;
+
+  // A fresh tree is a single leaf root with no bounds yet.
+  fkcpp::wm::PaneNode &root = tree.node_at(tree.root_handle());
+  check(root.is_leaf(), "a fresh tree is a single leaf");
+  check(root.rectangle.width == 0 && root.rectangle.height == 0,
+        "the fresh root has no rectangle until bounds arrive");
+
+  tree.relayout_rectangles({0, 0, 80, 24});
+  check(root.rectangle.width == 80 && root.rectangle.height == 24,
+        "relayout gives the root its canvas bounds");
+
+  // Bands move to the FIRST child when their leaf splits (the WM re-flows
+  // them across both halves on its next layout pass). Seeded here, before
+  // any split, so the check needs no extra handles. Sentinel value: the
+  // tree never dereferences bands — only the WM touches them, and emptiness
+  // is all C3a asserts.
+  std::vector<fkcpp::wm::Window *> sentinel_band{nullptr};
+  root.window_bands = sentinel_band;
+
+  // Vertical split: side-by-side halves; the returned handle is the SECOND
+  // child; the original handle keeps addressing the (now internal) node.
+  fkcpp::wm::PaneHandle second =
+      tree.split_pane(tree.root_handle(), split_direction::vertical);
+  check(
+      !root.is_leaf() && second != tree.root_handle(),
+      "split turns the leaf into an internal node and returns the second half");
+  check(root.first_child->window_bands.size() == 1,
+        "the bands moved to the first child on split");
+
+  // The halves tile the parent exactly: equal shares by default.
+  fkcpp::wm::PaneNode &first_half = *root.first_child;
+  fkcpp::wm::PaneNode &second_half = tree.node_at(second);
+  check(first_half.rectangle.width == 40 && first_half.rectangle.x == 0 &&
+            second_half.rectangle.width == 40 && second_half.rectangle.x == 40,
+        "a vertical split divides 80 columns into exact equal halves");
+
+  // Splitting an internal pane throws — the tree grows by dividing leaves.
+  bool threw = false;
+  try {
+    tree.split_pane(tree.root_handle(), split_direction::horizontal);
+  } catch (const std::invalid_argument &) {
+    threw = true;
+  }
+  check(threw, "splitting an internal pane throws");
+
+  // Horizontal split of the second half: stacked quarters. The split node
+  // itself keeps spanning its full region (internal nodes carry the whole
+  // rectangle; only the leaves below are divided).
+  fkcpp::wm::PaneHandle stacked =
+      tree.split_pane(second, split_direction::horizontal);
+  check(tree.node_at(stacked).rectangle.y == 12 &&
+            tree.node_at(stacked).rectangle.height == 12 &&
+            second_half.rectangle.height == 24,
+        "a horizontal split stacks exact halves under the unchanged span");
+
+  // Leaf collection reads first-before-second at every level.
+  std::vector<fkcpp::wm::PaneNode *> leaves;
+  tree.collect_leaves(leaves);
+  check(leaves.size() == 3 && leaves[0] == root.first_child.get() &&
+            leaves[1] == second_half.first_child.get() &&
+            leaves[2] == &tree.node_at(stacked),
+        "collect_leaves walks the tree in reading order");
+}
+
+void test_pane_tree_resize() {
+  using fkcpp::wm::pane_edge;
+  using fkcpp::wm::split_direction;
+
+  fkcpp::wm::PaneTree tree;
+  tree.relayout_rectangles({0, 0, 80, 24});
+  fkcpp::wm::PaneHandle second =
+      tree.split_pane(tree.root_handle(), split_direction::vertical);
+  fkcpp::wm::PaneHandle first = tree.first_child_handle(tree.root_handle());
+
+  // Dragging the FIRST child's facing edge (right) grows it.
+  tree.resize_pane(first, pane_edge::right, 10);
+  check(tree.node_at(second).rectangle.width == 30 &&
+            tree.node_at(first).rectangle.width == 50,
+        "a facing-edge drag moves the divider: +10 columns to the first half");
+
+  // Dragging the SECOND child's facing edge (left) grows IT.
+  tree.resize_pane(second, pane_edge::left, 20);
+  check(tree.node_at(second).rectangle.width == 50 &&
+            tree.node_at(first).rectangle.width == 30,
+        "the second half grows from its left edge");
+
+  // Outer edges and cross-axis drags on LEAVES are no-ops (no divider
+  // there); internal panes have no share to move either.
+  const int width_before = tree.node_at(second).rectangle.width;
+  tree.resize_pane(first, pane_edge::left, 10);    // outer edge of first
+  tree.resize_pane(second, pane_edge::right, 10);  // outer edge of second
+  tree.resize_pane(first, pane_edge::top, 10);     // cross-axis drag
+  tree.resize_pane(tree.root_handle(), pane_edge::right, 10);  // internal
+  check(tree.node_at(second).rectangle.width == width_before,
+        "outer-edge, cross-axis and internal drags do nothing");
+
+  // The root leaf fills the terminal — resizing it is a no-op.
+  fkcpp::wm::PaneTree solo;
+  solo.relayout_rectangles({0, 0, 40, 10});
+  solo.resize_pane(solo.root_handle(), pane_edge::right, 10);
+  check(solo.node_at(solo.root_handle()).rectangle.width == 40,
+        "a root leaf never resizes");
+
+  // Clamping: both halves keep at least one cell.
+  fkcpp::wm::PaneTree tiny;
+  tiny.relayout_rectangles({0, 0, 4, 10});
+  tiny.split_pane(tiny.root_handle(), split_direction::vertical);
+  tiny.resize_pane(tiny.first_child_handle(tiny.root_handle()),
+                   pane_edge::right, 100);
+  std::vector<fkcpp::wm::PaneNode *> leaves;
+  tiny.collect_leaves(leaves);
+  check(leaves.size() == 2 && leaves[0]->rectangle.width >= 1 &&
+            leaves[1]->rectangle.width >= 1,
+        "resize clamps keep both halves at least one cell wide");
+
+  // A null handle never resolves.
+  bool threw = false;
+  try {
+    tiny.node_at(fkcpp::wm::PaneHandle());
+  } catch (const std::invalid_argument &) {
+    threw = true;
+  }
+  check(threw, "a null handle never resolves");
+}
+
+void test_pane_tree_close() {
+  using fkcpp::wm::split_direction;
+
+  // Closing an EMPTY leaf: it dies and its sibling splices up over the
+  // whole region (no hole, no one-child split). The sibling is found via
+  // first_child_handle — split only hands out the second half's handle.
+  fkcpp::wm::PaneTree tree;
+  tree.relayout_rectangles({0, 0, 80, 24});
+  fkcpp::wm::PaneHandle second =
+      tree.split_pane(tree.root_handle(), split_direction::vertical);
+  fkcpp::wm::PaneHandle first = tree.first_child_handle(tree.root_handle());
+  check(first != second && !first.is_null(),
+        "the container exposes both halves' handles");
+
+  // Close the second leaf: the first survives as the single leaf covering
+  // everything, and its handle is returned.
+  fkcpp::wm::PaneHandle survivor = tree.close_pane(second);
+  std::vector<fkcpp::wm::PaneNode *> leaves;
+  tree.collect_leaves(leaves);
+  check(leaves.size() == 1 && leaves[0]->rectangle.width == 80,
+        "closing a leaf leaves the sibling covering the whole region");
+  check(survivor.pane_identity() == leaves[0]->pane_identity(),
+        "the closing returns the surviving sibling's handle");
+
+  // The closed pane's own handle goes stale — resolution throws.
+  bool stale_threw = false;
+  try {
+    tree.node_at(second);
+  } catch (const std::invalid_argument &) {
+    stale_threw = true;
+  }
+  check(stale_threw, "a closed pane's handle no longer resolves");
+
+  // Closing an internal root promotes its first child over everything;
+  // the second half dies with the node. The promotion re-derives every
+  // rectangle from the covered region, so the new root covers all at once.
+  fkcpp::wm::PaneTree split_tree;
+  split_tree.relayout_rectangles({0, 0, 80, 24});
+  split_tree.split_pane(split_tree.root_handle(), split_direction::vertical);
+  fkcpp::wm::PaneHandle promoted =
+      split_tree.close_pane(split_tree.root_handle());
+  check(!promoted.is_null() && promoted == split_tree.root_handle() &&
+            split_tree.node_at(promoted).rectangle.width == 80,
+        "closing an internal root promotes its first child to cover all");
+
+  // Closing the last leaf empties the tree gracefully.
+  fkcpp::wm::PaneTree solo;
+  solo.relayout_rectangles({0, 0, 10, 5});
+  fkcpp::wm::PaneHandle null_handle = solo.close_pane(solo.root_handle());
+  check(null_handle.is_null(), "closing a leaf root empties the tree");
+  std::vector<fkcpp::wm::PaneNode *> no_leaves;
+  solo.collect_leaves(no_leaves);
+  check(no_leaves.empty(), "an emptied tree collects no leaves");
+  solo.relayout_rectangles({0, 0, 10, 5});  // must not crash on the empty tree
+  check(true, "relayout on an emptied tree is inert");
+
+  // The LEAF guard: a leaf with windows cannot be closed — the WM must
+  // reabsorb its bands first. Any non-empty list trips it; the tree never
+  // dereferences bands, so emptiness is all this asserts.
+  fkcpp::wm::PaneTree occupied;
+  occupied.relayout_rectangles({0, 0, 20, 10});
+  occupied.split_pane(occupied.root_handle(), split_direction::vertical);
+  fkcpp::wm::PaneHandle occupied_first =
+      occupied.first_child_handle(occupied.root_handle());
+  std::vector<fkcpp::wm::Window *> fake_band{nullptr};
+  occupied.node_at(occupied_first).window_bands = fake_band;
+  bool threw = false;
+  try {
+    occupied.close_pane(occupied_first);
+  } catch (const std::invalid_argument &) {
+    threw = true;
+  }
+  check(threw, "closing a leaf with windows throws");
+}
+
 }  // namespace
 
 int main() {
@@ -552,6 +763,9 @@ int main() {
   test_cursor_movement_branch();
   test_scroll_follow_check_contents();
   test_click_to_focus();
+  test_pane_tree_split_geometry();
+  test_pane_tree_resize();
+  test_pane_tree_close();
 
   if (failures == 0) {
     std::cout << "\nall wm window-core tests passed\n";
