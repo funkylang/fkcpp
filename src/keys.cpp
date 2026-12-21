@@ -241,8 +241,6 @@ KeyScanner::KeyScanner(char32_t initial_backspace_character)
 
 std::vector<std::unique_ptr<io::event>> KeyScanner::scan(const uint8_t* data,
                                                          std::size_t length) {
-  std::vector<std::unique_ptr<io::event>> events;
-
   // Funky model (keys.fky extract_keys): process the entire input chunk
   // independently — no persistent escape state across calls. If a sequence
   // is incomplete at the end of this chunk it is dropped (terminals reliably
@@ -253,6 +251,8 @@ std::vector<std::unique_ptr<io::event>> KeyScanner::scan(const uint8_t* data,
 
   // Decode UTF-8 bytes into code points.
   const std::u32string text = fkcpp::unicode::decode(data, length);
+
+  std::vector<std::unique_ptr<io::event>> events;
 
   std::size_t i = 0;
   while (i < text.size()) {
