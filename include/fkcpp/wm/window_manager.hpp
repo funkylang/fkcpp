@@ -2,6 +2,7 @@
 
 #include <chrono>  // steady_clock — message expiry (R6)
 #include <cstdint>
+#include <deque>  // queued_dialogs — the FIFO wait (Michael's queue rule)
 #include <memory>
 #include <optional>  // defined-or-clear state (default_message, status)
 #include <string>
@@ -191,19 +192,25 @@ class WindowManager {
     return colour_schemes[static_cast<std::size_t>(colour_scheme_index)];
   }
 
-  // Modal dialog (§6.8, R4 — Funky's dialog_of SINGLE slot: creating a
-  // dialog replaces the open one). The dialog floats above everything,
-  // painted from the CURRENT COLOUR SCHEME (scheme's background clears the
-  // box, text colour draws title and lines — TEDI's model; the border uses
-  // the same scheme pair). Input grab is modal parity (Funky routes the
-  // dialog ahead of menus AND windows): while one is open, ESC closes it
-  // (§6.8's ruling — Funky itself closes via widget actions, which arrive
-  // with the widget set) and every other key and mouse event is swallowed
-  // as dialog business; navigation and menus stay inert underneath.
-  // close_dialog() with none open is inert (Funky's guard shape).
+  // Modal dialog (§6.8, R4 — Funky's dialog_of SINGLE slot, extended with
+  // Michael's queue rule 2026-12-21): ONE dialog displays at a time and
+  // every key press routes to it (the modal grab). An open_dialog while
+  // another is displayed does NOT replace it — it QUEUES (FIFO), the case
+  // being an app reporting a completed job while the user faces a dialog;
+  // closing the current one (ESC or close_dialog) immediately displays the
+  // next queued dialog. A queued dialog receives no input before its turn.
+  // The dialog floats above everything, painted from the CURRENT COLOUR
+  // SCHEME (§6.8's ruling: ESC closes — Funky itself closes via widget
+  // actions, which arrive with the widget set); while one is open every
+  // other key and mouse event is swallowed as dialog business, navigation
+  // and menus stay inert underneath. close_dialog() advances the queue;
+  // with none open and none queued it is inert (Funky's guard shape).
   void open_dialog(Dialog dialog);
   void close_dialog();
   bool dialog_open() const { return dialog.has_value(); }
+  // Queued-but-undisplayed dialogs, in display order (public data — apps
+  // may inspect the wait; rare enough that no accessor ceremony is owed).
+  std::deque<Dialog> queued_dialogs;
 
   // Focus cycling (§C.4: exactly one focused window). With no windows, all
   // focus calls are inert and focused_window() returns nullptr.

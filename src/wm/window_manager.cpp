@@ -659,13 +659,28 @@ void WindowManager::cycle_colour_scheme() {
 // ============================================================================
 
 void WindowManager::open_dialog(Dialog new_dialog) {
-  // Funky's create_dialog overwrites the one slot: replacing an open
-  // dialog is the shape, not an error (the app means to show this one).
+  // Michael's queue rule (2026-12-21): ONE dialog displays at a time — an
+  // open_dialog while another is displayed does not replace it (Funky's
+  // overwrite would lose the displayed one mid-interaction); it QUEUES,
+  // FIFO. The motivating case: an app reporting a completed job while the
+  // user faces a dialog — the report waits its turn instead of clobbering.
+  if (dialog.has_value()) {
+    queued_dialogs.push_back(std::move(new_dialog));
+    return;
+  }
   dialog = std::move(new_dialog);
 }
 
 void WindowManager::close_dialog() {
-  dialog.reset();  // none open: inert (Funky's guard shape)
+  // Closing displays the next queued dialog immediately — the wait ends
+  // the moment the slot frees. A queued dialog receives no input before
+  // its turn (the grab routes keys only to what is DISPLAYED), and with
+  // an empty queue closing none open stays inert (Funky's guard shape).
+  dialog.reset();
+  if (!queued_dialogs.empty()) {
+    dialog = std::move(queued_dialogs.front());
+    queued_dialogs.pop_front();
+  }
 }
 
 PaneRect WindowManager::dialog_rect(const Dialog& dialog_content) const {

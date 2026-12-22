@@ -1703,17 +1703,47 @@ void test_modal_dialog() {
   check(window.first_visible_row == 4,
         "navigation resumes once the dialog is gone");
 
-  // A second open REPLACES the slot (Funky's create_dialog overwrite) —
-  // the painted dialog is the new one. Box for {"b"}: longest 1 → 7 wide,
-  // 5 tall; x=(20-7)/2=6, y=(10-5)/2=2; title_x = 6+(7-6)/2 = 6; line at
-  // the content origin (9,4).
+  // Michael's queue rule: an open while one displays QUEUES instead of
+  // replacing — the displayed dialog stays the first, closing displays the
+  // waiter. Both boxes ({"a"} / {"b"}): longest 1 → 7 wide, 5 tall, x=6,
+  // y=2; title "First" (5 chars) centres at column 7, "Second" (6) at 6;
+  // lines at the content origin (9,4).
   windows.open_dialog(fkcpp::wm::Dialog{"First", {"a"}});
   windows.open_dialog(fkcpp::wm::Dialog{"Second", {"b"}});
-  check(windows.dialog_open(), "replacing keeps the slot open");
+  check(windows.dialog_open() && windows.queued_dialogs.size() == 1,
+        "the second open waits in the queue (no replacement)");
+  windows.update();
+  check(terminal.get_cell(7, 2).character == U'F' &&
+            terminal.get_cell(9, 4).character == U'a',
+        "the displayed dialog is still the first one");
+
+  // ESC cancels the displayed one — and the waiter displays IMMEDIATELY.
+  windows.handle_event(term::KeyEvent(term::KC::ESCAPE));
+  check(windows.dialog_open() && windows.queued_dialogs.empty(),
+        "closing the first displays the queued one at once");
   windows.update();
   check(terminal.get_cell(6, 2).character == U'S' &&
             terminal.get_cell(9, 4).character == U'b',
-        "the painted dialog is the REPLACING one");
+        "the queue-advanced dialog is the waiter");
+
+  // FIFO order with two waiters: closes display them in turn, and the
+  // job-completion shape holds — each report survives until its turn.
+  windows.open_dialog(fkcpp::wm::Dialog{"Third", {"c"}});
+  windows.open_dialog(fkcpp::wm::Dialog{"Fourth", {"d"}});
+  check(windows.queued_dialogs.size() == 2, "both waiters queue in order");
+  windows.close_dialog();
+  check(windows.dialog_open(),
+        "the first waiter displays after the second closes");
+  windows.update();
+  check(terminal.get_cell(7, 2).character == U'T' &&
+            terminal.get_cell(9, 4).character == U'c',
+        "queue order is preserved (Third before Fourth)");
+  windows.close_dialog();
+  windows.update();
+  check(terminal.get_cell(6, 2).character == U'F',
+        "the last waiter displays next");
+  windows.close_dialog();
+  check(!windows.dialog_open(), "closing with an empty queue is inert");
 
   // An empty title draws nothing — the border row stays intact through it.
   windows.open_dialog(fkcpp::wm::Dialog{"", {"x"}});
