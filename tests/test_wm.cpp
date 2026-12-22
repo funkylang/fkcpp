@@ -268,6 +268,89 @@ void test_minimized_shows_title_bar_only() {
 }
 
 // ---------------------------------------------------------------------------
+void test_shrink_enlarge() {
+  fkcpp::term::Terminal terminal;
+  terminal.resize(20, 10);
+  fkcpp::wm::WindowManager windows(terminal);
+
+  fkcpp::wm::Window &first = windows.create_window("First");
+  fkcpp::wm::Window &second = windows.create_window("Second");  // focused
+  check(first.height == 5 && second.y == 5 && second.height == 5,
+        "the baseline stack: two even bands");
+
+  // shrink minimizes an UNFOCUSED window (R3): the band collapses to its
+  // title line and the freed rows flow to its sibling — eagerly, without
+  // an update() call.
+  windows.shrink(first);
+  check(first.size_state == fkcpp::wm::window_size_state::minimized &&
+            first.height == 1 && first.content_height == 0,
+        "shrink collapses the unfocused band to its title line");
+  check(second.height == 9 && second.y == 1 && second.content_height == 8,
+        "the freed rows flow to the sibling below the collapsed title");
+
+  // Shrink again is a no-op (Funky's already-minimized branch).
+  windows.shrink(first);
+  check(first.height == 1 && second.height == 9,
+        "shrinking a minimized window is inert");
+
+  // enlarge on a MINIMIZED window restores normal sharing (Funky's
+  // un-minimize branch): the stack re-splits evenly.
+  windows.enlarge(first);
+  check(first.size_state == fkcpp::wm::window_size_state::normal &&
+            first.height == 5 && second.height == 5 && second.y == 5,
+        "enlarging a minimized window restores the even split");
+
+  // Funky's branch-1 exclusion at WM level: shrinking the FOCUSED window
+  // sets the state but spares its band from the collapse — the geometry
+  // does not change (window_manager.fky's focused/parent exclusion, kept
+  // verbatim by layout_leaf_bands).
+  windows.shrink(second);
+  check(second.size_state == fkcpp::wm::window_size_state::minimized &&
+            second.height == 5 && first.height == 5,
+        "a minimized FOCUSED window is spared the collapse (Funky quirk)");
+  windows.enlarge(second);  // back to normal for the maximize phase
+
+  // enlarge on a normal window MAXIMIZES it: all content rows of the pane
+  // go to it, every other band collapses to its title line (Funky's
+  // compute_maximized_layout accounting — 1 + available - window_count).
+  windows.enlarge(first);
+  check(first.size_state == fkcpp::wm::window_size_state::maximized &&
+            first.height == 9 && first.content_height == 8,
+        "the maximized band takes every content row of the pane");
+  check(second.height == 1 && second.y == 9,
+        "the other band collapses below it (stack order kept)");
+
+  // One maximized window per pane: enlarging the SECOND de-maximizes the
+  // first (Funky's single-maximized semantics, scoped to the leaf). The
+  // maximizer keeps its stack position — first's title row sits above it.
+  windows.enlarge(second);
+  check(first.size_state == fkcpp::wm::window_size_state::normal &&
+            first.height == 1,
+        "enlarging another window de-maximizes this pane's maximized one");
+  check(second.height == 9 && second.y == 1 && second.content_height == 8,
+        "the new maximizer takes the remainder below its predecessors' "
+        "titles");
+
+  // Foreign windows throw (ownership-guard precedent).
+  fkcpp::wm::WindowManager other_manager(terminal);
+  fkcpp::wm::Window &foreign = other_manager.create_window("Foreign");
+  bool threw_on_shrink = false;
+  try {
+    windows.shrink(foreign);
+  } catch (const std::invalid_argument &) {
+    threw_on_shrink = true;
+  }
+  check(threw_on_shrink, "shrinking a foreign window throws");
+  bool threw_on_enlarge = false;
+  try {
+    windows.enlarge(foreign);
+  } catch (const std::invalid_argument &) {
+    threw_on_enlarge = true;
+  }
+  check(threw_on_enlarge, "enlarging a foreign window throws");
+}
+
+// ---------------------------------------------------------------------------
 void test_closed_window_stops_being_painted() {
   fkcpp::term::Terminal terminal;
   terminal.resize(20, 5);
@@ -952,6 +1035,89 @@ void test_layout_leaf_bands() {
   check(walked == 11, "the mixed-state stack still tiles the pane exactly");
 }
 
+// ---------------------------------------------------------------------------
+// The maximized branch of layout_leaf_bands — Funky's compute_maximized_
+// layout accounting (window_manager.fky:1028-1063): the maximized band
+// takes every content row, all others collapse to their title line.
+// ---------------------------------------------------------------------------
+void test_maximized_band_layout() {
+  using fkcpp::wm::PaneRect;
+  using fkcpp::wm::window_size_state;
+
+  // Three bands over ten rows with the MIDDLE one maximized: its share is
+  // the remainder after all three title rows (10 - 3 = 7 content), the
+  // others collapse. The stack keeps its order — the maximizer sits at
+  // its stack position, not at the top.
+  {
+    fkcpp::term::Terminal terminal;
+    terminal.resize(20, 10);
+    fkcpp::wm::WindowManager windows(terminal);
+    auto bands = make_bands(windows, 3);
+    bands[1]->size_state = window_size_state::maximized;
+    fkcpp::wm::layout_leaf_bands(PaneRect{0, 0, 20, 10}, bands, nullptr);
+    check(bands[0]->height == 1 && bands[2]->height == 1,
+          "the non-maximized bands collapse to their title lines");
+    check(bands[1]->y == 1 && bands[1]->height == 8 &&
+              bands[1]->content_height == 7,
+          "the maximized band takes every content row at its stack position");
+    int walked = 0;
+    bool contiguous = true;
+    for (fkcpp::wm::Window *band : bands) {
+      contiguous = contiguous && band->y == walked;
+      walked += band->height;
+    }
+    check(contiguous && walked == 10,
+          "the maximized stack tiles its pane exactly");
+  }
+
+  // First-maximizer-wins: two maximized bands can only arrive by direct
+  // field write (the WM enforces one per pane); the FIRST in stack order
+  // takes the content, later ones collapse like any other band.
+  {
+    fkcpp::term::Terminal terminal;
+    terminal.resize(20, 10);
+    fkcpp::wm::WindowManager windows(terminal);
+    auto bands = make_bands(windows, 3);
+    bands[0]->size_state = window_size_state::maximized;
+    bands[2]->size_state = window_size_state::maximized;
+    fkcpp::wm::layout_leaf_bands(PaneRect{0, 0, 20, 10}, bands, nullptr);
+    check(
+        bands[0]->height == 8 && bands[1]->height == 1 && bands[2]->height == 1,
+        "the first maximized band wins; later ones collapse");
+  }
+
+  // Maximize overrides the minimized-focused exemption: with a maximizer
+  // present every non-maximized band collapses — even a focused minimized
+  // one (Funky's compute_maximized_layout never consults is_minimized).
+  {
+    fkcpp::term::Terminal terminal;
+    terminal.resize(20, 10);
+    fkcpp::wm::WindowManager windows(terminal);
+    auto bands = make_bands(windows, 2);
+    bands[0]->size_state = window_size_state::minimized;
+    bands[1]->size_state = window_size_state::maximized;
+    fkcpp::wm::layout_leaf_bands(PaneRect{0, 0, 20, 10}, bands, bands[0]);
+    check(bands[0]->height == 1 && bands[1]->y == 1 && bands[1]->height == 9,
+          "the maximized branch overrides the minimize exclusion");
+  }
+
+  // Degenerate: titles alone exceed the leaf — the maximizer floors at its
+  // title line (R3 identity floor); no band goes below one row. The stack
+  // overflows the pane exactly as Funky's does.
+  {
+    fkcpp::term::Terminal terminal;
+    terminal.resize(20, 2);
+    fkcpp::wm::WindowManager windows(terminal);
+    auto bands = make_bands(windows, 3);
+    bands[0]->size_state = window_size_state::maximized;
+    fkcpp::wm::layout_leaf_bands(PaneRect{0, 0, 20, 2}, bands, nullptr);
+    bool all_at_least_title =
+        bands[0]->height >= 1 && bands[1]->height >= 1 && bands[2]->height >= 1;
+    check(all_at_least_title,
+          "the title-line floor holds when titles exceed the pane");
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -963,6 +1129,7 @@ int main() {
   test_title_bar_painting();
   test_focus_tint_switching();
   test_minimized_shows_title_bar_only();
+  test_shrink_enlarge();
   test_closed_window_stops_being_painted();
   test_navigation_routing();
   test_band_scrolling_without_cursor();
@@ -974,6 +1141,7 @@ int main() {
   test_pane_tree_close();
   test_distribute_heights_ground_truth();
   test_layout_leaf_bands();
+  test_maximized_band_layout();
 
   if (failures == 0) {
     std::cout << "\nall wm window-core tests passed\n";

@@ -51,6 +51,21 @@ class WindowManager {
   // manager; identity comparison guards against foreign pointers.
   void close_window(Window& window);
 
+  // Size-state operations (R3; Funky's shrink/enlarge, window_manager.fky:
+  // 1775-1816, adapted to the tree — see the concept doc §4 C3d block).
+  // shrink minimizes: the band collapses to its title line and the freed
+  // rows flow to its pane siblings. Enlarging a minimized window restores
+  // it to normal; enlarging any other window maximizes it — the window
+  // fills its PANE (all content rows, Funky's compute_maximized_layout
+  // accounting), every other band in that pane collapses to its title
+  // line. Maximizing is per-pane: a window maximized in another pane is
+  // untouched, and enlarging one window de-maximizes the others of its own
+  // pane (Funky's single-maximized semantics, scoped to the leaf). Both
+  // operations relayout eagerly — the arming path that direct size_state
+  // writes lack. Foreign windows throw (ownership-guard precedent).
+  void shrink(Window& window);
+  void enlarge(Window& window);
+
   // Focus cycling (§C.4: exactly one focused window). With no windows, all
   // focus calls are inert and focused_window() returns nullptr.
   void focus_next_window();
@@ -81,6 +96,19 @@ class WindowManager {
   std::string update();
 
  private:
+  // Ownership guard (close_window/focus_window precedent): the window must
+  // be a live window of this manager; foreign pointers throw
+  // std::invalid_argument. Shared by every operation taking a Window&;
+  // `operation` names the caller in the message (the existing throws'
+  // shape).
+  void require_owned_window(const Window& window, const char* operation) const;
+
+  // The leaf whose band stack holds the window (derived by scan — the tree
+  // stores the membership, so no second store exists to drift). Every live
+  // window is in exactly one leaf: create_window joins the root leaf, split
+  // moves whole band lists, close_window scrubs before erasing.
+  PaneNode& leaf_containing(const Window& window);
+
   // Derive every pane rectangle from the current terminal bounds and lay
   // out each leaf's window bands (C3c — the tree replaces the C1a'
   // full-screen placeholder). Called after every structural change so

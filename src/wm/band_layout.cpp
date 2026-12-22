@@ -1,6 +1,7 @@
 #include <fkcpp/wm/band_layout.hpp>
 
-#include <cstddef>  // std::size_t
+#include <algorithm>  // std::max (the maximizer's remainder floor)
+#include <cstddef>    // std::size_t
 
 #include <fkcpp/wm/window.hpp>  // Window fields the layout assigns
 
@@ -47,9 +48,20 @@ void layout_leaf_bands(const PaneRect& leaf_rect, std::vector<Window*>& bands,
   // Every window keeps its title row — R3: even a minimized window's
   // first row is the title bar. Funky's branch 1: minimized AND not the
   // focused/parent window collapses to the title line; the minimized
-  // FOCUSED window keeps its content (Funky's exclusion condition, kept
-  // verbatim — it guards the window being operated on; parent_id arrives
-  // with dialogs in C5).
+  // FOCUSED window is spared the collapse (Funky's exclusion condition,
+  // kept verbatim — it guards the window being operated on; parent_id
+  // arrives with dialogs in C5).
+  //
+  // The MAXIMIZED branch transcribes Funky's compute_maximized_layout
+  // (window_manager.fky:1028-1063): the maximized band takes ALL content
+  // rows of the leaf — every title row comes off the stack except its own
+  // (height = 1 + available - window_count, Funky's arithmetic) — and
+  // every other band collapses to its title line. The first maximized
+  // band in stack order wins: the WM enforces one per pane through
+  // enlarge(), so a later "maximized" band can only arrive by direct field
+  // write; it then collapses like any non-maximized band (deterministic,
+  // nothing invented). Maximizing is independent of the minimized
+  // exclusion — the maximizer takes the remainder either way.
   //
   // Funky's fixed-size branch (size_of defined) and the do_shrink natural-
   // height pre-pass have no input in fkcpp yet: windows carry no content
@@ -57,6 +69,14 @@ void layout_leaf_bands(const PaneRect& leaf_rect, std::vector<Window*>& bands,
   // variable-sized and shares the remaining rows evenly. The accounting
   // skeleton — title rows first, distribution over the rest — is exactly
   // Funky's, ready for those branches to attach.
+  int maximizing_index = -1;
+  for (std::size_t i = 0; i < bands.size(); ++i) {
+    if (bands[i]->size_state == window_size_state::maximized) {
+      maximizing_index = static_cast<int>(i);
+      break;
+    }
+  }
+
   std::vector<int> distributing;  // indices of bands sharing the rows
   std::vector<int> share_per_band(bands.size(), 0);
 
@@ -64,9 +84,13 @@ void layout_leaf_bands(const PaneRect& leaf_rect, std::vector<Window*>& bands,
   for (std::size_t i = 0; i < bands.size(); ++i) {
     --distributing_rows;  // every window's title row comes off the top
     Window& window = *bands[i];
+    if (static_cast<int>(i) == maximizing_index) {
+      continue;  // the maximizer takes the whole remainder below
+    }
     const bool minimized_title_only =
-        window.size_state == window_size_state::minimized &&
-        bands[i] != focused_window;
+        maximizing_index >= 0 ||
+        (window.size_state == window_size_state::minimized &&
+         bands[i] != focused_window);
     if (!minimized_title_only) {
       distributing.push_back(static_cast<int>(i));
     }
@@ -78,6 +102,15 @@ void layout_leaf_bands(const PaneRect& leaf_rect, std::vector<Window*>& bands,
       static_cast<int>(distributing.size()), distributing_rows);
   for (std::size_t s = 0; s < distributing.size(); ++s) {
     share_per_band[static_cast<std::size_t>(distributing[s])] = shares[s];
+  }
+  if (maximizing_index >= 0) {
+    // Every title row is already off the count: the remainder IS the
+    // maximizer's content (Funky's 1 + available_height - length_of).
+    // Floored at zero by R3's identity floor — when titles alone exceed
+    // the leaf, no band goes below its title line (the stack overflows
+    // the pane exactly as Funky's does; negative heights are meaningless).
+    share_per_band[static_cast<std::size_t>(maximizing_index)] =
+        std::max(0, distributing_rows);
   }
 
   // Assign canvas geometry: x/width span the leaf; y walks down the stack,

@@ -114,19 +114,78 @@ void WindowManager::focus_previous_window() {
 }
 
 void WindowManager::focus_window(Window& window) {
+  require_owned_window(window, "focus_window");
+  focused = &window;
+}
+
+Window* WindowManager::focused_window() { return focused; }
+
+// ============================================================================
+// Size-state operations (R3 — Funky shrink/enlarge, adapted to the tree)
+// ============================================================================
+
+void WindowManager::shrink(Window& window) {
+  require_owned_window(window, "shrink");
+  if (window.size_state == window_size_state::minimized) {
+    return;  // already minimized — Funky's no-op branch
+  }
+  window.size_state = window_size_state::minimized;
+  relayout();
+}
+
+void WindowManager::enlarge(Window& window) {
+  require_owned_window(window, "enlarge");
+  if (window.size_state == window_size_state::minimized) {
+    // Funky's un-minimize branch: restore normal sharing. Funky also
+    // clears the WM-level maximized_of here — no fkcpp counterpart: in
+    // the tree model maximization is per-pane window state (§C.5
+    // generalization), so there is no manager-wide flag to clear.
+    window.size_state = window_size_state::normal;
+  } else {
+    window.size_state = window_size_state::maximized;
+    // One maximized window per pane (Funky's single-maximized semantics,
+    // scoped to the leaf): de-maximize this pane's other bands. A window
+    // maximized in ANOTHER pane is untouched — maximization is per-pane.
+    PaneNode& leaf = leaf_containing(window);
+    for (Window* band : leaf.window_bands) {
+      if (band != &window && band->size_state == window_size_state::maximized) {
+        band->size_state = window_size_state::normal;
+      }
+    }
+  }
+  relayout();
+}
+
+void WindowManager::require_owned_window(const Window& window,
+                                         const char* operation) const {
   const bool is_owned =
       std::any_of(windows.begin(), windows.end(),
                   [&window](const std::unique_ptr<Window>& owned_window) {
                     return owned_window.get() == &window;
                   });
   if (!is_owned) {
-    throw std::invalid_argument(
-        "focus_window: the window is not owned by this manager");
+    throw std::invalid_argument(std::string(operation) +
+                                ": the window is not owned by this manager");
   }
-  focused = &window;
 }
 
-Window* WindowManager::focused_window() { return focused; }
+PaneNode& WindowManager::leaf_containing(const Window& window) {
+  // Derived by scan — the tree stores the membership (window_bands), so no
+  // second store exists to drift out of sync.
+  std::vector<PaneNode*> leaves;
+  pane_tree.collect_leaves(leaves);
+  for (PaneNode* leaf : leaves) {
+    if (std::find(leaf->window_bands.begin(), leaf->window_bands.end(),
+                  &window) != leaf->window_bands.end()) {
+      return *leaf;
+    }
+  }
+  // Unreachable under the tree's invariants (every live window sits in
+  // exactly one leaf: create joins, split moves whole lists, close scrubs
+  // before erasing) — the last-resort path for a broken invariant says so.
+  throw std::logic_error(
+      "leaf_containing: no leaf holds the window — tree invariant violated");
+}
 
 // ============================================================================
 // Event routing (concept §C.6 — Funky handle_window_event parity)

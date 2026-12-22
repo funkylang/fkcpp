@@ -30,10 +30,14 @@ std::vector<int> distribute_heights(int count, int amount);
 // NON-focused band collapses to its title line so the freed rows go to
 // its siblings (Funky's branch-1 exclusion: the focused/parent window is
 // spared — v1 passes the plain focused pointer; parent_id arrives with
-// dialogs in C5). Geometry is assigned in CANVAS cells: x/width span the
-// leaf, y walks down the stack (title + content rows), and
-// content_width/content_height mirror Funky's per-window assignment so
-// the scroll state reads true band sizes immediately.
+// dialogs in C5). A MAXIMIZED band takes all content rows of the leaf
+// while every other band collapses to its title line (Funky's
+// compute_maximized_layout, window_manager.fky:1028-1063 — first
+// maximized band in stack order wins; the WM enforces one per pane).
+// Geometry is assigned in CANVAS cells: x/width span the leaf, y walks
+// down the stack (title + content rows), and content_width/
+// content_height mirror Funky's per-window assignment so the scroll state
+// reads true band sizes immediately.
 //
 // Funky's fixed-size branch and the do_shrink natural-height pre-pass
 // have no input in fkcpp until widgets bring content buffers (C8): every
