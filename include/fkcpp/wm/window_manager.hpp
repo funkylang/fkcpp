@@ -8,6 +8,8 @@
 #include <vector>
 
 #include <fkcpp/io_object.hpp>     // io::event for handle_event dispatch
+#include <fkcpp/keys.hpp>          // term::KeyEvent (handle_menu_key's arg)
+#include <fkcpp/wm/menu.hpp>       // MenuItem / Menu (the bar's vocabulary)
 #include <fkcpp/wm/pane_tree.hpp>  // PaneTree + PaneRect (the split layout)
 #include <fkcpp/wm/window.hpp>     // Window + window_size_state
 #include <fkcpp/terminal.hpp>  // the Canvas paint surface (wm paints into it)
@@ -137,6 +139,29 @@ class WindowManager {
   void remove_message(int id);
   void set_status(const std::string& status);
 
+  // Menu bar (R6 — concept §6.4; Funky's create_menu ported). add_menu
+  // assigns each item its shortcut letter automatically (first unique
+  // word-start letter of the label, else the first unused letter — the
+  // transcription of create_menu's scan keeps entries collision-free
+  // within a menu) and returns the menu's index. The bar occupies the top
+  // row left-aligned (titles BOLD, first letter RED per Funky's draw_menus)
+  // and joins the status in the first_y inset condition: the top band
+  // exists when menus OR status exist.
+  //
+  // Activation (v1: keyboard — mouse clicks join with C6, the same
+  // deferral as the title-bar buttons): ALT + the menu title's first letter
+  // opens (or switches to) that menu's popup; with a popup open, ESC closes
+  // it and a printable key equal to an item's shortcut letter fires the
+  // item's callback and closes. Arrow-key navigation through the popup and
+  // per-item action keys ride with the widget machinery (C8) — Funky routes
+  // them through its in-menu rectangles, which fkcpp windows don't have yet.
+  //
+  // remove_menu(index) splices a menu out; indices shift, so re-take them
+  // from add_menu's returns when removing several. An open popup of the
+  // removed menu closes.
+  int add_menu(const std::string& title, const std::vector<MenuItem>& items);
+  void remove_menu(int index);
+
   // Focus cycling (§C.4: exactly one focused window). With no windows, all
   // focus calls are inert and focused_window() returns nullptr.
   void focus_next_window();
@@ -200,7 +225,49 @@ class WindowManager {
   bool remove_outdated_messages();
   void paint_messages() const;
   void paint_message_lines(const std::string& text, int first_row) const;
-  void paint_status() const;
+
+  // The top band (R6, C4b): row 0 carries the menu labels left-aligned and
+  // the status right-aligned (BLACK on VERY_LIGHT_GREY, Funky's
+  // draw_status/draw_menus); the row is cleared ONCE when either exists —
+  // one clear per band, Funky's $draw_menus_and_status shape. The open
+  // popup paints LAST over everything (an overlay, never clipped by the
+  // window region): thick-box border + items with their shortcut letters
+  // RED (Funky's draw_thick_border code points; the colour-darkened shadow
+  // strip is deferred — it needs a darken helper no fkcpp layer has yet).
+  void paint_top_band() const;
+  void paint_open_menu_popup() const;
+
+  // Menu key routing (handle_event's menu branch — chrome grabs input
+  // before window navigation, Funky's handle_event order): an open popup
+  // consumes ESC (close) and its items' shortcut letters (fire + close);
+  // otherwise ALT + a menu title's first letter opens/switches popups.
+  // Returns true when the key was consumed.
+  bool handle_menu_key(const term::KeyEvent& key);
+
+  // Funky's create_menu shortcut assignment (window_manager.fky:2668-2740)
+  // transcribed: per menu, scan each label lower-cased; a word-start letter
+  // (position 1 or after a space) that no earlier item took wins IMMEDIATELY
+  // (Funky's break); otherwise the first unused letter is kept as fallback
+  // and the scan continues (a later word start still outranks it). Letters
+  // already assigned within this menu are never reused; an item whose every
+  // letter is taken gets '\0' (no shortcut). v1 scope: ASCII letters only —
+  // non-ASCII bytes in labels are never candidates. One MenuShortcut per
+  // item, assignment order.
+  static std::vector<MenuShortcut> assign_menu_shortcuts(
+      const std::vector<MenuItem>& items);
+
+  // The popup's canvas rectangle for a menu at its bar column: border box
+  // [column .. column + label_width + 3] × [row 1 .. row 1 + items + 1] —
+  // Funky's create_menu(wm x 2 content) geometry in 0-based cells.
+  static PaneRect popup_rect_for(const Menu& menu, int bar_column);
+
+  // The menu's label column on row 0 — the $x walk of Funky's draw_menus
+  // (earlier titles' widths + their separating blank columns).
+  int bar_column_of_menu(int index) const;
+
+  std::vector<Menu> menus;
+  int open_menu_index = -1;      // -1 = no popup open (the bar stays inert)
+  int open_menu_bar_column = 0;  // the open menu's label column on row 0
 
   // One shown message: identity, expiry instant, and its (multi-line)
   // text. show_message with a known id REPLACES the entry (Funky filters

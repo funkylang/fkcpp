@@ -1,6 +1,7 @@
 #include <fkcpp/wm/window_manager.hpp>
 
 #include <algorithm>  // std::find_if / std::any_of / std::min / std::max / std::count
+#include <cctype>     // std::tolower (menu shortcut assignment)
 #include <chrono>     // steady_clock — message expiry (R6)
 #include <cstddef>    // std::size_t
 #include <iterator>   // std::next / std::prev / std::distance
@@ -428,21 +429,298 @@ void WindowManager::paint_message_lines(const std::string& text,
   }
 }
 
-void WindowManager::paint_status() const {
-  // Top band, Funky's draw_status (window_manager.fky:813-820): the text
-  // right-aligns on row 0 in BLACK over VERY_LIGHT_GREY; the row is
-  // cleared first so a shorter status leaves no stale cells. C4b adds the
-  // menu labels to this row — the clear stays shared.
-  if (!status.has_value()) {
+void WindowManager::paint_top_band() const {
+  // Row 0 of the canvas is the chrome band, Funky's $draw_menus_and_status
+  // shape: cleared ONCE (VERY_LIGHT_GREY) when menus or status exist, then
+  // the status right-aligns (draw_status: NORMAL BLACK) and the menu labels
+  // run left-aligned (draw_menus: BOLD throughout, first letter RED). With
+  // no chrome there is no clear — row 0 keeps its cells (the band simply
+  // isn't painted; C4a's rows-keep-cells semantics).
+  if (menus.empty() && !status.has_value()) {
     return;
   }
   terminal.set_bg_color(STATUS_BAND_COLOUR);
   terminal.set_fg_color(term::BLACK);
   terminal.clear_text_attributes();
   terminal.clear_region(0, 0, terminal.width, 1);
-  const int text_x =
-      std::max(0, terminal.width - static_cast<int>(status->size()));
-  terminal.draw_text(text_x, 0, *status);
+
+  if (status.has_value()) {
+    const int text_x =
+        std::max(0, terminal.width - static_cast<int>(status->size()));
+    terminal.draw_text(text_x, 0, *status);
+  }
+
+  // Labels: title width + one blank column between them ($x += width+1).
+  int x = 0;
+  for (const Menu& menu : menus) {
+    if (menu.title.empty()) {
+      continue;  // a title-less entry has no bar presence (degenerate input)
+    }
+    terminal.add_text_attributes(term::text_attribute::bold);
+    // The first letter draws RED — v1 reads it as the ASCII byte it is:
+    // non-ASCII titles keep the whole label BLACK (the Alt activation key
+    // only exists for a-z anyway; proper first-CODEPOINT painting rides
+    // with C8's width/decode work, same simplification class as the
+    // status's byte-width right-align).
+    const bool first_letter_ascii =
+        static_cast<unsigned char>(menu.title[0]) < 0x80;
+    if (first_letter_ascii) {
+      terminal.set_fg_color(term::RED);
+      terminal.draw_text(
+          x, 0, std::u32string(1, static_cast<char32_t>(menu.title[0])));
+      terminal.set_fg_color(term::BLACK);
+      if (menu.title.size() > 1) {
+        terminal.draw_text(x + 1, 0, menu.title.substr(1));
+      }
+    } else {
+      terminal.draw_text(x, 0, menu.title);
+    }
+    x += static_cast<int>(menu.title.size()) + 1;
+  }
+  // update()'s clean-slate tail restores NORMAL attributes after the pass —
+  // the band's BOLD state never leaks into later drawers (C1a' precedent).
+}
+
+void WindowManager::paint_open_menu_popup() const {
+  // The open popup paints LAST, over everything: an overlay is never
+  // clipped by the window region (Funky's draw order — $draw_menus runs
+  // after the windows, the popup over them). Geometry is Funky's
+  // create_menu(wm x 2 content) in 0-based cells: border box
+  // [column .. column + width + 3] × [1 .. items + 2], items inside with
+  // one blank column either side. v1 draws the thick-box code points Funky's
+  // draw_thick_border uses for a closed rectangle (┏ ┓ └ ┛ ━ ┃); the
+  // colour-darkened shadow strip is deferred — it needs a darken helper no
+  // fkcpp layer has yet. Canvas ops are bounds-checked, so a popup hanging
+  // off the edge clips exactly like Funky's screen ops do.
+  if (open_menu_index < 0 ||
+      open_menu_index >= static_cast<int>(menus.size())) {
+    return;
+  }
+  const Menu& menu = menus[static_cast<std::size_t>(open_menu_index)];
+  const PaneRect box = popup_rect_for(menu, open_menu_bar_column);
+
+  terminal.set_bg_color(STATUS_BAND_COLOUR);
+  terminal.set_fg_color(term::BLACK);
+  terminal.clear_text_attributes();
+  terminal.clear_region(box.x, box.y, box.width, box.height);
+
+  // Border: corners + one-character-thick edges (the closed-rectangle
+  // subset of Funky's thick-border glyph table).
+  const std::u32string horizontal_edge(
+      static_cast<std::size_t>(std::max(0, box.width - 2)), U'━');
+  terminal.draw_text(box.x + 1, box.y, horizontal_edge);
+  terminal.draw_text(box.x + 1, box.y + box.height - 1, horizontal_edge);
+  const std::u32string vertical_edge(
+      static_cast<std::size_t>(std::max(0, box.height - 2)), U'┃');
+  terminal.draw_text(box.x, box.y + 1, vertical_edge);
+  terminal.draw_text(box.x + box.width - 1, box.y + 1, vertical_edge);
+  terminal.draw_text(box.x, box.y, std::u32string(1, U'┏'));
+  terminal.draw_text(box.x + box.width - 1, box.y, std::u32string(1, U'┓'));
+  terminal.draw_text(box.x, box.y + box.height - 1, std::u32string(1, U'└'));
+  terminal.draw_text(box.x + box.width - 1, box.y + box.height - 1,
+                     std::u32string(1, U'┛'));
+
+  // Items: one row each from box.y + 1 (Funky's content copy sits directly
+  // under the top border — horizontal padding exists, vertical does not),
+  // label BOLD BLACK with the assigned shortcut letter overdrawn BOLD RED
+  // at its recorded position (create_menu's item screens). An item without
+  // a shortcut is plain. Rows clip at the canvas edge for degenerate boxes.
+  terminal.add_text_attributes(term::text_attribute::bold);
+  for (std::size_t i = 0; i < menu.items.size(); ++i) {
+    const int row = box.y + 1 + static_cast<int>(i);
+    if (row >= terminal.height) {
+      break;
+    }
+    const MenuItem& item = menu.items[i];
+    terminal.set_fg_color(term::BLACK);
+    terminal.draw_text(box.x + 2, row, item.label);
+    const MenuShortcut shortcut =
+        i < menu.shortcuts.size() ? menu.shortcuts[i] : MenuShortcut{};
+    if (shortcut.letter != '\0' && shortcut.label_index >= 0 &&
+        shortcut.label_index < static_cast<int>(item.label.size())) {
+      // Funky redraws label(pos) — the label's ORIGINAL character (upper
+      // case and all) in RED at the assigned position; the lower-cased
+      // letter is the matching key, not the painted glyph.
+      terminal.set_fg_color(term::RED);
+      terminal.draw_text(
+          box.x + 2 + shortcut.label_index, row,
+          std::u32string(
+              1, static_cast<char32_t>(item.label[shortcut.label_index])));
+    }
+  }
+}
+
+PaneRect WindowManager::popup_rect_for(const Menu& menu, int bar_column) {
+  // Funky's box: width = longest label + 4 (border, blank column, content,
+  // blank column, border), height = item count + 2 (border rows above and
+  // below the content rows). The left border aligns with the menu's bar
+  // column; row 1 sits directly under the chrome band.
+  int widest_label = 0;
+  for (const MenuItem& item : menu.items) {
+    widest_label = std::max(widest_label, static_cast<int>(item.label.size()));
+  }
+  const int item_count = static_cast<int>(menu.items.size());
+  return PaneRect{bar_column, 1, widest_label + 4, item_count + 2};
+}
+
+std::vector<MenuShortcut> WindowManager::assign_menu_shortcuts(
+    const std::vector<MenuItem>& items) {
+  // Funky's create_menu scan, transcribed per item (window_manager.
+  // fky:2680-2730): skip letters already assigned within this menu; a
+  // WORD-START letter (position 1, or after a space) wins immediately
+  // (Funky's break); otherwise the first unused letter is kept as fallback
+  // and the scan continues — a later word start still outranks it. An item
+  // whose every letter is taken gets '\0' (Funky's '@nul;' entry). v1:
+  // ASCII letters are the only candidates; UTF-8 continuation bytes and
+  // non-letter ASCII never are (documented limitation, C8 revisits with
+  // proper code-point walking).
+  std::vector<MenuShortcut> shortcuts(items.size());
+  std::string
+      assigned_letters;  // this menu's taken letters (Funky's `shortcuts`)
+
+  for (std::size_t i = 0; i < items.size(); ++i) {
+    const std::string& label = items[i].label;
+    char word_start_letter = '\0';
+    int word_start_index = -1;
+    char fallback_letter = '\0';
+    int fallback_index = -1;
+
+    for (std::size_t pos = 0; pos < label.size(); ++pos) {
+      const unsigned char raw_byte = static_cast<unsigned char>(label[pos]);
+      if (raw_byte >= 0x80) {
+        continue;  // not an ASCII candidate (v1 scope)
+      }
+      const char letter =
+          static_cast<char>(std::tolower(static_cast<int>(raw_byte)));
+      // v1 scope: ASCII letters are the only candidates (post-tolower the
+      // range check is complete — digits, spaces and punctuation skip).
+      if (letter < 'a' || letter > 'z') {
+        continue;
+      }
+      if (assigned_letters.find(letter) != std::string::npos) {
+        continue;  // an earlier item took it
+      }
+      const bool word_start = pos == 0 || label[pos - 1] == ' ';
+      if (word_start) {
+        word_start_letter = letter;
+        word_start_index = static_cast<int>(pos);
+        break;  // Funky: the word start wins immediately
+      }
+      if (fallback_letter == '\0') {
+        fallback_letter = letter;
+        fallback_index = static_cast<int>(pos);
+        // Funky keeps scanning: a later word start still outranks this.
+      }
+    }
+
+    if (word_start_letter != '\0') {
+      shortcuts[i] = MenuShortcut{word_start_letter, word_start_index};
+      assigned_letters.push_back(word_start_letter);
+    } else if (fallback_letter != '\0') {
+      shortcuts[i] = MenuShortcut{fallback_letter, fallback_index};
+      assigned_letters.push_back(fallback_letter);
+    } else {
+      shortcuts[i] = MenuShortcut{'\0', -1};  // Funky's '@nul;' entry
+    }
+  }
+  return shortcuts;
+}
+
+int WindowManager::add_menu(const std::string& title,
+                            const std::vector<MenuItem>& items) {
+  menus.push_back(Menu{title, items, assign_menu_shortcuts(items)});
+  relayout();  // the bar makes the top band exist (first_y inset)
+  return static_cast<int>(menus.size()) - 1;
+}
+
+void WindowManager::remove_menu(int index) {
+  if (index < 0 || index >= static_cast<int>(menus.size())) {
+    return;  // an inert no-op — the bar has no ownership guards to throw
+  }
+  const bool open_was_removed = open_menu_index == index;
+  menus.erase(menus.begin() + index);
+  if (open_was_removed) {
+    open_menu_index = -1;  // the popup died with its menu
+  } else if (open_menu_index > index) {
+    --open_menu_index;  // splice shift: the open menu kept its identity
+  }
+  relayout();  // the band may have disappeared entirely
+}
+
+bool WindowManager::handle_menu_key(const term::KeyEvent& key) {
+  if (menus.empty()) {
+    return false;  // no bar: chrome never consumes anything
+  }
+
+  // ALT + a menu title's first letter opens (or SWITCHES TO) that menu —
+  // Funky's handle_event runs this Alt-loop ahead of handle_current_menu,
+  // so switching works even with a popup open. The KC::ALT_A..Z block is
+  // contiguous by enumeration order, so the code arithmetic is exact;
+  // non-ASCII first letters have no Alt code and never open (v1 scope,
+  // same limitation as the bar's red first letter).
+  if (key.is_symbolic()) {
+    const int alt_base = static_cast<int>(term::KC::ALT_A);
+    const int alt_last = static_cast<int>(term::KC::ALT_Z);
+    if (key.code >= alt_base && key.code <= alt_last) {
+      const char letter = static_cast<char>('a' + (key.code - alt_base));
+      for (std::size_t i = 0; i < menus.size(); ++i) {
+        const Menu& menu = menus[i];
+        if (!menu.title.empty() &&
+            std::tolower(static_cast<unsigned char>(menu.title[0])) == letter) {
+          open_menu_index = static_cast<int>(i);
+          open_menu_bar_column = bar_column_of_menu(i);
+          return true;
+        }
+      }
+    }
+  }
+
+  if (open_menu_index < 0) {
+    return false;  // no popup: not menu business — navigation may take it
+  }
+
+  const Menu& menu = menus[static_cast<std::size_t>(open_menu_index)];
+  if (key.code == term::KC::ESCAPE) {
+    open_menu_index = -1;  // ESC closes (Funky's handle_current_menu)
+    return true;
+  }
+  // A printable key equal to an item's shortcut letter fires that item
+  // and closes the popup. Close BEFORE the callback: an app reacting by
+  // showing messages or opening another menu sees consistent state.
+  if (key.is_printable()) {
+    for (std::size_t i = 0; i < menu.items.size(); ++i) {
+      const MenuShortcut shortcut =
+          i < menu.shortcuts.size() ? menu.shortcuts[i] : MenuShortcut{};
+      if (shortcut.letter != '\0' &&
+          key.code ==
+              static_cast<int>(static_cast<unsigned char>(shortcut.letter))) {
+        open_menu_index = -1;
+        if (menu.items[i].on_activate) {
+          menu.items[i].on_activate();
+        }
+        return true;
+      }
+    }
+  }
+  // Any other key with a popup open: Funky routes it to the menu's
+  // rectangles (arrows, action keys — widget machinery, C8). v1 swallows
+  // it as menu business rather than leaking navigation under an open
+  // popup; the popup is modal-lite until C8.
+  return true;
+}
+
+int WindowManager::bar_column_of_menu(int index) const {
+  // The label column on row 0: the sum of earlier titles' widths + their
+  // separating blank columns ($x walk of Funky's draw_menus). Title-less
+  // entries consume nothing (paint skips them).
+  int x = 0;
+  for (int i = 0; i < index && i < static_cast<int>(menus.size()); ++i) {
+    if (!menus[static_cast<std::size_t>(i)].title.empty()) {
+      x +=
+          static_cast<int>(menus[static_cast<std::size_t>(i)].title.size()) + 1;
+    }
+  }
+  return x;
 }
 
 // ============================================================================
@@ -452,6 +730,16 @@ void WindowManager::paint_status() const {
 bool WindowManager::handle_event(const io::event& event) {
   if (event.type == io::key_event_type) {
     const auto* key = static_cast<const term::KeyEvent*>(&event);
+
+    // Menu keys route BEFORE window navigation (Funky's handle_event order:
+    // the menu branch runs ahead of the window keys). With a popup open it
+    // is modal-lite — ESC/shortcuts consume, everything else stays menu
+    // business; without one, ALT + a title letter opens. Returns consumed-
+    // or-not like the rest of the routing (C.X3).
+    if (handle_menu_key(*key)) {
+      return true;
+    }
+
     Window* target = focused;
     if (target == nullptr) {
       return false;  // no window: nothing consumes navigation
@@ -791,9 +1079,11 @@ std::string WindowManager::update() {
 
   // R6 chrome last: the bands are disjoint from the windows by the layout
   // insets, so order is cosmetic — Funky draws messages and menus/status
-  // after the windows too ($update_everything's tail).
-  paint_status();
+  // after the windows too ($update_everything's tail). The open popup
+  // paints over EVERYTHING (an overlay, never clipped — Funky's draw order).
+  paint_top_band();
   paint_messages();
+  paint_open_menu_popup();
 
   // Leave the Canvas in clean-slate drawing state: the title-bar painting
   // used transient colours (BLACK on tint), and widgets like EditWindow
@@ -818,11 +1108,12 @@ void WindowManager::relayout() {
   root_bounds = PaneRect{0, 0, terminal.width, terminal.height};
 
   // The R6 bands carve the window region out of the terminal: the top row
-  // belongs to the status/menu chrome when either exists (Funky's first_y =
-  // 2 condition; C4b adds menus), the bottom rows to the message line
-  // (calc_message_height). available_height = height - insets, Funky's
-  // arithmetic — the tree only ever sees what is left.
-  const int top_inset = status.has_value() ? 1 : 0;
+  // belongs to the chrome band when menus OR status exist (Funky's first_y
+  // = 2 condition, $update_everything's own computation — layout_windows'
+  // menus-only check is an inconsistency this unifies), the bottom rows to
+  // the message line (calc_message_height). available_height = height -
+  // insets, Funky's arithmetic — the tree only ever sees what is left.
+  const int top_inset = (menus.empty() && !status.has_value()) ? 0 : 1;
   const int bottom_inset = message_height();
   const int window_height =
       std::max(0, root_bounds.height - top_inset - bottom_inset);

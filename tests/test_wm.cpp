@@ -23,6 +23,11 @@
 
 namespace {
 
+// Shorthand for the test bodies: the menu tests construct so many keys and
+// cells that fully-qualified fkcpp::term::... would blow the 80-column
+// limit on every line. Existing tests keep their qualified style.
+namespace term = fkcpp::term;
+
 int failures = 0;
 
 void check(bool condition, const char *what) {
@@ -1373,6 +1378,191 @@ void test_message_line_and_status() {
         "the title bar returns to row 0 after the clear");
 }
 
+// ---------------------------------------------------------------------------
+// C4b — the menu bar: shortcut assignment (create_menu transcription),
+// top-band painting, popup geometry, keyboard activation, removal.
+// ---------------------------------------------------------------------------
+void test_menu_bar() {
+  fkcpp::term::Terminal terminal;
+  terminal.resize(20, 10);
+  fkcpp::wm::WindowManager windows(terminal);
+
+  int alpha_fired = 0;
+  int open_fired = 0;
+  int ape_fired = 0;
+  int xray_fired = 0;
+  int zebra_fired = 0;
+  // The item set pins create_menu's four behaviors: plain word starts
+  // ("Alpha"→'a', "Open..."→'o', "Xray"→'x'); the FALLBACK when the word
+  // start is taken ("an ape"→'n' at position 1 — its 'a' belongs to item
+  // zero and no other word start follows); and a later word start that
+  // OUTRANKS an earlier fallback ("xylo zebra"→'z' at position 5 — the
+  // scan keeps going past 'y').
+  std::vector<fkcpp::wm::MenuItem> file_items = {
+      {"Alpha", [&alpha_fired] { ++alpha_fired; }},
+      {"Open...", [&open_fired] { ++open_fired; }},
+      {"an ape", [&ape_fired] { ++ape_fired; }},
+      {"Xray", [&xray_fired] { ++xray_fired; }},
+      {"xylo zebra", [&zebra_fired] { ++zebra_fired; }},
+  };
+  fkcpp::wm::Window &window = windows.create_window("W");
+
+  // add_menu makes the bar exist: the top band appears (first_y inset) and
+  // the window drops one row.
+  const int file_index = windows.add_menu("File", file_items);
+  check(file_index == 0, "add_menu returns the menu's index");
+  check(window.y == 1 && window.height == 9,
+        "the menu bar carves the top row off the window region");
+
+  windows.update();
+  // The bar: first letter RED BOLD, rest BLACK BOLD on VERY_LIGHT_GREY.
+  const fkcpp::term::Cell &first_letter = terminal.get_cell(0, 0);
+  check(first_letter.character == U'F' && first_letter.fg_color == term::RED &&
+            first_letter.bg_color == 0xE0E0E0u,
+        "the title's first letter draws RED on the band colour");
+  check((first_letter.text_attributes & 1) != 0,
+        "menu labels are BOLD (Funky's draw_menus)");
+  const fkcpp::term::Cell &rest_of_title = terminal.get_cell(1, 0);
+  check(rest_of_title.character == U'i' && rest_of_title.fg_color == 0u &&
+            (rest_of_title.text_attributes & 1) != 0,
+        "the title's remaining letters draw BLACK BOLD");
+  check(window.y == 1 && terminal.get_cell(0, 1).character == U'W',
+        "the window's title bar sits below the band");
+
+  // ALT + the title's first letter opens the popup — and consumes the key
+  // (window navigation never sees it).
+  fkcpp::term::KeyEvent alt_f(term::KC::ALT_F);
+  check(windows.handle_event(alt_f), "ALT+F opens the menu (consumed)");
+  windows.update();
+  // Popup geometry (Funky's create_menu box in 0-based cells): border at
+  // column 0, rows 1..7 for five items (height = items + 2; content sits
+  // directly under the top border), longest label ("xylo zebra" = 10) + 4
+  // columns wide.
+  check(terminal.get_cell(0, 1).character == U'┏',
+        "the popup's top-left corner anchors at the bar column");
+  check(terminal.get_cell(0, 7).character == U'└',
+        "the popup box spans items + 2 rows");
+  check(terminal.get_cell(5, 1).character == U'━' &&
+            terminal.get_cell(13, 7).character == U'┛',
+        "the top edge and bottom-right corner place the longest-label+4 width");
+
+  // The assigned shortcut letters paint RED at their recorded positions —
+  // the label's ORIGINAL character (Funky redraws label(pos)):
+  //   "Alpha" → 'a'@0, "Open..." → 'o'@0, "an ape" → 'n'@1 (the fallback:
+  //   its 'a' word start belongs to item zero), "Xray" → 'x'@0,
+  //   "xylo zebra" → 'z'@5 (the later word start outranks the 'y'
+  //   fallback — create_menu's scan kept going past it).
+  check(terminal.get_cell(2, 2).character == U'A' &&
+            terminal.get_cell(2, 2).fg_color == term::RED,
+        "the word-start letter draws RED at its label position");
+  check(terminal.get_cell(3, 4).character == U'n' &&
+            terminal.get_cell(3, 4).fg_color == term::RED,
+        "the taken-word-start item keeps its fallback letter in RED");
+  check(terminal.get_cell(7, 6).character == U'z' &&
+            terminal.get_cell(7, 6).fg_color == term::RED,
+        "the later word start beats the earlier fallback (scan continued)");
+
+  // Activation matrix — each pinned letter fires its OWN item's callback
+  // (the captured counters below are the only proof) and closes the popup.
+  windows.handle_event(alt_f);
+  check(windows.handle_event(term::KeyEvent(U'a')),
+        "the plain word-start letter is consumed");
+  windows.handle_event(alt_f);
+  check(windows.handle_event(term::KeyEvent(U'o')),
+        "the second item's word start is consumed");
+  windows.handle_event(alt_f);
+  check(windows.handle_event(term::KeyEvent(U'n')),
+        "the FALLBACK letter ('an ape') is consumed");
+  windows.handle_event(alt_f);
+  check(windows.handle_event(term::KeyEvent(U'x')),
+        "the third menu's word start is consumed");
+  windows.handle_event(alt_f);
+  check(windows.handle_event(term::KeyEvent(U'z')),
+        "the outranking word start ('xylo zebra') is consumed");
+  windows.update();
+  check(terminal.get_cell(0, 1).character == U'W',
+        "the last activation closed the popup (window shows through)");
+  check(alpha_fired == 1 && open_fired == 1 && ape_fired == 1 &&
+            xray_fired == 1 && zebra_fired == 1,
+        "each shortcut fired exactly its own item's callback — once each");
+
+  // The swallowed key: 'q' belongs to nobody — consumed as menu business,
+  // no callback fires, the popup stays open.
+  windows.handle_event(alt_f);
+  check(windows.handle_event(term::KeyEvent(U'q')),
+        "an unassigned letter with the popup open is consumed (modal-lite)");
+  check(alpha_fired == 1 && open_fired == 1 && ape_fired == 1 &&
+            xray_fired == 1 && zebra_fired == 1,
+        "the swallowed key fired nothing");
+  windows.update();
+  check(terminal.get_cell(0, 1).character == U'┏',
+        "the popup stayed open under the swallowed key");
+
+  // ESC closes without firing anything.
+  check(windows.handle_event(term::KeyEvent(term::KC::ESCAPE)),
+        "ESC with the popup open is consumed");
+  windows.update();
+  check(terminal.get_cell(0, 1).character == U'W', "ESC closed the popup");
+
+  // A second menu joins the bar one blank column after the first title;
+  // its popup anchors at ITS column, and ALT-switching moves between them.
+  int edit_fired = 0;
+  std::vector<fkcpp::wm::MenuItem> edit_items = {
+      {"Cut", [&edit_fired] { ++edit_fired; }},
+  };
+  windows.add_menu("Edit", edit_items);
+  windows.update();
+  check(terminal.get_cell(5, 0).character == U'E',
+        "the second label starts after title width + one blank column");
+
+  windows.handle_event(fkcpp::term::KeyEvent(term::KC::ALT_E));
+  windows.update();
+  check(terminal.get_cell(5, 1).character == U'┏',
+        "the popup anchors under its own label column");
+  check(windows.handle_event(fkcpp::term::KeyEvent(U'c')),
+        "the single item's shortcut fires it");
+  check(edit_fired == 1, "the Edit menu's callback fired");
+
+  // Switching while open: the Alt-loop runs AHEAD of the open-popup branch
+  // (Funky's handle_event order) — Alt+E from File's popup moves to Edit's
+  // with no intervening close.
+  windows.handle_event(alt_f);
+  windows.handle_event(fkcpp::term::KeyEvent(term::KC::ALT_E));
+  windows.update();
+  check(terminal.get_cell(5, 1).character == U'┏',
+        "ALT+E while File's popup is open switches to Edit's");
+  check(terminal.get_cell(0, 1).character == U'W',
+        "the switched-away popup is gone (the window shows through)");
+
+  // Navigation does not leak under an open popup: switch to File and press
+  // a cursor key — consumed by the menu branch, the window never scrolls.
+  windows.handle_event(alt_f);
+  window.first_visible_row = 3;
+  check(windows.handle_event(fkcpp::term::KeyEvent(term::KC::CURSOR_DOWN)),
+        "cursor keys are consumed while a popup is open");
+  check(window.first_visible_row == 3,
+        "the focused window did not scroll under the popup");
+  windows.handle_event(fkcpp::term::KeyEvent(term::KC::ESCAPE));
+
+  // With no menus and no status the band disappears: the window returns to
+  // the full height.
+  windows.remove_menu(1);  // Edit — indices shift, File keeps index 0
+  windows.remove_menu(0);  // File
+  check(window.y == 0 && window.height == 10,
+        "removing every menu removes the top inset");
+  windows.update();
+  check(terminal.get_cell(0, 0).character == U'W',
+        "the title bar returns to row 0 with no chrome");
+
+  // Out-of-range removal is inert (no throw — the bar has no guards).
+  windows.remove_menu(5);
+  windows.remove_menu(-1);
+
+  // Keys pass through untouched when the bar is empty.
+  check(!windows.handle_event(fkcpp::term::KeyEvent(term::KC::ALT_F)),
+        "with no menus ALT+F passes through");
+}
+
 }  // namespace
 
 int main() {
@@ -1399,6 +1589,7 @@ int main() {
   test_maximized_band_layout();
   test_pane_operations();
   test_message_line_and_status();
+  test_menu_bar();
 
   if (failures == 0) {
     std::cout << "\nall wm window-core tests passed\n";
