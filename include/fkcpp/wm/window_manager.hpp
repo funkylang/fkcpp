@@ -11,6 +11,7 @@
 #include <fkcpp/io_object.hpp>         // io::event for handle_event dispatch
 #include <fkcpp/keys.hpp>              // term::KeyEvent (handle_menu_key's arg)
 #include <fkcpp/wm/colour_scheme.hpp>  // colour_scheme (TEDI's model)
+#include <fkcpp/wm/dialog.hpp>         // Dialog (the modal slot's content)
 #include <fkcpp/wm/menu.hpp>           // MenuItem / Menu (the bar's vocabulary)
 #include <fkcpp/wm/pane_tree.hpp>      // PaneTree + PaneRect (the split layout)
 #include <fkcpp/wm/window.hpp>         // Window + window_size_state
@@ -190,6 +191,20 @@ class WindowManager {
     return colour_schemes[static_cast<std::size_t>(colour_scheme_index)];
   }
 
+  // Modal dialog (§6.8, R4 — Funky's dialog_of SINGLE slot: creating a
+  // dialog replaces the open one). The dialog floats above everything,
+  // painted from the CURRENT COLOUR SCHEME (scheme's background clears the
+  // box, text colour draws title and lines — TEDI's model; the border uses
+  // the same scheme pair). Input grab is modal parity (Funky routes the
+  // dialog ahead of menus AND windows): while one is open, ESC closes it
+  // (§6.8's ruling — Funky itself closes via widget actions, which arrive
+  // with the widget set) and every other key and mouse event is swallowed
+  // as dialog business; navigation and menus stay inert underneath.
+  // close_dialog() with none open is inert (Funky's guard shape).
+  void open_dialog(Dialog dialog);
+  void close_dialog();
+  bool dialog_open() const { return dialog.has_value(); }
+
   // Focus cycling (§C.4: exactly one focused window). With no windows, all
   // focus calls are inert and focused_window() returns nullptr.
   void focus_next_window();
@@ -264,6 +279,26 @@ class WindowManager {
   // strip is deferred — it needs a darken helper no fkcpp layer has yet).
   void paint_top_band() const;
   void paint_open_menu_popup() const;
+
+  // The modal dialog (Funky's $draw_dialog sequence): the box clears in
+  // the scheme's background, the thick border draws around it, the title
+  // centres ON the top border row (overwriting border cells — Funky's
+  // commented-out clear kept: no gap), lines follow at the content origin
+  // in the scheme's text colour. The shadow strip stays deferred with the
+  // menu popup's (no darken helper yet). Geometry is Funky's layout_dialog
+  // centring: longest line + 6 by line count + 4, centred on the terminal.
+  void paint_dialog() const;
+  PaneRect dialog_rect(const Dialog& dialog_content) const;
+
+  // The closed-rectangle thick border both overlays share (menu popup and
+  // dialog): corners + one-cell-thick edges in the terminal's CURRENT
+  // colours — callers set the pair first. Funky's draw_thick_border code
+  // points; canvas bounds-checking clips boxes hanging off the edge.
+  void paint_box_border(const PaneRect& box) const;
+
+  // The single dialog slot (Funky's dialog_of — one at a time; creating
+  // replaces). Public API mutates it through open/close_dialog.
+  std::optional<Dialog> dialog;
 
   // Menu key routing (handle_event's menu branch — chrome grabs input
   // before window navigation, Funky's handle_event order): an open popup

@@ -1638,6 +1638,116 @@ void test_colour_schemes() {
         "negative selection throws and changes nothing");
 }
 
+// ---------------------------------------------------------------------------
+// C5b — the modal dialog: Funky's single-slot dialog_of, centred
+// content+6 × content+4 box painted from the current colour scheme, modal
+// input grab, ESC close.
+// ---------------------------------------------------------------------------
+void test_modal_dialog() {
+  fkcpp::term::Terminal terminal;
+  terminal.resize(20, 10);
+  fkcpp::wm::WindowManager windows(terminal);
+
+  fkcpp::wm::Window &window = windows.create_window("W");
+  window.content_height = 40;  // navigation has somewhere to scroll
+
+  // close_dialog with none open is inert (Funky's guard shape).
+  windows.close_dialog();
+  check(!windows.dialog_open(), "closing when no dialog is open is inert");
+
+  // Geometry: title "Hi" + lines {"one","two"} → box = longest+6 × count+4
+  // = 9 × 6, centred x=(20-9)/2=5, y=(10-6)/2=2 (odd remainder leans left —
+  // Funky's integer division).
+  windows.open_dialog(fkcpp::wm::Dialog{"Hi", {"one", "two"}});
+  check(windows.dialog_open(), "open_dialog opens the single slot");
+  windows.update();
+  check(terminal.get_cell(5, 2).character == U'┏' &&
+            terminal.get_cell(13, 7).character == U'┛',
+        "the box centres with Funky's layout_dialog arithmetic");
+  check(terminal.get_cell(8, 2).character == U'H',
+        "the title centres ON the top border row");
+  check(terminal.get_cell(8, 4).character == U'o' &&
+            terminal.get_cell(8, 5).character == U't',
+        "lines draw from the content origin (+3 columns, +2 rows)");
+
+  // Scheme-driven painting: light (the default) is BLACK on WHITE; switching
+  // to dark repaints the SAME box with the scheme's pair.
+  const fkcpp::term::Cell &light_line = terminal.get_cell(8, 4);
+  check(light_line.fg_color == 0x000000u && light_line.bg_color == 0xFFFFFFu,
+        "the default light scheme paints the dialog");
+  windows.set_colour_scheme(1);  // dark
+  windows.update();
+  const fkcpp::term::Cell &dark_line = terminal.get_cell(8, 4);
+  check(dark_line.character == U'o' && dark_line.fg_color == 0xF0F0F0u &&
+            dark_line.bg_color == 0x201010u,
+        "the dialog repaints from the CURRENT scheme (dark)");
+
+  // The modal grab: navigation keys and clicks are swallowed while the
+  // dialog is open — the window beneath stays inert.
+  window.first_visible_row = 3;
+  check(windows.handle_event(fkcpp::term::KeyEvent(term::KC::CURSOR_DOWN)),
+        "navigation is consumed under an open dialog");
+  check(window.first_visible_row == 3, "the window did not scroll");
+  fkcpp::term::MouseEvent click;
+  click.x = 1;
+  click.y = 2;  // row 1 → inside the window's band, outside... everywhere
+  windows.focus_window(window);
+  check(windows.handle_event(click), "clicks are consumed under the dialog");
+  check(windows.focused_window() == &window, "focus did not move");
+
+  // ESC closes (§6.8's ruling); after it, navigation works again.
+  check(windows.handle_event(fkcpp::term::KeyEvent(term::KC::ESCAPE)),
+        "ESC with the dialog open is consumed");
+  check(!windows.dialog_open(), "ESC closed the dialog");
+  press_key(windows, fkcpp::term::KC::CURSOR_DOWN);
+  check(window.first_visible_row == 4,
+        "navigation resumes once the dialog is gone");
+
+  // A second open REPLACES the slot (Funky's create_dialog overwrite) —
+  // the painted dialog is the new one. Box for {"b"}: longest 1 → 7 wide,
+  // 5 tall; x=(20-7)/2=6, y=(10-5)/2=2; title_x = 6+(7-6)/2 = 6; line at
+  // the content origin (9,4).
+  windows.open_dialog(fkcpp::wm::Dialog{"First", {"a"}});
+  windows.open_dialog(fkcpp::wm::Dialog{"Second", {"b"}});
+  check(windows.dialog_open(), "replacing keeps the slot open");
+  windows.update();
+  check(terminal.get_cell(6, 2).character == U'S' &&
+            terminal.get_cell(9, 4).character == U'b',
+        "the painted dialog is the REPLACING one");
+
+  // An empty title draws nothing — the border row stays intact through it.
+  windows.open_dialog(fkcpp::wm::Dialog{"", {"x"}});
+  windows.update();
+  // Box: longest 1 → 7 wide, 5 tall; x=(20-7)/2=6, y=(10-5)/2=2; the title
+  // row is row 2 and its middle column would carry a title — border instead.
+  check(terminal.get_cell(9, 2).character == U'━',
+        "an empty title leaves the top border intact");
+
+  windows.close_dialog();
+  check(!windows.dialog_open(), "close_dialog closes the slot");
+
+  // "ESC always cancels any dialog" — even with a menu popup open
+  // underneath: the grab is handle_event's FIRST branch, so the first ESC
+  // kills the dialog (the popup stays locked below) and the second one
+  // then closes the popup.
+  windows.add_menu("File", {{"Alpha", [] {}}});
+  windows.handle_event(term::KeyEvent(term::KC::ALT_F));  // popup opens
+  windows.open_dialog(fkcpp::wm::Dialog{"Both", {"x"}});  // on top of it
+  windows.update();
+  check(terminal.get_cell(0, 1).character == U'┏',
+        "the menu popup is painted while the dialog holds the slot");
+  windows.handle_event(term::KeyEvent(term::KC::ESCAPE));
+  check(!windows.dialog_open(),
+        "ESC cancels the dialog even with a popup open underneath");
+  windows.update();
+  check(terminal.get_cell(0, 1).character == U'┏',
+        "the popup survives the dialog's ESC (still locked below)");
+  windows.handle_event(term::KeyEvent(term::KC::ESCAPE));
+  windows.update();
+  check(terminal.get_cell(0, 1).character != U'┏',
+        "the second ESC closes the popup");
+}
+
 }  // namespace
 
 int main() {
@@ -1666,6 +1776,7 @@ int main() {
   test_message_line_and_status();
   test_menu_bar();
   test_colour_schemes();
+  test_modal_dialog();
 
   if (failures == 0) {
     std::cout << "\nall wm window-core tests passed\n";

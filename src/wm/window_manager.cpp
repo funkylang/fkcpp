@@ -503,22 +503,7 @@ void WindowManager::paint_open_menu_popup() const {
   terminal.set_fg_color(term::BLACK);
   terminal.clear_text_attributes();
   terminal.clear_region(box.x, box.y, box.width, box.height);
-
-  // Border: corners + one-character-thick edges (the closed-rectangle
-  // subset of Funky's thick-border glyph table).
-  const std::u32string horizontal_edge(
-      static_cast<std::size_t>(std::max(0, box.width - 2)), U'━');
-  terminal.draw_text(box.x + 1, box.y, horizontal_edge);
-  terminal.draw_text(box.x + 1, box.y + box.height - 1, horizontal_edge);
-  const std::u32string vertical_edge(
-      static_cast<std::size_t>(std::max(0, box.height - 2)), U'┃');
-  terminal.draw_text(box.x, box.y + 1, vertical_edge);
-  terminal.draw_text(box.x + box.width - 1, box.y + 1, vertical_edge);
-  terminal.draw_text(box.x, box.y, std::u32string(1, U'┏'));
-  terminal.draw_text(box.x + box.width - 1, box.y, std::u32string(1, U'┓'));
-  terminal.draw_text(box.x, box.y + box.height - 1, std::u32string(1, U'└'));
-  terminal.draw_text(box.x + box.width - 1, box.y + box.height - 1,
-                     std::u32string(1, U'┛'));
+  paint_box_border(box);
 
   // Items: one row each from box.y + 1 (Funky's content copy sits directly
   // under the top border — horizontal padding exists, vertical does not),
@@ -669,6 +654,93 @@ void WindowManager::cycle_colour_scheme() {
       (colour_scheme_index + 1) % static_cast<int>(colour_schemes.size());
 }
 
+// ============================================================================
+// Modal dialog (§6.8 — Funky's dialog_of single slot, scheme-painted)
+// ============================================================================
+
+void WindowManager::open_dialog(Dialog new_dialog) {
+  // Funky's create_dialog overwrites the one slot: replacing an open
+  // dialog is the shape, not an error (the app means to show this one).
+  dialog = std::move(new_dialog);
+}
+
+void WindowManager::close_dialog() {
+  dialog.reset();  // none open: inert (Funky's guard shape)
+}
+
+PaneRect WindowManager::dialog_rect(const Dialog& dialog_content) const {
+  // Funky's layout_dialog: width = content + 6, height = content + 4,
+  // centred on the manager. v1's content is text lines: longest line + 6
+  // columns, line count + 4 rows. Integer division like the reference
+  // (Funky's .div.), so an odd remainder leans left/up by one cell —
+  // the same lean Funky's centring gives.
+  int longest_line = 0;
+  for (const std::string& line : dialog_content.lines) {
+    longest_line = std::max(longest_line, static_cast<int>(line.size()));
+  }
+  const int box_width = longest_line + 6;
+  const int box_height = static_cast<int>(dialog_content.lines.size()) + 4;
+  const int x = (terminal.width - box_width) / 2;
+  const int y = (terminal.height - box_height) / 2;
+  return PaneRect{x, y, box_width, box_height};
+}
+
+void WindowManager::paint_box_border(const PaneRect& box) const {
+  // The closed-rectangle thick border both overlays share (Funky's
+  // draw_thick_border code points): corners + one-cell-thick edges, drawn
+  // in the terminal's CURRENT colours — callers set the pair first (menu
+  // popups: VERY_LIGHT_GREY/BLACK; dialogs: the scheme's pair). Canvas
+  // ops are bounds-checked, so boxes hanging off the edge clip.
+  const std::u32string horizontal_edge(
+      static_cast<std::size_t>(std::max(0, box.width - 2)), U'━');
+  terminal.draw_text(box.x + 1, box.y, horizontal_edge);
+  terminal.draw_text(box.x + 1, box.y + box.height - 1, horizontal_edge);
+  const std::u32string vertical_edge(
+      static_cast<std::size_t>(std::max(0, box.height - 2)), U'┃');
+  terminal.draw_text(box.x, box.y + 1, vertical_edge);
+  terminal.draw_text(box.x + box.width - 1, box.y + 1, vertical_edge);
+  terminal.draw_text(box.x, box.y, std::u32string(1, U'┏'));
+  terminal.draw_text(box.x + box.width - 1, box.y, std::u32string(1, U'┓'));
+  terminal.draw_text(box.x, box.y + box.height - 1, std::u32string(1, U'└'));
+  terminal.draw_text(box.x + box.width - 1, box.y + box.height - 1,
+                     std::u32string(1, U'┛'));
+}
+
+void WindowManager::paint_dialog() const {
+  // Funky's $draw_dialog sequence (window_manager.fky:864-890): clear the
+  // whole box in the content colours — v1's content colours ARE the
+  // current scheme's pair — then the thick border, the title centred ON
+  // the top border row (Funky's commented-out clear kept: the title
+  // overwrites border cells, no gap), and the lines at the content origin
+  // (x+3, y+2). The shadow strips stay deferred with the menu popup's
+  // (no darken helper yet — flagged).
+  if (!dialog.has_value()) {
+    return;
+  }
+  const colour_scheme& scheme = current_colour_scheme();
+  const PaneRect box = dialog_rect(*dialog);
+
+  terminal.set_bg_color(scheme.background_colour);
+  terminal.set_fg_color(scheme.text_colour);
+  terminal.clear_text_attributes();
+  terminal.clear_region(box.x, box.y, box.width, box.height);
+  paint_box_border(box);
+
+  // The title centres on the border row; an empty title draws nothing.
+  if (!dialog->title.empty()) {
+    const int title_x =
+        box.x + (box.width - static_cast<int>(dialog->title.size())) / 2;
+    terminal.draw_text(title_x, box.y, dialog->title);
+  }
+
+  // The lines at Funky's content origin (+3 columns, +2 rows from the
+  // box's top-left), each in the scheme's text colour.
+  for (std::size_t i = 0; i < dialog->lines.size(); ++i) {
+    terminal.draw_text(box.x + 3, box.y + 2 + static_cast<int>(i),
+                       dialog->lines[i]);
+  }
+}
+
 bool WindowManager::handle_menu_key(const term::KeyEvent& key) {
   if (menus.empty()) {
     return false;  // no bar: chrome never consumes anything
@@ -750,6 +822,26 @@ int WindowManager::bar_column_of_menu(int index) const {
 // ============================================================================
 
 bool WindowManager::handle_event(const io::event& event) {
+  // The modal dialog grabs FIRST (§6.8, Funky parity — handle_event routes
+  // the dialog ahead of menus AND windows): while one is open, ESC closes
+  // it and every key and mouse event is swallowed as dialog business —
+  // navigation and menus stay inert underneath until it closes.
+  if (dialog.has_value()) {
+    if (event.type == io::key_event_type) {
+      const auto* key = static_cast<const term::KeyEvent*>(&event);
+      if (key->code == term::KC::ESCAPE) {
+        close_dialog();  // §6.8's ruling (Funky closes via widget actions,
+                         // which arrive with the dialog widget set)
+        return true;
+      }
+      return true;  // swallowed — modal input grab
+    }
+    if (event.type == io::mouse_event_type) {
+      return true;  // swallowed — clicks reach neither window nor menu
+    }
+    return false;  // other event types are never dialog business
+  }
+
   if (event.type == io::key_event_type) {
     const auto* key = static_cast<const term::KeyEvent*>(&event);
 
@@ -1101,11 +1193,13 @@ std::string WindowManager::update() {
 
   // R6 chrome last: the bands are disjoint from the windows by the layout
   // insets, so order is cosmetic — Funky draws messages and menus/status
-  // after the windows too ($update_everything's tail). The open popup
-  // paints over EVERYTHING (an overlay, never clipped — Funky's draw order).
+  // after the windows too ($update_everything's tail). The open popup and
+  // then the modal dialog paint over EVERYTHING (overlays, never clipped —
+  // Funky's draw order: $draw_menus then $draw_dialog).
   paint_top_band();
   paint_messages();
   paint_open_menu_popup();
+  paint_dialog();
 
   // Leave the Canvas in clean-slate drawing state: the title-bar painting
   // used transient colours (BLACK on tint), and widgets like EditWindow
