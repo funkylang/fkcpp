@@ -647,6 +647,28 @@ void WindowManager::remove_menu(int index) {
   relayout();  // the band may have disappeared entirely
 }
 
+// ============================================================================
+// Colour schemes (TEDI's model — selection and cycling)
+// ============================================================================
+
+void WindowManager::set_colour_scheme(int index) {
+  if (index < 0 || index >= static_cast<int>(colour_schemes.size())) {
+    // A silent no-op would let the app's UI state drift from what is
+    // painted — an out-of-range selection is a bug, and bugs throw here
+    // (the ownership guards' precedent).
+    throw std::invalid_argument(
+        "set_colour_scheme: no scheme at that index in this manager");
+  }
+  colour_scheme_index = index;
+}
+
+void WindowManager::cycle_colour_scheme() {
+  // TEDI's $change_colour_set walk: advance one, wrap past the last back
+  // to the first (its idx > length -> 1, in 1-based arithmetic).
+  colour_scheme_index =
+      (colour_scheme_index + 1) % static_cast<int>(colour_schemes.size());
+}
+
 bool WindowManager::handle_menu_key(const term::KeyEvent& key) {
   if (menus.empty()) {
     return false;  // no bar: chrome never consumes anything

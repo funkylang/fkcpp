@@ -5,13 +5,15 @@
 #include <memory>
 #include <optional>  // defined-or-clear state (default_message, status)
 #include <string>
+#include <utility>  // std::move (add_colour_scheme)
 #include <vector>
 
-#include <fkcpp/io_object.hpp>     // io::event for handle_event dispatch
-#include <fkcpp/keys.hpp>          // term::KeyEvent (handle_menu_key's arg)
-#include <fkcpp/wm/menu.hpp>       // MenuItem / Menu (the bar's vocabulary)
-#include <fkcpp/wm/pane_tree.hpp>  // PaneTree + PaneRect (the split layout)
-#include <fkcpp/wm/window.hpp>     // Window + window_size_state
+#include <fkcpp/io_object.hpp>         // io::event for handle_event dispatch
+#include <fkcpp/keys.hpp>              // term::KeyEvent (handle_menu_key's arg)
+#include <fkcpp/wm/colour_scheme.hpp>  // colour_scheme (TEDI's model)
+#include <fkcpp/wm/menu.hpp>           // MenuItem / Menu (the bar's vocabulary)
+#include <fkcpp/wm/pane_tree.hpp>      // PaneTree + PaneRect (the split layout)
+#include <fkcpp/wm/window.hpp>         // Window + window_size_state
 #include <fkcpp/terminal.hpp>  // the Canvas paint surface (wm paints into it)
 
 namespace fkcpp::wm {
@@ -161,6 +163,32 @@ class WindowManager {
   // removed menu closes.
   int add_menu(const std::string& title, const std::vector<MenuItem>& items);
   void remove_menu(int index);
+
+  // Colour schemes (TEDI's model — new_tedi/main.fky:423-437; see
+  // colour_scheme.hpp). The list starts with the three predefined sets in
+  // TEDI's order — light, dark, blue — and index 0 (light) selected,
+  // matching TEDI's default; both are public data (the naming doctrine:
+  // apps read them directly, like Terminal's fds). The methods carry the
+  // behaviour: add_colour_scheme appends user-defined sets (existing
+  // indices stay valid); set_colour_scheme selects by index — out of range
+  // throws (a selection that silently did nothing would let the app's UI
+  // state drift from what is painted); cycle_colour_scheme advances with
+  // wrap-around, TEDI's $change_colour_set walk. The current scheme styles
+  // the dialogs (C5b) and, from C8 on, widget content — the title bar and
+  // status band keep their Funky-parity tints (settled fidelity bases, not
+  // scheme-driven).
+  std::vector<colour_scheme> colour_schemes = {
+      LIGHT_COLOUR_SCHEME, DARK_COLOUR_SCHEME, BLUE_COLOUR_SCHEME};
+  int colour_scheme_index = 0;  // the selection (light — TEDI's default)
+
+  void add_colour_scheme(colour_scheme scheme) {
+    colour_schemes.push_back(std::move(scheme));
+  }
+  void set_colour_scheme(int index);
+  void cycle_colour_scheme();
+  const colour_scheme& current_colour_scheme() const {
+    return colour_schemes[static_cast<std::size_t>(colour_scheme_index)];
+  }
 
   // Focus cycling (§C.4: exactly one focused window). With no windows, all
   // focus calls are inert and focused_window() returns nullptr.

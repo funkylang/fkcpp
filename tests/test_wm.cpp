@@ -1563,6 +1563,81 @@ void test_menu_bar() {
         "with no menus ALT+F passes through");
 }
 
+// ---------------------------------------------------------------------------
+// C5a — colour schemes (TEDI's model): the three predefined sets with exact
+// values, selection, wrap-around cycling, user-defined additions, the
+// out-of-range guard.
+// ---------------------------------------------------------------------------
+void test_colour_schemes() {
+  fkcpp::term::Terminal terminal;
+  terminal.resize(20, 10);
+  fkcpp::wm::WindowManager windows(terminal);
+
+  // The manager starts with TEDI's three sets in order, light selected
+  // (TEDI's colour_set_index_of 1 = the first entry).
+  check(windows.colour_schemes.size() == 3, "three predefined schemes");
+  check(windows.current_colour_scheme().name == "light",
+        "light is the default selection (TEDI's index)");
+  check(windows.current_colour_scheme().text_colour == 0x000000u &&
+            windows.current_colour_scheme().background_colour == 0xFFFFFFu,
+        "light: BLACK on WHITE — TEDI's values verbatim");
+
+  windows.set_colour_scheme(1);
+  check(windows.current_colour_scheme().name == "dark" &&
+            windows.current_colour_scheme().text_colour == 0xF0F0F0u &&
+            windows.current_colour_scheme().background_colour == 0x201010u,
+        "dark: near-white on warm near-black — TEDI's values verbatim");
+
+  windows.set_colour_scheme(2);
+  check(windows.current_colour_scheme().name == "blue" &&
+            windows.current_colour_scheme().text_colour == 0xFFFFFFu &&
+            windows.current_colour_scheme().background_colour == 0x0000FFu,
+        "blue: WHITE on BLUE — the Borland reminiscence, TEDI's values");
+
+  // Cycling advances one and wraps past the last (TEDI's $change_colour_set
+  // walk: idx > length -> back to the first).
+  windows.cycle_colour_scheme();
+  check(windows.colour_scheme_index == 0 &&
+            windows.current_colour_scheme().name == "light",
+        "cycling past blue wraps to light");
+  windows.cycle_colour_scheme();
+  windows.cycle_colour_scheme();
+  check(windows.colour_scheme_index == 2, "cycling advances one set at a time");
+
+  // User-defined schemes append; existing indices stay valid.
+  windows.add_colour_scheme(
+      fkcpp::wm::colour_scheme{"solarized", 0x839496, 0x002B36});
+  check(windows.colour_schemes.size() == 4 &&
+            windows.colour_schemes[2].name == "blue",
+        "the user's set appends; predefined indices are stable");
+  windows.set_colour_scheme(3);
+  check(windows.current_colour_scheme().name == "solarized" &&
+            windows.current_colour_scheme().text_colour == 0x839496u &&
+            windows.current_colour_scheme().background_colour == 0x002B36u,
+        "the user's set is selectable like any other");
+  windows.cycle_colour_scheme();
+  check(windows.colour_scheme_index == 0,
+        "cycling accounts for the appended set (solarized wraps to light)");
+
+  // Out-of-range selection throws — a silent no-op would let the app's UI
+  // state drift from what is painted.
+  bool threw_on_high = false;
+  try {
+    windows.set_colour_scheme(4);
+  } catch (const std::invalid_argument &) {
+    threw_on_high = true;
+  }
+  check(threw_on_high, "out-of-range selection throws");
+  bool threw_on_negative = false;
+  try {
+    windows.set_colour_scheme(-1);
+  } catch (const std::invalid_argument &) {
+    threw_on_negative = true;
+  }
+  check(threw_on_negative && windows.colour_scheme_index == 0,
+        "negative selection throws and changes nothing");
+}
+
 }  // namespace
 
 int main() {
@@ -1590,6 +1665,7 @@ int main() {
   test_pane_operations();
   test_message_line_and_status();
   test_menu_bar();
+  test_colour_schemes();
 
   if (failures == 0) {
     std::cout << "\nall wm window-core tests passed\n";
