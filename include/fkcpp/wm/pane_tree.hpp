@@ -155,7 +155,7 @@ class PaneTree {
   // The first child's handle — the half that KEEPING a split's original
   // handle does not address (that one addresses the container). Needed to
   // operate on the first half: resize/close/focus routing in the WM.
-  PaneHandle first_child_handle(const PaneHandle& pane);
+  PaneHandle first_child_handle(const PaneHandle& pane) const;
 
   // Drag a leaf's divider by delta cells: positive = the pane GROWS along
   // that edge's axis. Only FACING edges move anything — the first child of

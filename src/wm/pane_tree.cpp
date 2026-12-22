@@ -110,7 +110,7 @@ PaneHandle PaneTree::split_pane(const PaneHandle& pane,
   return PaneHandle(node.second_child->pane_identity());
 }
 
-PaneHandle PaneTree::first_child_handle(const PaneHandle& pane) {
+PaneHandle PaneTree::first_child_handle(const PaneHandle& pane) const {
   const PaneNode& node = node_at(pane);
   if (node.is_leaf()) {
     throw std::invalid_argument(

@@ -1118,6 +1118,144 @@ void test_maximized_band_layout() {
   }
 }
 
+// ---------------------------------------------------------------------------
+// C3d — the WM-routed pane operations: split/place, resize both halves,
+// close WITHOUT losing windows (reabsorption), permanent root, stale guards.
+// ---------------------------------------------------------------------------
+void test_pane_operations() {
+  fkcpp::term::Terminal terminal;
+  terminal.resize(20, 10);
+  fkcpp::wm::WindowManager windows(terminal);
+
+  // Phase 1 — split the root and place a window in each half. The existing
+  // window stays in the FIRST half (the split halves the pane, not the
+  // stack); the returned handle addresses the fresh second half.
+  fkcpp::wm::Window &left_window = windows.create_window("Left");
+  const fkcpp::wm::PaneHandle root = windows.root_handle();
+  const fkcpp::wm::PaneHandle second =
+      windows.split_pane(root, fkcpp::wm::split_direction::vertical);
+  check(
+      left_window.x == 0 && left_window.width == 10 && left_window.height == 10,
+      "the first half takes the left columns, full height");
+
+  // The container handle now addresses a split — creating into it throws.
+  bool threw_on_container = false;
+  try {
+    windows.create_window_in_pane(root, "Nope");
+  } catch (const std::invalid_argument &) {
+    threw_on_container = true;
+  }
+  check(threw_on_container, "creating into a split container throws");
+
+  fkcpp::wm::Window &right_window =
+      windows.create_window_in_pane(second, "Right");
+  check(right_window.x == 10 && right_window.width == 10 &&
+            right_window.height == 10,
+        "the new window fills the second half");
+
+  // Phase 2 — resize BOTH halves: the second via its own handle, the first
+  // via first_child_handle (the container handle addresses neither half).
+  // Growing the second pane from its LEFT edge moves the divider left:
+  // share 500 → 350 per-mille of 20 columns = 7 + 13.
+  windows.resize_pane(second, fkcpp::wm::pane_edge::left, 3);
+  check(right_window.x == 7 && right_window.width == 13,
+        "growing the second pane from its left edge moves the divider");
+
+  // Growing the first from its facing (right) edge: share 350 → 450 =
+  // 9 + 11 columns.
+  const fkcpp::wm::PaneHandle first = windows.first_child_handle(root);
+  windows.resize_pane(first, fkcpp::wm::pane_edge::right, 2);
+  check(
+      left_window.width == 9 && right_window.x == 9 && right_window.width == 11,
+      "the first half grows from its facing edge; the second follows");
+
+  // Phase 3 — close a leaf WITH windows: they are reabsorbed into the
+  // successor's leftmost leaf, never destroyed. The tree now collapses to
+  // one leaf over the whole region: two bands over ten rows = 5 + 5.
+  windows.close_pane(second);
+  check(right_window.x == 0 && right_window.width == 20 &&
+            right_window.height == 5 && right_window.y == 5,
+        "the reabsorbed window joins the survivor's stack (full width)");
+  check(left_window.width == 20 && left_window.height == 5,
+        "the survivor's own window re-shares the rows with it");
+
+  // The closed handle is stale — operations on it throw.
+  bool threw_on_stale = false;
+  try {
+    windows.split_pane(second, fkcpp::wm::split_direction::horizontal);
+  } catch (const std::invalid_argument &) {
+    threw_on_stale = true;
+  }
+  check(threw_on_stale, "operating on a closed pane's handle throws");
+
+  // Phase 4 — the root pane is permanent at WM level.
+  bool threw_on_root = false;
+  try {
+    windows.close_pane(windows.root_handle());
+  } catch (const std::invalid_argument &) {
+    threw_on_root = true;
+  }
+  check(threw_on_root, "closing the root pane throws");
+
+  // Phase 5 — closing an INTERNAL node: the promoted first half keeps its
+  // windows in place; the dying second half's windows are reabsorbed into
+  // the successor's leftmost leaf. Shape: split the root, place a window
+  // in the right half, then split the LEFT half again — that inner
+  // container is a NON-root internal node, and its second child gets a
+  // window of its own to be reabsorbed by the close.
+  const fkcpp::wm::PaneHandle right_half = windows.split_pane(
+      windows.root_handle(), fkcpp::wm::split_direction::vertical);
+  fkcpp::wm::Window &inner = windows.create_window_in_pane(right_half, "Inner");
+  check(inner.x == 10 && inner.width == 10 && inner.height == 10,
+        "the window placed after the split fills its half");
+
+  const fkcpp::wm::PaneHandle left_half =
+      windows.first_child_handle(windows.root_handle());
+  const fkcpp::wm::PaneHandle doomed_half =
+      windows.split_pane(left_half, fkcpp::wm::split_direction::vertical);
+  fkcpp::wm::Window &doomed =
+      windows.create_window_in_pane(doomed_half, "Doomed-half");
+  check(doomed.x == 5 && doomed.width == 5 && doomed.height == 10,
+        "the inner split's second child takes the middle columns");
+  check(left_window.width == 5 && left_window.height == 5,
+        "the promoted region halves; its bands re-stack inside their half");
+
+  windows.close_pane(left_half);  // non-root internal container
+  check(doomed.x == 0 && doomed.width == 10 && doomed.height == 3 &&
+            doomed.y == 7,
+        "the dying half's window was reabsorbed into the successor's stack");
+  check(inner.x == 10 && inner.width == 10 && inner.height == 10,
+        "the untouched sibling pane keeps its region and window");
+
+  // The tree: root split [F11{Left, Right, Doomed-half} | F2{Inner}] —
+  // three bands over ten rows share as 2,3,2 content (bresenham), heights
+  // 3,4,3 with the title rows.
+  check(left_window.height == 3 && right_window.height == 4 &&
+            right_window.y == 3,
+        "the reabsorbed stack keeps the bresenham spread in the promoted "
+        "leaf");
+
+  // Phase 6 — after a split, plain create_window (the root-leaf placement)
+  // throws by design: the root addresses a container, and only leaves hold
+  // windows. Placement is explicit once the screen is split.
+  bool threw_on_split_root_create = false;
+  try {
+    windows.create_window("Nowhere");
+  } catch (const std::invalid_argument &) {
+    threw_on_split_root_create = true;
+  }
+  check(threw_on_split_root_create,
+        "creating without a pane on a split tree throws (leaf placement is "
+        "explicit)");
+
+  // The closed container's handle is stale; the promoted leaf is reachable
+  // through the root — and explicit placement works after the close.
+  fkcpp::wm::Window &fresh = windows.create_window_in_pane(
+      windows.first_child_handle(windows.root_handle()), "Fresh");
+  check(fresh.width == 10 && fresh.y == 7,
+        "an explicit placement into the promoted leaf works after the close");
+}
+
 }  // namespace
 
 int main() {
@@ -1142,6 +1280,7 @@ int main() {
   test_distribute_heights_ground_truth();
   test_layout_leaf_bands();
   test_maximized_band_layout();
+  test_pane_operations();
 
   if (failures == 0) {
     std::cout << "\nall wm window-core tests passed\n";

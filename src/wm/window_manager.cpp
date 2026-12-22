@@ -12,18 +12,31 @@
 namespace fkcpp::wm {
 
 Window& WindowManager::create_window(const std::string& title) {
+  // The degenerate placement: every window starts in the root leaf (Funky's
+  // flat stack). Apps that split the screen place windows with
+  // create_window_in_pane.
+  return create_window_in_pane(pane_tree.root_handle(), title);
+}
+
+Window& WindowManager::create_window_in_pane(const PaneHandle& pane,
+                                             const std::string& title) {
+  // Validate BEFORE any side effect: the handle must resolve in this
+  // manager's tree (stale/null throw — the ownership-guard precedent) and
+  // address a LEAF (only leaves hold bands; an internal handle addresses a
+  // split container, which has no band stack of its own).
+  PaneNode& target_leaf = pane_tree.node_at(pane);
+  if (!target_leaf.is_leaf()) {
+    throw std::invalid_argument(
+        "create_window_in_pane: only leaf panes hold windows — the handle "
+        "addresses a split container");
+  }
+
   // unique_ptr(new ...) rather than make_unique: the Window constructor is
   // private (only the owning manager builds windows), and make_unique's
   // `new` would run inside <memory> where the friendship does not reach —
   // in C terms, this is the malloc whose ownership transfers immediately.
   std::unique_ptr<Window> window(new Window(title));
-  // The new window joins the root leaf's band stack (C3c — v1 wiring keeps
-  // every window in the single-leaf tree; pane operations arrive as their
-  // own step). Structural change: relayout eagerly so the geometry is valid
-  // immediately and the move functions can read true band sizes without an
-  // update() in between.
-  PaneNode& root_leaf = pane_tree.node_at(pane_tree.root_handle());
-  root_leaf.window_bands.push_back(window.get());
+  target_leaf.window_bands.push_back(window.get());
   windows.push_back(std::move(window));
   // The new window takes focus (Funky parity: creating a window makes it
   // the active one — window_manager.fky's create path).
@@ -185,6 +198,96 @@ PaneNode& WindowManager::leaf_containing(const Window& window) {
   // before erasing) — the last-resort path for a broken invariant says so.
   throw std::logic_error(
       "leaf_containing: no leaf holds the window — tree invariant violated");
+}
+
+// ============================================================================
+// Pane operations (R2 — concept §C.5's sketch surface, WM-routed)
+// ============================================================================
+
+PaneHandle WindowManager::root_handle() const {
+  return pane_tree.root_handle();
+}
+
+PaneHandle WindowManager::split_pane(const PaneHandle& pane,
+                                     split_direction direction) {
+  // The tree does the structural maths (leaf → internal node, bands move to
+  // the first half, fresh second half returned); the WM adds the layout
+  // pass so every rectangle and band geometry is current immediately.
+  const PaneHandle second_half = pane_tree.split_pane(pane, direction);
+  relayout();
+  return second_half;
+}
+
+PaneHandle WindowManager::first_child_handle(const PaneHandle& pane) const {
+  return pane_tree.first_child_handle(pane);
+}
+
+void WindowManager::resize_pane(const PaneHandle& pane, pane_edge edge,
+                                int delta_cells) {
+  // Facing-edge drags move the per-mille share; no-op cases (outer edge,
+  // cross axis, internal pane, root leaf) change nothing — relayout is
+  // harmless either way and keeps the rule one visible line.
+  pane_tree.resize_pane(pane, edge, delta_cells);
+  relayout();
+}
+
+void WindowManager::close_pane(const PaneHandle& pane) {
+  PaneNode& node =
+      pane_tree.node_at(pane);  // stale/null → throw (guard precedent)
+  if (node.pane_identity() == pane_tree.root_handle().pane_identity()) {
+    // WM policy: the root pane is permanent — the tree's own root-close
+    // path (promote-or-empty) stays internal. Close the root's windows
+    // instead; a tree that still needs restructuring keeps at least its
+    // root leaf for future creations.
+    throw std::invalid_argument(
+        "close_pane: the root pane is permanent — close its windows instead");
+  }
+
+  // The dying part: a leaf closes itself; an internal node dissolves into
+  // its FIRST child, so the SECOND half is what dies with it. Detach those
+  // bands first (tree order) — the WM policy: closing a pane never
+  // destroys windows (the tree's bare close_pane would throw on a leaf
+  // with bands and silently drop an internal node's second half).
+  std::vector<Window*> reabsorbed;
+  if (node.is_leaf()) {
+    detach_subtree_bands(node, reabsorbed);
+  } else {
+    detach_subtree_bands(*node.second_child, reabsorbed);
+  }
+
+  // The tree splices the survivor up over the closed node's region and
+  // returns its handle (non-null for every non-root close). The reabsorbed
+  // bands land in the successor subtree's leftmost leaf, appended after
+  // whatever it already holds.
+  const PaneHandle successor = pane_tree.close_pane(pane);
+  PaneNode& successor_node = pane_tree.node_at(successor);
+  std::vector<Window*>& target_bands =
+      first_leaf_of(successor_node).window_bands;
+  target_bands.insert(target_bands.end(), reabsorbed.begin(), reabsorbed.end());
+  relayout();
+}
+
+void WindowManager::detach_subtree_bands(PaneNode& node,
+                                         std::vector<Window*>& out) {
+  if (node.is_leaf()) {
+    for (Window* band : node.window_bands) {
+      out.push_back(band);
+    }
+    node.window_bands.clear();
+    return;
+  }
+  detach_subtree_bands(*node.first_child, out);
+  detach_subtree_bands(*node.second_child, out);
+}
+
+PaneNode& WindowManager::first_leaf_of(PaneNode& node) {
+  // Leftmost descent: first child before second at every level — the same
+  // reading order collect_leaves walks, so "first leaf" means what it says.
+  PaneNode* current = &node;
+  while (!current->is_leaf()) {
+    current = current->first_child.get();
+  }
+  return *current;
 }
 
 // ============================================================================

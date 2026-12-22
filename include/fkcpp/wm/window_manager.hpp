@@ -45,6 +45,15 @@ class WindowManager {
   // about a window is ever copied, §C.4).
   Window& create_window(const std::string& title);
 
+  // Create a window inside a SPECIFIC leaf pane (the handle must resolve
+  // in this manager's tree; internal panes and stale handles throw — the
+  // ownership-guard precedent). This is the pane-placement path: split the
+  // screen, then put windows where you want them. Everything else about
+  // creation matches create_window (focus, eager relayout, whole-canvas
+  // clean slate).
+  Window& create_window_in_pane(const PaneHandle& pane,
+                                const std::string& title);
+
   // Close a window and free it. Closing the focused window moves focus to
   // its successor (wrapping to the first), or to no window when the last
   // one closes. The reference passed in must be a live window of this
@@ -65,6 +74,45 @@ class WindowManager {
   // writes lack. Foreign windows throw (ownership-guard precedent).
   void shrink(Window& window);
   void enlarge(Window& window);
+
+  // Pane operations (R2 — concept §C.5's sketch surface, routed through
+  // the manager; the tree does the structural maths, the WM owns the
+  // layout pass and the window-membership invariants).
+  //
+  // root_handle: the tree's entry handle — the initial single leaf (Funky's
+  // flat stack IS this degenerate tree). The handle stays valid across
+  // splits of CHILDREN; splitting the root turns it into the container.
+  PaneHandle root_handle() const;
+
+  // split divides a LEAF into two halves along the axis (equal shares by
+  // default); the leaf's windows stay in the FIRST half, and the returned
+  // handle addresses the fresh second half — create windows there with
+  // create_window_in_pane. Splitting an internal pane or passing a stale
+  // handle throws. Eager relayout: every rectangle re-derives immediately.
+  PaneHandle split_pane(const PaneHandle& pane, split_direction direction);
+
+  // The first child's handle — the half of a split that KEEPING the
+  // container handle does not address (the container handle stays valid and
+  // addresses the split itself). Needed to resize/close the first half.
+  // Only internal panes have children; stale handles throw.
+  PaneHandle first_child_handle(const PaneHandle& pane) const;
+
+  // resize drags a leaf's FACING divider by delta cells (positive grows
+  // the pane along that edge's axis). Per-mille shares absorb the move —
+  // both halves keep at least one cell. Outer-edge, cross-axis and internal
+  // drags are no-ops (the tree's rule; nothing to move against). Stale
+  // handles throw. Eager relayout.
+  void resize_pane(const PaneHandle& pane, pane_edge edge, int delta_cells);
+
+  // close removes a pane WITHOUT destroying windows — the WM policy over
+  // the tree's bare structure: every band in the closed subtree is
+  // reabsorbed into the first leaf of the successor subtree (tree order),
+  // so no window is ever lost by closing a pane. The ROOT pane is
+  // permanent at WM level (close its windows instead — the tree's own
+  // root-close path stays internal); stale handles throw. Closing the last
+  // leaf's split promotes the survivor over the whole region, exactly as
+  // the tree splices it. Eager relayout.
+  void close_pane(const PaneHandle& pane);
 
   // Focus cycling (§C.4: exactly one focused window). With no windows, all
   // focus calls are inert and focused_window() returns nullptr.
@@ -109,6 +157,16 @@ class WindowManager {
   // moves whole band lists, close_window scrubs before erasing.
   PaneNode& leaf_containing(const Window& window);
 
+  // Detach every band of a subtree's leaves into `out` (tree order —
+  // collect_leaves' reading order) and clear the leaves: the dying half's
+  // windows, ready for reabsorption into the successor.
+  void detach_subtree_bands(PaneNode& node, std::vector<Window*>& out);
+
+  // The subtree's leftmost leaf (first child before second at every level —
+  // the same reading order collect_leaves uses): close_pane's
+  // reabsorption target.
+  PaneNode& first_leaf_of(PaneNode& node);
+
   // Derive every pane rectangle from the current terminal bounds and lay
   // out each leaf's window bands (C3c — the tree replaces the C1a'
   // full-screen placeholder). Called after every structural change so
@@ -152,10 +210,11 @@ class WindowManager {
   std::vector<std::unique_ptr<Window>> windows;
   Window* focused = nullptr;
 
-  // The split layout tree (concept §C.5). v1 wiring keeps every window in
-  // the root leaf's band stack — Funky's flat stack IS this degenerate
-  // single-leaf tree; the WM's pane operations (split/resize/close exposed
-  // to apps) are a separate step after C3c.
+  // The split layout tree (concept §C.5). Windows live in leaf band
+  // stacks: create_window joins the root leaf, create_window_in_pane places
+  // them explicitly, close_window scrubs, and the pane operations re-flow
+  // whole band lists (Funky's flat stack IS the degenerate single-leaf
+  // tree — v1 starts there and apps split from there).
   PaneTree pane_tree;
 
   // The terminal bounds the tree was last laid out for — relayout() keeps
