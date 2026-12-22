@@ -1256,6 +1256,123 @@ void test_pane_operations() {
         "an explicit placement into the promoted leaf works after the close");
 }
 
+// ---------------------------------------------------------------------------
+// C4a — the R6 chrome bands: message line (bottom) + status (top row).
+// Geometry insets, painting, stacking, id semantics, deterministic expiry.
+// ---------------------------------------------------------------------------
+void test_message_line_and_status() {
+  fkcpp::term::Terminal terminal;
+  terminal.resize(20, 10);
+  fkcpp::wm::WindowManager windows(terminal);
+
+  fkcpp::wm::Window &window = windows.create_window("W");
+  check(window.height == 10 && window.y == 0,
+        "the baseline: no chrome, the window fills the canvas");
+
+  // The default message occupies the bottom band alone (calc_message_
+  // height's fallback): one line carves the window to nine rows.
+  windows.set_default_message("ready");
+  check(window.height == 9 && window.y == 0,
+        "a default message carves one row off the window region");
+  windows.update();
+  check(terminal.get_cell(0, 9).character == U'r',
+        "the default message paints at the band's first row");
+
+  // Multi-line text: heights are line counts.
+  windows.set_default_message("alpha\nbeta");
+  check(window.height == 8, "a two-line default carves two rows");
+  windows.update();
+  check(terminal.get_cell(0, 8).character == U'a' &&
+            terminal.get_cell(0, 9).character == U'b',
+        "the lines stack from the band's top");
+
+  // Shown messages REPLACE the default's band entirely — their heights
+  // SUM (two one-liners = two rows; the default is not drawn alongside).
+  windows.show_message(1, 60, "one");
+  windows.show_message(2, 60, "two");
+  check(window.height == 8, "shown messages carry the band while any exist");
+  windows.update();
+  check(terminal.get_cell(0, 8).character == U'o' &&
+            terminal.get_cell(0, 9).character == U't',
+        "messages stack top-to-bottom inside the band");
+
+  // A multi-line message adds its line count to the sum.
+  windows.show_message(3, 60, "x\ny\nz");
+  check(window.height == 5, "the band is the SUM of message heights");
+  windows.update();
+  check(terminal.get_cell(0, 5).character == U'o' &&
+            terminal.get_cell(0, 7).character == U'x' &&
+            terminal.get_cell(0, 9).character == U'z',
+        "the three-line message occupies the band's bottom rows");
+
+  // Re-showing a known id REPLACES its entry — Funky's filter-first +
+  // push means the message re-enters at the END of the stack (its old
+  // row re-tightens with the next message; nothing stale survives, the
+  // rows are cleared before they are drawn).
+  windows.show_message(1, 60, "o");
+  windows.update();
+  check(terminal.get_cell(0, 9).character == U'o' &&
+            terminal.get_cell(0, 5).character == U't',
+        "the replaced message re-enters at the stack's end (Funky order)");
+  check(terminal.get_cell(1, 5).character == U'w' &&
+            terminal.get_cell(2, 5).character == U'o',
+        "the vacated row re-tightens with the next message");
+
+  // Removal frees the rows; an unknown id is a silent no-op. The stack
+  // re-tightens from the band's top; rows that leave the band keep their
+  // cells (the WM clears what it paints, nothing else — Funky parity).
+  windows.remove_message(2);
+  windows.remove_message(99);
+  check(window.height == 6, "removing a message gives its rows back");
+  windows.update();
+  check(terminal.get_cell(0, 6).character == U'x' &&
+            terminal.get_cell(0, 9).character == U'o',
+        "the stack re-tightens from the band's top after the removal");
+  check(terminal.get_cell(0, 5).character == U't',
+        "rows freed by a removal keep their cells until painted over");
+
+  // An empty text is a removal, not a blank message.
+  windows.show_message(1, 60, "");
+  check(window.height == 7, "showing an empty text removes the entry");
+
+  // Expiry is deterministic at timeout zero: the entry's instant is not
+  // strictly after the update's clock reading, so update() drops it and
+  // re-derives — no sleeping involved.
+  windows.remove_message(3);
+  windows.set_default_message("");
+  check(window.height == 10, "clearing the default restores the full region");
+  windows.show_message(7, 0, "gone-at-once");
+  windows.update();
+  check(window.height == 10,
+        "a timeout-zero message expires on the next update (band restored)");
+  // Rows keep their cells from the LAST painted pass: the 'o' here is
+  // msg1's text, painted at the band's bottom by an earlier update — the
+  // WM never clears rows that left a band (Funky draws what exists). From
+  // C8 the widget overwrites its band; v1 windows own empty canvas.
+  check(terminal.get_cell(0, 9).character == U'o',
+        "rows freed by expiry keep their cells until something paints them");
+
+  // The status band: top row, right-aligned, BLACK on VERY_LIGHT_GREY —
+  // and its row carves the window region down by one (first_y parity).
+  windows.set_status("READY");
+  check(window.y == 1 && window.height == 9,
+        "the status row offsets the window stack (Funky's first_y)");
+  windows.update();
+  const fkcpp::term::Cell &status_cell = terminal.get_cell(15, 0);
+  check(status_cell.character == U'R',
+        "the status right-aligns (20 - 5 = column 15)");
+  check(status_cell.bg_color == 0xE0E0E0u && status_cell.fg_color == 0u,
+        "the status band is BLACK on VERY_LIGHT_GREY (Funky parity)");
+
+  // Clearing the status restores the window to the full height.
+  windows.set_status("");
+  check(window.y == 0 && window.height == 10,
+        "clearing the status removes the top inset");
+  windows.update();
+  check(terminal.get_cell(0, 0).character == U'W',
+        "the title bar returns to row 0 after the clear");
+}
+
 }  // namespace
 
 int main() {
@@ -1281,6 +1398,7 @@ int main() {
   test_layout_leaf_bands();
   test_maximized_band_layout();
   test_pane_operations();
+  test_message_line_and_status();
 
   if (failures == 0) {
     std::cout << "\nall wm window-core tests passed\n";

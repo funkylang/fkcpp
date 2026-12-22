@@ -1,7 +1,9 @@
 #pragma once
 
+#include <chrono>  // steady_clock — message expiry (R6)
 #include <cstdint>
 #include <memory>
+#include <optional>  // defined-or-clear state (default_message, status)
 #include <string>
 #include <vector>
 
@@ -114,6 +116,27 @@ class WindowManager {
   // the tree splices it. Eager relayout.
   void close_pane(const PaneHandle& pane);
 
+  // Message line + status (R6 — concept §6.5; Funky's set_status /
+  // set_default_message / show_message / remove_message ported to the
+  // tree). The message line is the BOTTOM band: shown messages stack
+  // top-to-bottom inside it (Funky's draw_messages walk), or — when none
+  // is shown — the default message occupies the band alone. Heights are
+  // LINE counts (text splits on line feeds; defined text is at least one
+  // line), and calc_message_height's accounting holds: messages present →
+  // their heights sum; else the default's height; else nothing. The status
+  // is the TOP band's right-aligned text (BLACK on VERY_LIGHT_GREY, Funky's
+  // draw_status); its row exists exactly when a status is set (the menu
+  // bar joins this condition in C4b). An EMPTY string clears a message or
+  // status — defined-vs-empty collapses to one rule. Message expiry uses
+  // the steady clock inside update() (Funky pulls time from io per event
+  // batch; the WM holds no io — flagged mechanism deviation, the semantics
+  // "expires timeout seconds after showing" preserved and strengthened:
+  // expiry no longer depends on events arriving).
+  void set_default_message(const std::string& text);
+  void show_message(int id, int timeout_seconds, const std::string& text);
+  void remove_message(int id);
+  void set_status(const std::string& status);
+
   // Focus cycling (§C.4: exactly one focused window). With no windows, all
   // focus calls are inert and focused_window() returns nullptr.
   void focus_next_window();
@@ -166,6 +189,35 @@ class WindowManager {
   // the same reading order collect_leaves uses): close_pane's
   // reabsorption target.
   PaneNode& first_leaf_of(PaneNode& node);
+
+  // R6 chrome helpers (§6.5). message_height is calc_message_height's
+  // accounting: shown messages' heights sum; else the default's; else 0.
+  // message_line_count splits on line feeds (defined text >= 1 line).
+  // remove_outdated_messages drops expired entries (steady clock) and
+  // reports whether the list changed — a change re-derives the layout.
+  int message_height() const;
+  static int message_line_count(const std::string& text);
+  bool remove_outdated_messages();
+  void paint_messages() const;
+  void paint_message_lines(const std::string& text, int first_row) const;
+  void paint_status() const;
+
+  // One shown message: identity, expiry instant, and its (multi-line)
+  // text. show_message with a known id REPLACES the entry (Funky filters
+  // the old one first); the list keeps insertion order — the draw walk's
+  // stacking order.
+  struct shown_message {
+    int id = 0;
+    std::chrono::steady_clock::time_point expiry;
+    std::string text;
+  };
+
+  // A message or status is DEFINED exactly when its string is non-empty —
+  // the empty-string-means-clear rule collapses Funky's defined/undefined
+  // screen distinction into one visible condition.
+  std::optional<std::string> default_message;
+  std::vector<shown_message> messages;
+  std::optional<std::string> status;
 
   // Derive every pane rectangle from the current terminal bounds and lay
   // out each leaf's window bands (C3c — the tree replaces the C1a'
@@ -235,6 +287,12 @@ class WindowManager {
   // doctrine: the raw values carry no meaning to a reader.
   static constexpr uint32_t TITLE_BAR_FOCUSED_COLOUR = 0x00C0C0;
   static constexpr uint32_t TITLE_BAR_UNFOCUSED_COLOUR = 0x70A0A0;
+
+  // Status-band background — Funky parity (basic/io/colours.fky:65,
+  // VERY_LIGHT_GREY '@0xe0e0e0;'). WM-private until a second consumer
+  // appears (the title-bar colours' precedent); promote to term's palette
+  // then.
+  static constexpr uint32_t STATUS_BAND_COLOUR = 0xE0E0E0;
 };
 
 }  // namespace fkcpp::wm

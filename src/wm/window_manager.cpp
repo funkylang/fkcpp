@@ -1,6 +1,7 @@
 #include <fkcpp/wm/window_manager.hpp>
 
-#include <algorithm>  // std::find_if / std::any_of / std::min / std::max
+#include <algorithm>  // std::find_if / std::any_of / std::min / std::max / std::count
+#include <chrono>     // steady_clock — message expiry (R6)
 #include <cstddef>    // std::size_t
 #include <iterator>   // std::next / std::prev / std::distance
 #include <stdexcept>  // std::invalid_argument
@@ -288,6 +289,160 @@ PaneNode& WindowManager::first_leaf_of(PaneNode& node) {
     current = current->first_child.get();
   }
   return *current;
+}
+
+// ============================================================================
+// Message line + status (R6 — concept §6.5; Funky's accounting ported)
+// ============================================================================
+
+void WindowManager::set_default_message(const std::string& text) {
+  if (text.empty()) {
+    default_message.reset();  // empty clears — the one defined-rule
+  } else {
+    default_message = text;
+  }
+  relayout();  // the bottom band's height may have changed
+}
+
+void WindowManager::show_message(int id, int timeout_seconds,
+                                 const std::string& text) {
+  if (text.empty()) {
+    remove_message(id);  // an empty text is a removal, not a blank message
+    return;
+  }
+  // Funky's replace-first (show_message's filter step): a known id drops
+  // its old entry before the new one is pushed.
+  std::erase_if(messages, [id](const shown_message& message) {
+    return message.id == id;
+  });
+  messages.push_back(shown_message{
+      id,
+      std::chrono::steady_clock::now() + std::chrono::seconds(timeout_seconds),
+      text});
+  relayout();
+}
+
+void WindowManager::remove_message(int id) {
+  const std::size_t count_before = messages.size();
+  std::erase_if(messages, [id](const shown_message& message) {
+    return message.id == id;
+  });
+  if (messages.size() != count_before) {
+    relayout();
+  }
+  // Nothing removed: Funky's remove_message returns the wm unchanged —
+  // a silent no-op, not an error.
+}
+
+void WindowManager::set_status(const std::string& status_text) {
+  if (status_text.empty()) {
+    status.reset();  // empty clears — the one defined-rule
+  } else {
+    status = status_text;
+  }
+  relayout();  // the top band's row appears or disappears
+}
+
+int WindowManager::message_height() const {
+  // calc_message_height parity (window_manager.fky:1115-1126): messages
+  // present → their heights SUM; else the default's height; else nothing.
+  if (!messages.empty()) {
+    int total = 0;
+    for (const shown_message& message : messages) {
+      total += message_line_count(message.text);
+    }
+    return total;
+  }
+  if (default_message.has_value()) {
+    return message_line_count(*default_message);
+  }
+  return 0;
+}
+
+int WindowManager::message_line_count(const std::string& text) {
+  // Defined text is at least one line; a trailing feed opens a final empty
+  // line (the screen-copy semantics Funky's heights carry). Callers only
+  // pass defined (non-empty) text — the empty rule lives at the API edge.
+  return 1 + static_cast<int>(std::count(text.begin(), text.end(), '\n'));
+}
+
+bool WindowManager::remove_outdated_messages() {
+  // Expiry semantics, Funky's remove_outdated_messages (window_manager.
+  // fky:2744-2760): an entry survives while its expiry is STRICTLY AFTER
+  // the current time — timeout 0 expires at once, deterministically. The
+  // clock is the steady one (the WM holds no io to pull time from); a
+  // removal re-derives the layout's bottom band.
+  const auto now = std::chrono::steady_clock::now();
+  const std::size_t count_before = messages.size();
+  std::erase_if(messages, [now](const shown_message& message) {
+    return !(message.expiry > now);
+  });
+  return messages.size() != count_before;
+}
+
+void WindowManager::paint_messages() const {
+  // Bottom band, Funky's draw_messages walk (window_manager.fky:776-803):
+  // shown messages stack top-to-bottom from the band's first row; with
+  // none shown, the default message occupies the band alone. Each line is
+  // cleared before it is drawn so a shorter successor leaves no stale
+  // cells of a longer one. v1 has no per-message colours (Funky's screens
+  // carry their own) — the clean-slate defaults serve until widgets make
+  // styled content a reality.
+  const int height = message_height();
+  if (height <= 0) {
+    return;  // no band: nothing to paint, nothing to clear
+  }
+  terminal.set_fg_color(term::DEFAULT_FG_COLOR);
+  terminal.set_bg_color(term::DEFAULT_BG_COLOR);
+  terminal.clear_text_attributes();
+
+  int y = terminal.height - height;  // 0-based first row of the band
+  for (const shown_message& message : messages) {
+    paint_message_lines(message.text, y);
+    y += message_line_count(message.text);
+  }
+  if (messages.empty() && default_message.has_value()) {
+    paint_message_lines(*default_message, y);
+  }
+}
+
+void WindowManager::paint_message_lines(const std::string& text,
+                                        int first_row) const {
+  // One line-feed-separated block starting at first_row; the CALLER owns
+  // the walking variable (it advances by the block's height for the next
+  // one — Funky's draw_messages y += h walk).
+  int y = first_row;
+  std::size_t line_start = 0;
+  while (true) {
+    const std::size_t feed = text.find('\n', line_start);
+    const std::string line =
+        text.substr(line_start, feed == std::string::npos ? std::string::npos
+                                                          : feed - line_start);
+    terminal.clear_region(0, y, terminal.width, 1);
+    terminal.draw_text(0, y, line);
+    if (feed == std::string::npos) {
+      return;
+    }
+    line_start = feed + 1;
+    ++y;
+  }
+}
+
+void WindowManager::paint_status() const {
+  // Top band, Funky's draw_status (window_manager.fky:813-820): the text
+  // right-aligns on row 0 in BLACK over VERY_LIGHT_GREY; the row is
+  // cleared first so a shorter status leaves no stale cells. C4b adds the
+  // menu labels to this row — the clear stays shared.
+  if (!status.has_value()) {
+    return;
+  }
+  terminal.set_bg_color(STATUS_BAND_COLOUR);
+  terminal.set_fg_color(term::BLACK);
+  terminal.clear_text_attributes();
+  terminal.clear_region(0, 0, terminal.width, 1);
+  const int text_x =
+      std::max(0, terminal.width - static_cast<int>(status->size()));
+  terminal.draw_text(text_x, 0, *status);
 }
 
 // ============================================================================
@@ -589,11 +744,21 @@ void WindowManager::check_contents() {
 }
 
 std::string WindowManager::update() {
+  // Message expiry runs FIRST (R6): expired entries change the bottom
+  // band's height, so a removal re-derives the layout before anything
+  // else. Funky pulls the clock from io per event batch (handle_events'
+  // set_time); the WM holds no io (§C.2), so the steady clock decides —
+  // flagged mechanism deviation, semantics preserved and strengthened
+  // (expiry no longer waits for events).
+  if (remove_outdated_messages()) {
+    relayout();
+  }
+
   // Resize detection (Funky's update_size parity): the terminal can change
   // size between passes without any WM mutation, so compare the live Canvas
   // bounds against the ones the tree was last laid out for and relayout when
   // they differ. The per-mille shares keep any split proportional across
-  // the new bounds (a later step's concern — v1 is the single-leaf tree).
+  // the new bounds.
   const PaneRect current_bounds{0, 0, terminal.width, terminal.height};
   if (current_bounds.x != root_bounds.x || current_bounds.y != root_bounds.y ||
       current_bounds.width != root_bounds.width ||
@@ -624,6 +789,12 @@ std::string WindowManager::update() {
     }
   }
 
+  // R6 chrome last: the bands are disjoint from the windows by the layout
+  // insets, so order is cosmetic — Funky draws messages and menus/status
+  // after the windows too ($update_everything's tail).
+  paint_status();
+  paint_messages();
+
   // Leave the Canvas in clean-slate drawing state: the title-bar painting
   // used transient colours (BLACK on tint), and widgets like EditWindow
   // render with WHATEVER state is current — leaking the tint into a later
@@ -641,11 +812,23 @@ void WindowManager::relayout() {
   // Derive every rectangle from the live terminal bounds, then lay out each
   // leaf's band stack (C3b's accounting: title rows first, remaining rows
   // distributed evenly, minimized non-focused bands collapsed). root_bounds
-  // records what we laid out for — update()'s resize check compares against
-  // it. Eager on every structural change, so geometry is never stale
-  // between passes.
+  // records the TERMINAL bounds we laid out for — update()'s resize check
+  // compares against them. Eager on every structural change, so geometry is
+  // never stale between passes.
   root_bounds = PaneRect{0, 0, terminal.width, terminal.height};
-  pane_tree.relayout_rectangles(root_bounds);
+
+  // The R6 bands carve the window region out of the terminal: the top row
+  // belongs to the status/menu chrome when either exists (Funky's first_y =
+  // 2 condition; C4b adds menus), the bottom rows to the message line
+  // (calc_message_height). available_height = height - insets, Funky's
+  // arithmetic — the tree only ever sees what is left.
+  const int top_inset = status.has_value() ? 1 : 0;
+  const int bottom_inset = message_height();
+  const int window_height =
+      std::max(0, root_bounds.height - top_inset - bottom_inset);
+  const PaneRect window_region{0, top_inset, root_bounds.width, window_height};
+
+  pane_tree.relayout_rectangles(window_region);
   std::vector<PaneNode*> leaves;
   pane_tree.collect_leaves(leaves);
   for (PaneNode* leaf : leaves) {
