@@ -19,6 +19,7 @@
 #include <iostream>
 #include <stdexcept>  // std::invalid_argument (ownership-guard checks)
 #include <string>
+#include <variant>  // std::get (radio group readback in C5c tests)
 #include <vector>
 
 namespace {
@@ -1778,6 +1779,144 @@ void test_modal_dialog() {
         "the second ESC closes the popup");
 }
 
+// ---------------------------------------------------------------------------
+// C5c-1 — the first interactive widgets: radio-choice groups (Funky's
+// radio_button model). Options are individually focusable; TAB /
+// SHIFT_TABULATOR cycle the focus wrapping at both ends; SPACE selects the
+// focused option with an immediate write (Funky's field write); the
+// focused row inverts the scheme pair; ●/○ markers (flagged emoji
+// substitution). Focus initializes to the first option when a dialog
+// displays, queued dialogs only on their turn.
+// ---------------------------------------------------------------------------
+void test_dialog_radio_widgets() {
+  fkcpp::term::Terminal terminal;
+  terminal.resize(30, 14);
+  fkcpp::wm::WindowManager windows(terminal);
+
+  // Content: a text line + a labelled radio group. Rows: intro (1) + label
+  // (1) + two options = 4 → box = longest+6 × 4+4; the longest painted row
+  // is an option with its marker prefix ("fast" → 2+4=6) → 12 wide, centred
+  // x=(30-12)/2=9, y=(14-8)/2=3; content origin (12, 5).
+  fkcpp::wm::Dialog choice{
+      "Pick",
+      {"intro", fkcpp::wm::radio_choice_group{"mode:", {"fast", "slow"}, -1}}};
+  windows.open_dialog(choice);
+  check(windows.dialog_open(), "a dialog with radio content opens");
+  check(windows.displayed_dialog()->focused_option == 0,
+        "focus initializes to the first option (Funky's create_dialog)");
+
+  windows.update();
+  check(terminal.get_cell(9, 3).character == U'┏' &&
+            terminal.get_cell(20, 10).character == U'┛',
+        "the mixed-content box measures rows + the marker prefix");
+  check(terminal.get_cell(12, 5).character == U'i',
+        "text lines still paint from the content origin");
+  check(terminal.get_cell(12, 6).character == U'm' &&
+            terminal.get_cell(13, 7).character == U'f',
+        "the label row and the option text sit at their rows");
+
+  // Nothing chosen yet: every option carries the hollow marker.
+  check(terminal.get_cell(12, 7).character == U'○' &&
+            terminal.get_cell(12, 8).character == U'○',
+        "with no choice made every option is hollow");
+
+  // Focus emphasis: the focused option's row inverts the scheme pair
+  // (light = BLACK on WHITE → the focused row paints WHITE on BLACK).
+  const fkcpp::term::Cell &focused_row = terminal.get_cell(12, 7);
+  check(focused_row.fg_color == 0xFFFFFFu && focused_row.bg_color == 0x000000u,
+        "the focused option's row inverts the scheme pair");
+  const fkcpp::term::Cell &other_row = terminal.get_cell(12, 8);
+  check(other_row.fg_color == 0x000000u && other_row.bg_color == 0xFFFFFFu,
+        "unfocused rows keep the scheme's plain pair");
+
+  // TAB moves the focus (and the row inversion) to the next option.
+  check(windows.handle_event(term::KeyEvent(term::KC::TABULATOR)),
+        "TAB is consumed by the dialog grab");
+  check(windows.displayed_dialog()->focused_option == 1,
+        "TAB moves the focus to the next option");
+  windows.update();
+  check(terminal.get_cell(12, 8).fg_color == 0xFFFFFFu &&
+            terminal.get_cell(12, 7).fg_color == 0x000000u,
+        "the row inversion follows the focus");
+
+  // The cycle wraps at both ends.
+  windows.handle_event(term::KeyEvent(term::KC::TABULATOR));
+  check(windows.displayed_dialog()->focused_option == 0,
+        "TAB wraps from the last option back to the first");
+  windows.handle_event(term::KeyEvent(term::KC::SHIFT_TABULATOR));
+  check(windows.displayed_dialog()->focused_option == 1,
+        "SHIFT-TAB wraps backwards from the first to the last");
+
+  // SPACE selects the focused option — an immediate write (Funky's field
+  // write): the group's selected_option flips and the marker fills.
+  windows.handle_event(term::KeyEvent(' '));
+  const auto &chosen_group = std::get<fkcpp::wm::radio_choice_group>(
+      windows.displayed_dialog()->content[1]);
+  check(chosen_group.selected_option == 1,
+        "SPACE writes the choice immediately (Funky's field write)");
+  windows.update();
+  check(terminal.get_cell(12, 8).character == U'●' &&
+            terminal.get_cell(12, 7).character == U'○',
+        "the chosen option shows the filled marker, the other stays hollow");
+
+  // A second group: options cycle FLAT across groups in content order,
+  // SPACE writes into the group the focus sits in, and an app-set initial
+  // selection paints filled from the first display.
+  windows.close_dialog();
+  fkcpp::wm::Dialog two_groups{
+      "Two",
+      {fkcpp::wm::radio_choice_group{"speed:", {"fast", "slow"}, -1},
+       fkcpp::wm::radio_choice_group{"color:", {"red", "green", "blue"}, 2}}};
+  windows.open_dialog(two_groups);
+  check(windows.displayed_dialog()->focused_option == 0,
+        "the app-set selection does not move the initial focus");
+  windows.update();
+  // Box: longest option row = "green" 2+5=7 → 13 wide; rows = 2 labels + 5
+  // options = 7 → 11 tall; x=(30-13)/2=8, y=(14-11)/2=1; origin (11, 3).
+  // Rows: speed:(3) fast(4) slow(5) color:(6) red(7) green(8) blue(9).
+  check(terminal.get_cell(11, 9).character == U'●',
+        "the app's preset selection paints filled from the start");
+  // Three TABs from option 0 land on flat index 3 — the second group's
+  // middle option ("green", row 8): options cycle across group borders.
+  for (int tab_count = 0; tab_count < 3; ++tab_count) {
+    windows.handle_event(term::KeyEvent(term::KC::TABULATOR));
+  }
+  check(windows.displayed_dialog()->focused_option == 3,
+        "the focus cycles flat across groups in content order");
+  windows.update();
+  check(terminal.get_cell(11, 8).fg_color == 0xFFFFFFu,
+        "the focused row of the second group inverts too");
+  windows.handle_event(term::KeyEvent(' '));
+  const auto &second_group = std::get<fkcpp::wm::radio_choice_group>(
+      windows.displayed_dialog()->content[1]);
+  check(second_group.selected_option == 1,
+        "SPACE writes into the group the focused option belongs to");
+
+  // Focus initializes when a QUEUED dialog's turn comes — the waiter
+  // starts unfocused and focused only once displayed. (two_groups is
+  // still displayed here, so the open below queues.)
+  fkcpp::wm::Dialog waiter{
+      "Wait", {fkcpp::wm::radio_choice_group{"q:", {"a", "b"}, -1}}};
+  windows.open_dialog(waiter);  // queues behind the displayed two_groups
+  check(windows.queued_dialogs.size() == 1, "the second dialog waits");
+  windows.close_dialog();  // displays the waiter
+  check(windows.displayed_dialog()->focused_option == 0,
+        "the queue-advanced dialog's focus initializes on display");
+
+  // A dialog without options: the focus stays -1 and TAB/SPACE are inert
+  // (no crash, no write) — everything stays swallowed by the grab.
+  windows.close_dialog();
+  windows.open_dialog(fkcpp::wm::Dialog{"Plain", {"just text"}});
+  check(windows.displayed_dialog()->focused_option == -1,
+        "a dialog without options carries no focus");
+  windows.handle_event(term::KeyEvent(term::KC::TABULATOR));
+  windows.handle_event(term::KeyEvent(' '));
+  check(
+      windows.displayed_dialog()->focused_option == -1 && windows.dialog_open(),
+      "TAB and SPACE are inert on an option-less dialog");
+  windows.close_dialog();
+}
+
 }  // namespace
 
 int main() {
@@ -1807,6 +1946,7 @@ int main() {
   test_menu_bar();
   test_colour_schemes();
   test_modal_dialog();
+  test_dialog_radio_widgets();
 
   if (failures == 0) {
     std::cout << "\nall wm window-core tests passed\n";

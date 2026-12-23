@@ -6,6 +6,7 @@
 #include <cstddef>    // std::size_t
 #include <iterator>   // std::next / std::prev / std::distance
 #include <stdexcept>  // std::invalid_argument
+#include <variant>    // std::get_if (dialog content items)
 
 #include <fkcpp/color.hpp>  // BLACK for the title-bar text
 #include <fkcpp/keys.hpp>   // KeyEvent / MouseEvent / KC (routing types)
@@ -658,6 +659,63 @@ void WindowManager::cycle_colour_scheme() {
 // Modal dialog (§6.8 — Funky's dialog_of single slot, scheme-painted)
 // ============================================================================
 
+namespace {
+
+// The radio option marker pair — Funky's 🔴/⭕ (filled vs hollow circle,
+// widgets.fky's radio_button create_screen) in single-cell BMP circles:
+// ● U+25CF when selected, ○ U+25CB otherwise. FLAGGED deviation: the
+// emoji give way to narrow circles that fit monospace cell geometry; the
+// filled/hollow semantics carry over exactly.
+constexpr char32_t RADIO_SELECTED_MARKER = U'●';
+constexpr char32_t RADIO_UNSELECTED_MARKER = U'○';
+
+// One option's painted row: marker + space prefix + text. The geometry
+// counts the 2-cell prefix (byte-measured like all dialog text — the v1
+// width measurement limitation, shared).
+int radio_option_row_width(const std::string& option) {
+  return 2 + static_cast<int>(option.size());
+}
+
+// All radio options across the content in content order — the flat space
+// the focus cycles through (radio options are the only focusable widgets
+// so far; text lines and labels are not widgets).
+int radio_option_count(const Dialog& dialog_content) {
+  int option_count = 0;
+  for (const dialog_item& item : dialog_content.content) {
+    const radio_choice_group* group = std::get_if<radio_choice_group>(&item);
+    if (group != nullptr) {
+      option_count += static_cast<int>(group->options.size());
+    }
+  }
+  return option_count;
+}
+
+// Write the choice at a flat option index — Funky's immediate field write
+// (field_of(self) & current_dialog_data value_of(self) on SPACE/click).
+// An out-of-range index throws (the ownership-guard shape); callers pass
+// only indices the cycling machinery produced.
+void select_flat_radio_option(Dialog& dialog_content, int flat_option) {
+  int seen_options = 0;
+  for (dialog_item& item : dialog_content.content) {
+    radio_choice_group* group = std::get_if<radio_choice_group>(&item);
+    if (group == nullptr) {
+      continue;
+    }
+    for (std::size_t option_index = 0; option_index < group->options.size();
+         ++option_index) {
+      if (seen_options == flat_option) {
+        group->selected_option = static_cast<int>(option_index);
+        return;
+      }
+      ++seen_options;
+    }
+  }
+  throw std::invalid_argument(
+      "select_focused_dialog_option: focused option index out of range");
+}
+
+}  // namespace
+
 void WindowManager::open_dialog(Dialog new_dialog) {
   // Michael's queue rule (2026-12-21): ONE dialog displays at a time — an
   // open_dialog while another is displayed does not replace it (Funky's
@@ -668,7 +726,7 @@ void WindowManager::open_dialog(Dialog new_dialog) {
     queued_dialogs.push_back(std::move(new_dialog));
     return;
   }
-  dialog = std::move(new_dialog);
+  display_new_dialog(std::move(new_dialog));
 }
 
 void WindowManager::close_dialog() {
@@ -678,23 +736,79 @@ void WindowManager::close_dialog() {
   // an empty queue closing none open stays inert (Funky's guard shape).
   dialog.reset();
   if (!queued_dialogs.empty()) {
-    dialog = std::move(queued_dialogs.front());
+    display_new_dialog(std::move(queued_dialogs.front()));
     queued_dialogs.pop_front();
   }
 }
 
+void WindowManager::display_new_dialog(Dialog displayed) {
+  // The single path into the display slot: Funky's create_dialog focuses
+  // the first focusable widget — for us the first radio option, or -1
+  // when the content holds none. Every dialog entering the slot (opened
+  // fresh or advanced from the queue) passes here, so focus is never
+  // stale and queued dialogs start unfocused until their turn.
+  displayed.focused_option = radio_option_count(displayed) > 0 ? 0 : -1;
+  dialog = std::move(displayed);
+}
+
+void WindowManager::move_dialog_focus(int step) {
+  // TAB/SHIFT-TAB cycling (Funky's handle_key_press dialog branch walks
+  // the content's rectangles skipping non-focusable widgets; with radio
+  // options the only focusables, every option is a stop). The cycle wraps
+  // at both ends; content without options leaves the focus untouched.
+  const int option_count = radio_option_count(*dialog);
+  if (option_count == 0) {
+    return;
+  }
+  const int wrapped =
+      ((dialog->focused_option + step) % option_count + option_count) %
+      option_count;
+  dialog->focused_option = wrapped;
+}
+
+void WindowManager::select_focused_dialog_option() {
+  // SPACE (or a click, once C6's hit-testing lands): the focused option's
+  // index writes into its group immediately — Funky's field write on the
+  // radio_button's ' ' handler. Called from the grab branch, which only
+  // runs with a dialog displayed; no focus (content without options) means
+  // no write.
+  if (dialog->focused_option < 0) {
+    return;
+  }
+  select_flat_radio_option(*dialog, dialog->focused_option);
+}
+
 PaneRect WindowManager::dialog_rect(const Dialog& dialog_content) const {
   // Funky's layout_dialog: width = content + 6, height = content + 4,
-  // centred on the manager. v1's content is text lines: longest line + 6
-  // columns, line count + 4 rows. Integer division like the reference
-  // (Funky's .div.), so an odd remainder leans left/up by one cell —
-  // the same lean Funky's centring gives.
+  // centred on the manager. The content is now mixed — text lines and
+  // radio groups — so every item contributes ROWS (a text line is one; a
+  // group its label's row when it has one, plus one per option) and the
+  // longest painted row sets the width (option rows carry the marker
+  // prefix). Integer division like the reference (Funky's .div.), so an
+  // odd remainder leans left/up by one cell — the same lean Funky's
+  // centring gives.
   int longest_line = 0;
-  for (const std::string& line : dialog_content.lines) {
-    longest_line = std::max(longest_line, static_cast<int>(line.size()));
+  int row_count = 0;
+  for (const dialog_item& item : dialog_content.content) {
+    const radio_choice_group* group = std::get_if<radio_choice_group>(&item);
+    if (group != nullptr) {
+      if (!group->label.empty()) {
+        longest_line =
+            std::max(longest_line, static_cast<int>(group->label.size()));
+        ++row_count;
+      }
+      for (const std::string& option : group->options) {
+        longest_line = std::max(longest_line, radio_option_row_width(option));
+        ++row_count;
+      }
+    } else {
+      const std::string& line = std::get<std::string>(item);
+      longest_line = std::max(longest_line, static_cast<int>(line.size()));
+      ++row_count;
+    }
   }
   const int box_width = longest_line + 6;
-  const int box_height = static_cast<int>(dialog_content.lines.size()) + 4;
+  const int box_height = row_count + 4;
   const int x = (terminal.width - box_width) / 2;
   const int y = (terminal.height - box_height) / 2;
   return PaneRect{x, y, box_width, box_height};
@@ -748,11 +862,52 @@ void WindowManager::paint_dialog() const {
     terminal.draw_text(title_x, box.y, dialog->title);
   }
 
-  // The lines at Funky's content origin (+3 columns, +2 rows from the
-  // box's top-left), each in the scheme's text colour.
-  for (std::size_t i = 0; i < dialog->lines.size(); ++i) {
-    terminal.draw_text(box.x + 3, box.y + 2 + static_cast<int>(i),
-                       dialog->lines[i]);
+  // The content walk from Funky's origin (+3 columns, +2 rows): text
+  // lines draw as-is; a radio group paints its label row (when present)
+  // and one marked row per option — ●/○ prefix per the marker pair above.
+  // The FOCUSED option's row inverts the scheme's pair: Funky lightens
+  // the widget's clear colour there (a 3:1 mix toward white/black on the
+  // focused radio_button's screen); with no lighten helper in fkcpp yet,
+  // scheme inversion carries the emphasis (flagged deviation).
+  int content_row = box.y + 2;
+  // The running flat-focus offset of the group being painted: every
+  // option of earlier groups precedes this one's in the TAB cycle.
+  int options_before_this_group = 0;
+  for (const dialog_item& item : dialog->content) {
+    const radio_choice_group* group = std::get_if<radio_choice_group>(&item);
+    if (group == nullptr) {
+      terminal.draw_text(box.x + 3, content_row, std::get<std::string>(item));
+      ++content_row;
+      continue;
+    }
+    if (!group->label.empty()) {
+      terminal.draw_text(box.x + 3, content_row, group->label);
+      ++content_row;
+    }
+    for (std::size_t option_index = 0; option_index < group->options.size();
+         ++option_index) {
+      const int flat_option =
+          options_before_this_group + static_cast<int>(option_index);
+      const bool is_focused = dialog->focused_option == flat_option;
+      if (is_focused) {
+        terminal.set_bg_color(scheme.text_colour);
+        terminal.set_fg_color(scheme.background_colour);
+        terminal.clear_region(box.x + 1, content_row, box.width - 2, 1);
+      }
+      const bool is_selected =
+          group->selected_option == static_cast<int>(option_index);
+      terminal.draw_text(
+          box.x + 3, content_row,
+          std::u32string(1, is_selected ? RADIO_SELECTED_MARKER
+                                        : RADIO_UNSELECTED_MARKER));
+      terminal.draw_text(box.x + 4, content_row, group->options[option_index]);
+      if (is_focused) {
+        terminal.set_bg_color(scheme.background_colour);
+        terminal.set_fg_color(scheme.text_colour);
+      }
+      ++content_row;
+    }
+    options_before_this_group += static_cast<int>(group->options.size());
   }
 }
 
@@ -847,6 +1002,22 @@ bool WindowManager::handle_event(const io::event& event) {
       if (key->code == term::KC::ESCAPE) {
         close_dialog();  // §6.8's ruling (Funky closes via widget actions,
                          // which arrive with the dialog widget set)
+        return true;
+      }
+      // C5c widget keys (Funky's dialog branch of handle_key_press): TAB /
+      // SHIFT_TABULATOR cycle the focus through the radio options, SPACE
+      // selects the focused one. Everything else stays swallowed — the
+      // modal grab below.
+      if (key->code == term::KC::TABULATOR) {
+        move_dialog_focus(+1);
+        return true;
+      }
+      if (key->code == term::KC::SHIFT_TABULATOR) {
+        move_dialog_focus(-1);
+        return true;
+      }
+      if (key->is_printable() && key->code == ' ') {
+        select_focused_dialog_option();
         return true;
       }
       return true;  // swallowed — modal input grab

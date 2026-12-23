@@ -200,17 +200,33 @@ class WindowManager {
   // closing the current one (ESC or close_dialog) immediately displays the
   // next queued dialog. A queued dialog receives no input before its turn.
   // The dialog floats above everything, painted from the CURRENT COLOUR
-  // SCHEME (§6.8's ruling: ESC closes — Funky itself closes via widget
-  // actions, which arrive with the widget set); while one is open every
-  // other key and mouse event is swallowed as dialog business, navigation
-  // and menus stay inert underneath. close_dialog() advances the queue;
-  // with none open and none queued it is inert (Funky's guard shape).
+  // SCHEME (§6.8's ruling: ESC closes); while one is open every other key
+  // and mouse event is swallowed as dialog business, navigation and menus
+  // stay inert underneath. close_dialog() advances the queue; with none
+  // open and none queued it is inert (Funky's guard shape).
+  //
+  // C5c adds the first interactive widgets: radio-choice groups whose
+  // options are individually focusable (Funky's radio_button model). TAB /
+  // SHIFT_TABULATOR cycle the focus through all options, wrapping at both
+  // ends; SPACE selects the focused option — the choice writes into the
+  // group IMMEDIATELY (Funky's field write). Focus initializes to the
+  // first option when a dialog displays (Funky: create_dialog focuses the
+  // first focusable widget). Mouse-click selection and push buttons ride
+  // with the next increment.
   void open_dialog(Dialog dialog);
   void close_dialog();
   bool dialog_open() const { return dialog.has_value(); }
   // Queued-but-undisplayed dialogs, in display order (public data — apps
   // may inspect the wait; rare enough that no accessor ceremony is owed).
   std::deque<Dialog> queued_dialogs;
+
+  // The DISPLAYED dialog, or nullptr when none (C5c): the live content
+  // vessel — apps read widget state (radio selections, the focus) from it
+  // while a dialog is open. Queued dialogs are not visible here until
+  // their turn displays.
+  const Dialog* displayed_dialog() const {
+    return dialog.has_value() ? &*dialog : nullptr;
+  }
 
   // Focus cycling (§C.4: exactly one focused window). With no windows, all
   // focus calls are inert and focused_window() returns nullptr.
@@ -290,12 +306,34 @@ class WindowManager {
   // The modal dialog (Funky's $draw_dialog sequence): the box clears in
   // the scheme's background, the thick border draws around it, the title
   // centres ON the top border row (overwriting border cells — Funky's
-  // commented-out clear kept: no gap), lines follow at the content origin
-  // in the scheme's text colour. The shadow strip stays deferred with the
-  // menu popup's (no darken helper yet). Geometry is Funky's layout_dialog
-  // centring: longest line + 6 by line count + 4, centred on the terminal.
+  // commented-out clear kept: no gap), and the content walks from the
+  // origin at (+3 columns, +2 rows): text lines draw as-is; radio groups
+  // paint their label row (when present) and one row per option marked
+  // with Funky's filled/hollow circle pair. The focused option's row
+  // inverts the scheme's pair — Funky emphasizes focus by lightening the
+  // widget's clear colour there (a mix toward white/black); with no
+  // darken/lighten helper in fkcpp yet, scheme-inversion is the emphasis
+  // (flagged deviation). The shadow strip stays deferred with the menu
+  // popup's (no darken helper yet). Geometry is Funky's layout_dialog
+  // centring: longest line + 6 by ROW count + 4, centred on the terminal.
   void paint_dialog() const;
   PaneRect dialog_rect(const Dialog& dialog_content) const;
+
+  // The C5c widget key machinery (Funky's dialog branch of
+  // window_manager.fky handle_key_press): TAB/SHIFT_TABULATOR move the
+  // focus through every radio option in content order, wrapping at both
+  // ends (the only focusable widgets so far — text lines and labels are
+  // not widgets); SPACE selects the focused option, writing its index
+  // into the group immediately (Funky's field write). Both are no-ops
+  // when the content holds no options. Everything else stays swallowed
+  // by the modal grab.
+  void move_dialog_focus(int step);
+  void select_focused_dialog_option();
+
+  // Put a dialog into the display slot with its focus initialized (the
+  // single path open_dialog and close_dialog's queue-advance share —
+  // Funky's create_dialog focusing the first focusable widget).
+  void display_new_dialog(Dialog displayed);
 
   // The closed-rectangle thick border both overlays share (menu popup and
   // dialog): corners + one-cell-thick edges in the terminal's CURRENT
