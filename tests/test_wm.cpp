@@ -2322,6 +2322,88 @@ void test_window_close_notification() {
   check(close_notifications == 1, "a window without on_close closes silently");
 }
 
+// ---------------------------------------------------------------------------
+// C5c-3 — push buttons in dialog content (Funky's push_button): the centred
+// " label " row, focusable widgets inside the TAB cycle, activation by
+// SPACE/ENTER/shortcut closing the dialog and firing the callback (close
+// BEFORE the callback — the menu path's rule).
+// ---------------------------------------------------------------------------
+void test_dialog_push_buttons() {
+  fkcpp::term::Terminal terminal;
+  terminal.resize(40, 16);
+  fkcpp::wm::WindowManager windows(terminal);
+
+  int ok_fired = 0;
+  int cancel_fired = 0;
+  const fkcpp::wm::Dialog confirm{
+      "Confirm",
+      {"Really quit?",
+       std::vector<fkcpp::wm::dialog_push_button>{
+           {"Ok", 'o', [&ok_fired] { ++ok_fired; }},
+           {"Cancel", 'c', [&cancel_fired] { ++cancel_fired; }}}}};
+  windows.open_dialog(confirm);
+
+  // Geometry: rows = text(1) + button row(1) → height 6; the button row's
+  // extent (" Ok "=4, gap 2, " Cancel "=8 → 14) beats "Really quit?" (12) →
+  // width 20. On 40x16: x=(40-20)/2=10, y=(16-6)/2=5; content origin (13,7);
+  // the row centres at 10+(20-14)/2=13 → " Ok " cols 13-16, " Cancel " 19-26.
+  windows.update();
+  check(terminal.get_cell(10, 5).character == U'┏' &&
+            terminal.get_cell(29, 10).character == U'┛',
+        "the box measures the text row plus the button-row extent");
+  check(terminal.get_cell(13, 7).character == U'R',
+        "text lines still draw from the content origin");
+  check(terminal.get_cell(14, 8).character == U'O' &&
+            terminal.get_cell(20, 8).character == U'C',
+        "the button row paints centred with the space-text-space padding");
+
+  // Focus initializes to the first widget — here the Ok button (no radio
+  // options in the content).
+  check(windows.displayed_dialog()->focused_option == 0,
+        "focus initializes to the first button");
+
+  // ENTER activates the focused button: closes and fires exactly Ok.
+  check(windows.handle_event(term::KeyEvent(term::KC::RETURN)),
+        "ENTER is consumed by the dialog grab");
+  check(!windows.dialog_open() && ok_fired == 1 && cancel_fired == 0,
+        "ENTER on the focused Ok closes and fires exactly that callback");
+
+  // The shortcut route: 'c' fires Cancel from ANY focus state (Funky's
+  // get_rectangle_by_key runs ahead of the focused-widget dispatch).
+  windows.open_dialog(confirm);
+  windows.handle_event(term::KeyEvent(term::KC::TABULATOR));  // focus → Cancel
+  check(windows.displayed_dialog()->focused_option == 1,
+        "TAB moves between the buttons");
+  check(windows.handle_event(term::KeyEvent(U'x')),
+        "a non-matching letter stays dialog business (consumed)");
+  check(windows.dialog_open(), "the non-matching letter changed nothing");
+  windows.handle_event(term::KeyEvent(U'o'));  // Ok's letter, focus on Cancel
+  check(!windows.dialog_open() && ok_fired == 2,
+        "the shortcut fires its button regardless of focus");
+
+  // SPACE on the focused button closes; an EMPTY callback just closes (the
+  // About shape). Geometry here: row width = " One "(5)+2+" Two "(5) = 12 →
+  // box 18 wide at x=11, y=(16-5)/2=5; the row centres at 14 → " Two " at
+  // cols 20-24; the focused button's cells invert.
+  int one_fired = 0;
+  fkcpp::wm::Dialog pair{"Pair",
+                         {std::vector<fkcpp::wm::dialog_push_button>{
+                             {"One", '\0', [&one_fired] { ++one_fired; }},
+                             {"Two", '\0', nullptr}}}};
+  windows.open_dialog(pair);
+  windows.handle_event(term::KeyEvent(term::KC::TABULATOR));  // focus → Two
+  windows.update();
+  const fkcpp::term::Cell &focused_cell = terminal.get_cell(21, 7);
+  check(
+      focused_cell.fg_color == 0xFFFFFFu && focused_cell.bg_color == 0x000000u,
+      "the focused button inverts the scheme pair over its cells");
+  check(windows.handle_event(term::KeyEvent(' ')),
+        "SPACE on the focused button is consumed");
+  check(!windows.dialog_open() && one_fired == 0,
+        "SPACE fires the focused button (Two — empty callback, just closes)"
+        " and leaves the other untouched");
+}
+
 }  // namespace
 
 int main() {
@@ -2356,6 +2438,7 @@ int main() {
   test_menu_mouse_clicks();
   test_title_bar_buttons();
   test_window_close_notification();
+  test_dialog_push_buttons();
 
   if (failures == 0) {
     std::cout << "\nall wm window-core tests passed\n";

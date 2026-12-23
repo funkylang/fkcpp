@@ -698,42 +698,36 @@ int radio_option_row_width(const std::string& option) {
   return 2 + static_cast<int>(option.size());
 }
 
-// All radio options across the content in content order — the flat space
-// the focus cycles through (radio options are the only focusable widgets
-// so far; text lines and labels are not widgets).
-int radio_option_count(const Dialog& dialog_content) {
-  int option_count = 0;
+// All focusable widgets across the content in content order — the flat
+// space the TAB cycle moves through: radio options and button-row buttons
+// alike (both are individually focusable in Funky); text lines, labels and
+// the spacing between buttons are not widgets.
+int focusable_widget_count(const Dialog& dialog_content) {
+  int widget_count = 0;
   for (const dialog_item& item : dialog_content.content) {
-    const radio_choice_group* group = std::get_if<radio_choice_group>(&item);
-    if (group != nullptr) {
-      option_count += static_cast<int>(group->options.size());
+    if (const auto* group = std::get_if<radio_choice_group>(&item)) {
+      widget_count += static_cast<int>(group->options.size());
+    } else if (const auto* buttons =
+                   std::get_if<std::vector<dialog_push_button>>(&item)) {
+      widget_count += static_cast<int>(buttons->size());
     }
   }
-  return option_count;
+  return widget_count;
 }
 
-// Write the choice at a flat option index — Funky's immediate field write
-// (field_of(self) & current_dialog_data value_of(self) on SPACE/click).
-// An out-of-range index throws (the ownership-guard shape); callers pass
-// only indices the cycling machinery produced.
-void select_flat_radio_option(Dialog& dialog_content, int flat_option) {
-  int seen_options = 0;
-  for (dialog_item& item : dialog_content.content) {
-    radio_choice_group* group = std::get_if<radio_choice_group>(&item);
-    if (group == nullptr) {
-      continue;
-    }
-    for (std::size_t option_index = 0; option_index < group->options.size();
-         ++option_index) {
-      if (seen_options == flat_option) {
-        group->selected_option = static_cast<int>(option_index);
-        return;
-      }
-      ++seen_options;
+// The painted width of one button-row entry: Funky's " label " padding
+// (space-text-space) plus the two-column group spacing between buttons
+// (horizontal_group's width arithmetic). The row draws centred on this
+// total.
+int button_row_width(const std::vector<dialog_push_button>& buttons) {
+  int total_width = 0;
+  for (std::size_t i = 0; i < buttons.size(); ++i) {
+    total_width += static_cast<int>(buttons[i].label.size()) + 2;
+    if (i + 1 < buttons.size()) {
+      total_width += 2;  // the gap between adjacent buttons
     }
   }
-  throw std::invalid_argument(
-      "select_focused_dialog_option: focused option index out of range");
+  return total_width;
 }
 
 }  // namespace
@@ -765,39 +759,96 @@ void WindowManager::close_dialog() {
 
 void WindowManager::display_new_dialog(Dialog displayed) {
   // The single path into the display slot: Funky's create_dialog focuses
-  // the first focusable widget — for us the first radio option, or -1
-  // when the content holds none. Every dialog entering the slot (opened
-  // fresh or advanced from the queue) passes here, so focus is never
-  // stale and queued dialogs start unfocused until their turn.
-  displayed.focused_option = radio_option_count(displayed) > 0 ? 0 : -1;
+  // the first focusable widget — for us the first radio option or button
+  // (content order), or -1 when the content holds none. Every dialog
+  // entering the slot (opened fresh or advanced from the queue) passes
+  // here, so focus is never stale and queued dialogs start unfocused
+  // until their turn.
+  displayed.focused_option = focusable_widget_count(displayed) > 0 ? 0 : -1;
   dialog = std::move(displayed);
 }
 
 void WindowManager::move_dialog_focus(int step) {
   // TAB/SHIFT-TAB cycling (Funky's handle_key_press dialog branch walks
-  // the content's rectangles skipping non-focusable widgets; with radio
-  // options the only focusables, every option is a stop). The cycle wraps
-  // at both ends; content without options leaves the focus untouched.
-  const int option_count = radio_option_count(*dialog);
-  if (option_count == 0) {
+  // the content's rectangles skipping non-focusable widgets; radio options
+  // and button-row buttons are all focusable stops). The cycle wraps at
+  // both ends; content without widgets leaves the focus untouched.
+  const int widget_count = focusable_widget_count(*dialog);
+  if (widget_count == 0) {
     return;
   }
   const int wrapped =
-      ((dialog->focused_option + step) % option_count + option_count) %
-      option_count;
+      ((dialog->focused_option + step) % widget_count + widget_count) %
+      widget_count;
   dialog->focused_option = wrapped;
 }
 
-void WindowManager::select_focused_dialog_option() {
-  // SPACE (or a click, once C6's hit-testing lands): the focused option's
-  // index writes into its group immediately — Funky's field write on the
-  // radio_button's ' ' handler. Called from the grab branch, which only
-  // runs with a dialog displayed; no focus (content without options) means
-  // no write.
-  if (dialog->focused_option < 0) {
+void WindowManager::activate_focused_dialog_widget() {
+  // SPACE / ENTER on the focused widget (Funky's radio ' ' handler and
+  // push_button activation): an option writes its choice immediately; a
+  // button CLOSES first, then fires its callback — the menu path's rule
+  // (an app reacting by opening another dialog or showing messages sees
+  // consistent state). Called from the grab branch, which only runs with
+  // a dialog displayed; no focus means nothing to activate.
+  const int focused_widget = dialog->focused_option;
+  if (focused_widget < 0) {
     return;
   }
-  select_flat_radio_option(*dialog, dialog->focused_option);
+  int seen_widgets = 0;
+  for (dialog_item& item : dialog->content) {
+    if (auto* group = std::get_if<radio_choice_group>(&item)) {
+      for (std::size_t option_index = 0; option_index < group->options.size();
+           ++option_index) {
+        if (seen_widgets == focused_widget) {
+          group->selected_option = static_cast<int>(option_index);
+          return;
+        }
+        ++seen_widgets;
+      }
+    } else if (const auto* buttons =
+                   std::get_if<std::vector<dialog_push_button>>(&item)) {
+      for (std::size_t button_index = 0; button_index < buttons->size();
+           ++button_index) {
+        if (seen_widgets == focused_widget) {
+          // The callback lives in the dialog being closed — copy it out
+          // before close_dialog resets the slot (the on_close lesson).
+          std::function<void()> activation =
+              (*buttons)[button_index].on_activate;
+          close_dialog();
+          if (activation) {
+            activation();
+          }
+          return;
+        }
+        ++seen_widgets;
+      }
+    }
+  }
+}
+
+void WindowManager::activate_dialog_button_by_shortcut(int key_code) {
+  // A printable letter equal to a displayed button's shortcut fires that
+  // button regardless of focus — Funky's get_rectangle_by_key route, which
+  // runs ahead of the focused-widget dispatch. Close-before-callback as
+  // everywhere; no match means the key stays grab business.
+  for (dialog_item& item : dialog->content) {
+    const auto* buttons = std::get_if<std::vector<dialog_push_button>>(&item);
+    if (buttons == nullptr) {
+      continue;
+    }
+    for (const dialog_push_button& button : *buttons) {
+      if (button.shortcut != '\0' &&
+          key_code ==
+              static_cast<int>(static_cast<unsigned char>(button.shortcut))) {
+        std::function<void()> activation = button.on_activate;
+        close_dialog();
+        if (activation) {
+          activation();
+        }
+        return;
+      }
+    }
+  }
 }
 
 void WindowManager::handle_dialog_click(const term::MouseEvent& mouse) {
@@ -817,8 +868,23 @@ void WindowManager::handle_dialog_click(const term::MouseEvent& mouse) {
   }
 
   int content_row = box.y + 2;  // Funky's content origin
-  int options_before_this_group = 0;
+  // The running flat-widget offset: radio options AND button-row buttons
+  // both occupy stops in the focus cycle, so every item that precedes the
+  // clicked row contributes its widgets to the offset.
+  int widgets_before_this_item = 0;
   for (const dialog_item& item : dialog->content) {
+    if (const auto* button_row =
+            std::get_if<std::vector<dialog_push_button>>(&item)) {
+      // Button rows are keyboard-activated in v1 (SPACE/ENTER/shortcut);
+      // a click there does nothing yet — the row consumes its one line
+      // and its widgets still count toward the flat index.
+      if (content_row == row) {
+        return;
+      }
+      ++content_row;
+      widgets_before_this_item += static_cast<int>(button_row->size());
+      continue;
+    }
     const radio_choice_group* group = std::get_if<radio_choice_group>(&item);
     if (group == nullptr) {
       if (content_row == row) {
@@ -837,13 +903,13 @@ void WindowManager::handle_dialog_click(const term::MouseEvent& mouse) {
          ++option_index) {
       if (content_row == row) {
         dialog->focused_option =
-            options_before_this_group + static_cast<int>(option_index);
-        select_focused_dialog_option();  // the click IS the SPACE handler
+            widgets_before_this_item + static_cast<int>(option_index);
+        activate_focused_dialog_widget();  // the click IS the SPACE handler
         return;
       }
       ++content_row;
     }
-    options_before_this_group += static_cast<int>(group->options.size());
+    widgets_before_this_item += static_cast<int>(group->options.size());
   }
   // Inside the box but past the last content row (bottom chrome): nothing.
 }
@@ -871,6 +937,12 @@ PaneRect WindowManager::dialog_rect(const Dialog& dialog_content) const {
         longest_line = std::max(longest_line, radio_option_row_width(option));
         ++row_count;
       }
+    } else if (const auto* buttons =
+                   std::get_if<std::vector<dialog_push_button>>(&item)) {
+      // A button row is one centred line; its painted extent feeds the
+      // box width like any other row.
+      longest_line = std::max(longest_line, button_row_width(*buttons));
+      ++row_count;
     } else {
       const std::string& line = std::get<std::string>(item);
       longest_line = std::max(longest_line, static_cast<int>(line.size()));
@@ -964,10 +1036,44 @@ void WindowManager::paint_dialog() const {
   // focused radio_button's screen); with no lighten helper in fkcpp yet,
   // scheme inversion carries the emphasis (flagged deviation).
   int content_row = box.y + 2;
-  // The running flat-focus offset of the group being painted: every
-  // option of earlier groups precedes this one's in the TAB cycle.
-  int options_before_this_group = 0;
+  // The running flat-widget offset: every focusable widget of earlier
+  // items (radio options AND buttons alike) precedes this one in the TAB
+  // cycle.
+  int widgets_before_this_item = 0;
   for (const dialog_item& item : dialog->content) {
+    if (const auto* button_row =
+            std::get_if<std::vector<dialog_push_button>>(&item)) {
+      // The button row draws CENTRED (Funky's horizontal_group CENTER):
+      // each button as " label " (space-text-space padding), adjacent
+      // buttons two columns apart. A FOCUSED button inverts the scheme's
+      // pair over its own cells — Funky swaps a focused push_button's
+      // clear/draw colours; inversion carries the emphasis here (same
+      // flagged trade-off as the radio rows).
+      const int row_width = button_row_width(*button_row);
+      int row_x = box.x + (box.width - row_width) / 2;
+      for (std::size_t button_index = 0; button_index < button_row->size();
+           ++button_index) {
+        const dialog_push_button& button = (*button_row)[button_index];
+        const int flat_button =
+            widgets_before_this_item + static_cast<int>(button_index);
+        const bool is_focused = dialog->focused_option == flat_button;
+        if (is_focused) {
+          terminal.set_bg_color(scheme.text_colour);
+          terminal.set_fg_color(scheme.background_colour);
+        }
+        terminal.draw_text(row_x, content_row, " " + button.label + " ");
+        if (is_focused) {
+          terminal.set_bg_color(scheme.background_colour);
+          terminal.set_fg_color(scheme.text_colour);
+        }
+        // Padding + the gap to the next button (none follows the last —
+        // the overshoot lands on blank interior cells).
+        row_x += static_cast<int>(button.label.size()) + 4;
+      }
+      ++content_row;
+      widgets_before_this_item += static_cast<int>(button_row->size());
+      continue;
+    }
     const radio_choice_group* group = std::get_if<radio_choice_group>(&item);
     if (group == nullptr) {
       terminal.draw_text(box.x + 3, content_row, std::get<std::string>(item));
@@ -981,7 +1087,7 @@ void WindowManager::paint_dialog() const {
     for (std::size_t option_index = 0; option_index < group->options.size();
          ++option_index) {
       const int flat_option =
-          options_before_this_group + static_cast<int>(option_index);
+          widgets_before_this_item + static_cast<int>(option_index);
       const bool is_focused = dialog->focused_option == flat_option;
       if (is_focused) {
         terminal.set_bg_color(scheme.text_colour);
@@ -1001,7 +1107,7 @@ void WindowManager::paint_dialog() const {
       }
       ++content_row;
     }
-    options_before_this_group += static_cast<int>(group->options.size());
+    widgets_before_this_item += static_cast<int>(group->options.size());
   }
 }
 
@@ -1162,9 +1268,10 @@ bool WindowManager::handle_event(const io::event& event) {
         return true;
       }
       // C5c widget keys (Funky's dialog branch of handle_key_press): TAB /
-      // SHIFT_TABULATOR cycle the focus through the radio options, SPACE
-      // selects the focused one. Everything else stays swallowed — the
-      // modal grab below.
+      // SHIFT_TABULATOR cycle the focus through every focusable widget,
+      // SPACE or ENTER activates the focused one, and a printable letter
+      // equal to a displayed button's shortcut fires that button regardless
+      // of focus. Everything else stays swallowed — the modal grab below.
       if (key->code == term::KC::TABULATOR) {
         move_dialog_focus(+1);
         return true;
@@ -1173,9 +1280,13 @@ bool WindowManager::handle_event(const io::event& event) {
         move_dialog_focus(-1);
         return true;
       }
-      if (key->is_printable() && key->code == ' ') {
-        select_focused_dialog_option();
+      if (key->code == ' ' || key->code == term::KC::RETURN) {
+        activate_focused_dialog_widget();
         return true;
+      }
+      if (key->is_printable()) {
+        activate_dialog_button_by_shortcut(key->code);
+        // A non-matching letter stays dialog business — swallowed below.
       }
       return true;  // swallowed — modal input grab
     }

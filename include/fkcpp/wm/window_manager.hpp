@@ -324,14 +324,18 @@ class WindowManager {
 
   // The C5c widget key machinery (Funky's dialog branch of
   // window_manager.fky handle_key_press): TAB/SHIFT_TABULATOR move the
-  // focus through every radio option in content order, wrapping at both
-  // ends (the only focusable widgets so far — text lines and labels are
-  // not widgets); SPACE selects the focused option, writing its index
-  // into the group immediately (Funky's field write). Both are no-ops
-  // when the content holds no options. Everything else stays swallowed
-  // by the modal grab.
+  // focus through every focusable widget in content order (radio options
+  // AND button-row buttons — both are individually focusable in Funky),
+  // wrapping at both ends; SPACE or ENTER activates the focused widget —
+  // an option writes its choice immediately (Funky's field write), a
+  // button fires its callback and closes (close BEFORE the callback, the
+  // menu path's rule). A printable letter equal to a displayed button's
+  // shortcut fires that button regardless of focus (Funky's
+  // get_rectangle_by_key route). All are no-ops when the content holds no
+  // widgets. Everything else stays swallowed by the modal grab.
   void move_dialog_focus(int step);
-  void select_focused_dialog_option();
+  void activate_focused_dialog_widget();
+  void activate_dialog_button_by_shortcut(int key_code);
 
   // The C5c mouse routing (Funky's handle_mouse_click dialog branch): a
   // press inside the box hit-tests the content rows; a hit on a radio

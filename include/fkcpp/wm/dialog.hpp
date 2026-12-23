@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>  // dialog_push_button's activation callback
 #include <string>
 #include <variant>
 #include <vector>
@@ -27,33 +28,56 @@ struct radio_choice_group {
   int selected_option = -1;
 };
 
-// One content item: a text line, or a radio group. Funky's dialog content
-// is a widget tree laid out into rectangles; fkcpp's dialogs paint lines,
-// so the tree flattens to this ordered list — widgets join the CONTENT,
-// never raw WM fields (the vessel-growth rule from C5b).
-using dialog_item = std::variant<std::string, radio_choice_group>;
+// A push button in a dialog's content flow (Funky's push_button,
+// widgets.fky:227-280): painted as its own centred row " label " (Funky's
+// space-text-space padding), each button an individually FOCUSABLE widget
+// in the reference. Activation — SPACE while focused, or the button's
+// shortcut letter anywhere while the dialog is displayed (Funky's
+// get_rectangle_by_key route) — fires on_activate and CLOSES the dialog
+// (Funky's DIALOG_CLOSED + key; fkcpp's WM holds no io to emit events
+// through, so the callback IS the action — MenuItem::on_activate's
+// precedent). An empty on_activate just closes: the About shape.
+struct dialog_push_button {
+  std::string label;
+  // The letter activating this button anywhere (Funky assigns first-letter-
+  // lowercased for plain buttons; OKAY/CANCEL take RETURN/ESCAPE instead —
+  // in fkcpp ENTER already acts on the focused button, so a confirmation's
+  // CANCEL takes ESC via the grab and needs no letter). '\0' = no letter.
+  char shortcut = '\0';
+  std::function<void()> on_activate;
+};
 
-// The modal dialog's content (concept §6.8, R4; Funky's dialog_of object
-// — a SINGLE display slot plus Michael's FIFO queue, 2026-12-21 ruling).
+// One content item: a text line, a radio group, or a push-button row.
+// Funky's dialog content is a widget tree laid out into rectangles; fkcpp's
+// dialogs paint lines, so the tree flattens to this ordered list — widgets
+// join the CONTENT, never raw WM fields (the vessel-growth rule from C5b).
+using dialog_item = std::variant<std::string, radio_choice_group,
+                                 std::vector<dialog_push_button>>;
+
+// The modal dialog's content (concept §6.8, R4; Funky's dialog_of object —
+// a SINGLE display slot plus Michael's FIFO queue, 2026-12-21 ruling).
 struct Dialog {
   // Drawn centred on the top border row, over the border itself (Funky's
   // commented-out clear line kept: the title overwrites border cells, no
   // gap). An empty title draws nothing.
   std::string title;
 
-  // The ordered content — text lines and radio groups in display order.
-  // Heights count ROWS (a text line is one row; a group is its label's
-  // row when it has one, plus one row per option): the box is longest
-  // line + 6 columns by row count + 4 rows (Funky's layout_dialog).
+  // The ordered content — text lines, radio groups and button rows in
+  // display order. Heights count ROWS (a text line is one; a group its
+  // label's row when it has one, plus one per option; a button row one):
+  // the box is longest line + 6 columns by row count + 4 rows (Funky's
+  // layout_dialog).
   std::vector<dialog_item> content;
 
-  // The focused option's flat index across ALL groups' options in content
-  // order (radio options are the only focusable widgets so far), or -1
-  // for none. The WM initializes it to the first option when a dialog
+  // The focused WIDGET's flat index across all focusable widgets in
+  // content order — radio options first-come, then button-row buttons in
+  // their order (both are individually focusable in Funky); -1 = none.
+  // The WM initializes it to the first focusable widget when a dialog
   // displays (Funky: create_dialog focuses the first focusable widget)
   // and moves it with TAB/SHIFT-TAB; apps read it through the manager's
   // displayed_dialog() while one is open. Queued dialogs carry -1 until
-  // their turn displays.
+  // their turn displays. (The field kept its C5c name when buttons joined
+  // the cycle — the index space is widgets, options included.)
   int focused_option = -1;
 };
 
