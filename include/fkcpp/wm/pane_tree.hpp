@@ -16,6 +16,10 @@ struct PaneRect {
   int y = 0;
   int width = 0;
   int height = 0;
+
+  // Value equality — footprints and geometry comparisons (the WM's
+  // overlay-footprint restoration diffs rects across passes).
+  bool operator==(const PaneRect& other) const = default;
 };
 
 // The split axis of an internal node: vertical puts the children side by

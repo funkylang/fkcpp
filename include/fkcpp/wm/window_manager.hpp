@@ -250,11 +250,14 @@ class WindowManager {
   // Pure render pass (§12 ruling 2): first detect a terminal resize and
   // relayout when the bounds changed (C3c); then — when a mutation left
   // the manager not up to date — run the scroll-follow check
-  // (check_contents, Funky parity) over every window; then paint each
-  // window's title bar into the Canvas in tree order (leaf by leaf, bands
-  // top-to-bottom — disjoint geometry since C3c, so windows no longer
-  // paint over each other) and return the Terminal's escape diff. An empty
-  // string means nothing changed — the app skips the write.
+  // (check_contents, Funky parity) over every window; then restore the
+  // footprints of overlays that went away or moved (v1's content cells
+  // have no repaint source — the clean-slate clear is what restoration
+  // can be); then paint each window's title bar into the Canvas in tree
+  // order (leaf by leaf, bands top-to-bottom — disjoint geometry since
+  // C3c, so windows no longer paint over each other) and return the
+  // Terminal's escape diff. An empty string means nothing changed — the
+  // app skips the write.
   std::string update();
 
  private:
@@ -358,12 +361,39 @@ class WindowManager {
   // replaces). Public API mutates it through open/close_dialog.
   std::optional<Dialog> dialog;
 
+  // The footprints the last update() painted an overlay into (C5c-2):
+  // when the popup or dialog goes away or moves, its old cells have no
+  // repaint source in v1 (window content belongs to whoever wrote it —
+  // the clean-slate-at-creation contract, pinned by the minimized-band
+  // test), so update() clears a departed footprint back to the Canvas
+  // defaults. From C8 on, widgets repaint window content every pass and
+  // the residue self-heals; until then this is what keeps closed menus
+  // and dialogs from leaving garbage over the bands beneath.
+  std::optional<PaneRect> last_popup_footprint;
+  std::optional<PaneRect> last_dialog_footprint;
+
+  // Clear one departed overlay footprint (callers gate on the record).
+  void clear_stale_overlay_footprint(const PaneRect& footprint) const;
+
   // Menu key routing (handle_event's menu branch — chrome grabs input
   // before window navigation, Funky's handle_event order): an open popup
   // consumes ESC (close) and its items' shortcut letters (fire + close);
   // otherwise ALT + a menu title's first letter opens/switches popups.
   // Returns true when the key was consumed.
   bool handle_menu_key(const term::KeyEvent& key);
+
+  // The menu mouse routing (Funky's handle_mouse_click menu branch, which
+  // runs ahead of the window hit-test): on the BAR row every press is menu
+  // business — a title span toggles its popup (closes it when already open)
+  // or switches to another menu's; gaps and margins consume the click with
+  // no action (Funky's branch always returns consumed). With a popup open,
+  // a press on an item row closes it and fires that item (close BEFORE the
+  // callback — the keyboard path's rule); inside but off-item consumes with
+  // the popup staying open; OUTSIDE closes the popup AND returns not-
+  // consumed so the same click falls through to the window hit-test (Funky
+  // runs handle_windows after the close). Releases and a missing bar are
+  // never menu business. Returns true when the click was consumed.
+  bool handle_menu_mouse_click(const term::MouseEvent& mouse);
 
   // Funky's create_menu shortcut assignment (window_manager.fky:2668-2740)
   // transcribed: per menu, scan each label lower-cased; a word-start letter

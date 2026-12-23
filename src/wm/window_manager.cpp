@@ -883,6 +883,20 @@ void WindowManager::paint_box_border(const PaneRect& box) const {
                      std::u32string(1, U'┛'));
 }
 
+void WindowManager::clear_stale_overlay_footprint(
+    const PaneRect& footprint) const {
+  // The restoration an overlay's departure can be in v1: clear its old
+  // cells back to the Canvas defaults — exactly what a fresh canvas holds
+  // there (the clean-slate contract). App-written content under a closed
+  // overlay is lost with it; v1 windows own empty content bands, and from
+  // C8 on widgets repaint every pass so the residue self-heals anyway.
+  terminal.set_fg_color(term::DEFAULT_FG_COLOR);
+  terminal.set_bg_color(term::DEFAULT_BG_COLOR);
+  terminal.clear_text_attributes();
+  terminal.clear_region(footprint.x, footprint.y, footprint.width,
+                        footprint.height);
+}
+
 void WindowManager::paint_dialog() const {
   // Funky's $draw_dialog sequence (window_manager.fky:864-890): clear the
   // whole box in the content colours — v1's content colours ARE the
@@ -1021,6 +1035,69 @@ bool WindowManager::handle_menu_key(const term::KeyEvent& key) {
   return true;
 }
 
+bool WindowManager::handle_menu_mouse_click(const term::MouseEvent& mouse) {
+  if (mouse.released || menus.empty()) {
+    return false;  // releases and a missing bar are never menu business
+  }
+  // Wire coordinates arrive 1-based; canvas geometry is 0-based — convert
+  // once here (the click-to-focus branch's convention).
+  const int column = mouse.x - 1;
+  const int row = mouse.y - 1;
+
+  // BAR ROW (Funky's mouse_y == 1): with a bar, every press on row 0 is
+  // menu business — a title-span hit toggles that popup (closes it when
+  // already open) or switches to another menu's; gaps and margins consume
+  // the click with no action (Funky's branch always returns consumed).
+  if (row == 0) {
+    for (std::size_t i = 0; i < menus.size(); ++i) {
+      const Menu& menu = menus[i];
+      const int title_column = bar_column_of_menu(static_cast<int>(i));
+      const bool hit_title_span =
+          column >= title_column &&
+          column < title_column + static_cast<int>(menu.title.size());
+      if (hit_title_span) {
+        if (open_menu_index == static_cast<int>(i)) {
+          open_menu_index = -1;  // the open menu's own title closes it
+        } else {
+          open_menu_index = static_cast<int>(i);
+          open_menu_bar_column = title_column;
+        }
+        return true;
+      }
+    }
+    return true;  // consumed even off every title (Funky's parity)
+  }
+
+  // POPUP branch: only with a popup open does the click become menu
+  // business; otherwise the window hit-test decides.
+  if (open_menu_index < 0 ||
+      open_menu_index >= static_cast<int>(menus.size())) {
+    return false;
+  }
+  const Menu& menu = menus[static_cast<std::size_t>(open_menu_index)];
+  const PaneRect box = popup_rect_for(menu, open_menu_bar_column);
+  const bool inside_popup = column >= box.x && column < box.x + box.width &&
+                            row >= box.y && row < box.y + box.height;
+  if (!inside_popup) {
+    // Outside: close AND let the same click fall through to the window
+    // hit-test — Funky runs handle_windows right after the close, so one
+    // click both dismisses the popup and focuses what lies beneath.
+    open_menu_index = -1;
+    return false;
+  }
+  // Items sit directly under the top border (one row each).
+  const int item_row = row - (box.y + 1);
+  if (item_row >= 0 && item_row < static_cast<int>(menu.items.size())) {
+    const MenuItem& item = menu.items[static_cast<std::size_t>(item_row)];
+    open_menu_index = -1;  // close BEFORE the callback (keyboard path's rule)
+    if (item.on_activate) {
+      item.on_activate();
+    }
+    return true;
+  }
+  return true;  // inside but off-item: consumed, the popup stays open
+}
+
 int WindowManager::bar_column_of_menu(int index) const {
   // The label column on row 0: the sum of earlier titles' widths + their
   // separating blank columns ($x walk of Funky's draw_menus). Title-less
@@ -1134,6 +1211,14 @@ bool WindowManager::handle_event(const io::event& event) {
 
   if (event.type == io::mouse_event_type) {
     const auto* mouse = static_cast<const term::MouseEvent*>(&event);
+    // Menu clicks route BEFORE the window hit-test (Funky's
+    // handle_mouse_click order: dialog, then menus, then windows). A
+    // not-consumed result lets the click fall through to the focus logic
+    // below — exactly Funky's behaviour for an outside-popup click after
+    // the close.
+    if (handle_menu_mouse_click(*mouse)) {
+      return true;
+    }
     // Click-to-focus (R5, Funky handle_windows' hit-test): a press inside a
     // window's rectangle focuses it. Coordinates arrive 1-based from the
     // wire; window geometry is 0-based canvas space, so the comparison
@@ -1415,6 +1500,35 @@ std::string WindowManager::update() {
     check_contents();
     up_to_date = true;
   }
+
+  // Overlay footprint restoration (C5c-2): a popup or dialog that went
+  // away or moved since the last pass leaves cells v1 has no repaint
+  // source for (window content belongs to whoever wrote it — the
+  // clean-slate contract), so a departed footprint clears back to the
+  // Canvas defaults before anything paints over it. The records then take
+  // this pass's overlay geometry; equal footprints need no clearing — the
+  // repaint covers the identical cells.
+  std::optional<PaneRect> popup_footprint;
+  if (open_menu_index >= 0 &&
+      open_menu_index < static_cast<int>(menus.size())) {
+    popup_footprint = popup_rect_for(
+        menus[static_cast<std::size_t>(open_menu_index)], open_menu_bar_column);
+  }
+  if (last_popup_footprint.has_value() &&
+      popup_footprint != last_popup_footprint) {
+    clear_stale_overlay_footprint(*last_popup_footprint);
+  }
+  last_popup_footprint = popup_footprint;
+
+  std::optional<PaneRect> dialog_footprint;
+  if (dialog.has_value()) {
+    dialog_footprint = dialog_rect(*dialog);
+  }
+  if (last_dialog_footprint.has_value() &&
+      dialog_footprint != last_dialog_footprint) {
+    clear_stale_overlay_footprint(*last_dialog_footprint);
+  }
+  last_dialog_footprint = dialog_footprint;
 
   // Paint order = tree order: leaf by leaf (first child before second —
   // collect_leaves' reading order), bands top-to-bottom inside each leaf.

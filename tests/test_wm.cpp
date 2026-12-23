@@ -1915,6 +1915,19 @@ void test_dialog_radio_widgets() {
       windows.displayed_dialog()->focused_option == -1 && windows.dialog_open(),
       "TAB and SPACE are inert on an option-less dialog");
   windows.close_dialog();
+
+  // Departure restoration (C5c-2): a closed dialog's cells clear back to
+  // the canvas defaults — no residue over the bands beneath. The "Plain"
+  // box (longest "just text" = 9 → 15 wide, 5 tall) sits at x=7, y=4; its
+  // content row 6 carried 'j' while open.
+  windows.open_dialog(fkcpp::wm::Dialog{"Plain", {"just text"}});
+  windows.update();
+  check(terminal.get_cell(10, 6).character == U'j',
+        "the dialog's text paints while it displays");
+  windows.close_dialog();
+  windows.update();
+  check(terminal.get_cell(10, 6).character != U'j',
+        "closing the dialog clears its footprint — no residue");
 }
 
 // ---------------------------------------------------------------------------
@@ -2023,6 +2036,128 @@ void test_dialog_mouse_clicks() {
   windows.close_dialog();
 }
 
+// ---------------------------------------------------------------------------
+// C5c-2 — menu mouse routing (Funky's handle_mouse_click menu branch):
+// bar-row title clicks open/toggle/switch popups (gaps consume), item-row
+// clicks close + fire, inside-but-off-item consumes with the popup open,
+// outside-popup clicks close AND fall through to the window hit-test,
+// releases are never menu business.
+// ---------------------------------------------------------------------------
+void test_menu_mouse_clicks() {
+  fkcpp::term::Terminal terminal;
+  terminal.resize(30, 14);
+  fkcpp::wm::WindowManager windows(terminal);
+
+  int alpha_fired = 0;
+  int beta_fired = 0;
+  int gamma_fired = 0;
+  std::vector<fkcpp::wm::MenuItem> file_items = {
+      {"Alpha", [&alpha_fired] { ++alpha_fired; }},
+      {"Beta", [&beta_fired] { ++beta_fired; }},
+  };
+  std::vector<fkcpp::wm::MenuItem> edit_items = {
+      {"Gamma", [&gamma_fired] { ++gamma_fired; }},
+  };
+  windows.add_menu("File", file_items);
+  windows.add_menu("Edit", edit_items);
+  fkcpp::wm::Window &first = windows.create_window("First");
+  fkcpp::wm::Window &second = windows.create_window("Second");
+
+  // Real geometry (C3c bands, no hand-assigned values): "File" sits at
+  // bar column 0, "Edit" after its width + the separating blank (5). The
+  // File popup spans columns 0-8 (widest label "Alpha" + 4), rows 1-4,
+  // with Alpha on row 2 and Beta on row 3; the Edit popup starts at
+  // column 5 with Gamma on row 2. Wire coordinates are 1-based.
+  fkcpp::term::MouseEvent click;
+
+  // A title-span press opens the popup.
+  click.x = 2;  // column 1 → inside "File" (columns 0-3)
+  click.y = 1;  // row 0 → the bar row
+  check(windows.handle_event(click), "a bar-title click is consumed");
+  windows.update();
+  check(terminal.get_cell(2, 2).character == U'A',
+        "the title click opens the popup (Alpha painted)");
+
+  // A gap press on the bar row consumes without opening anything — and
+  // with a popup open it leaves that popup alone (Funky's parity).
+  click.x = 5;  // column 4 → the blank between the titles
+  check(windows.handle_event(click), "a bar-gap click is consumed");
+  windows.update();
+  check(terminal.get_cell(2, 2).character == U'A',
+        "the gap click leaves the open popup alone");
+
+  // Another menu's title SWITCHES the popup.
+  click.x = 7;  // column 6 → inside "Edit" (columns 5-8)
+  windows.handle_event(click);
+  windows.update();
+  check(terminal.get_cell(7, 2).character == U'G' &&
+            terminal.get_cell(2, 2).character != U'A',
+        "the title click switches to the other menu's popup");
+
+  // The open menu's own title TOGGLES it closed.
+  click.x = 7;
+  windows.handle_event(click);
+  windows.update();
+  check(terminal.get_cell(7, 2).character != U'G',
+        "clicking the open menu's title closes its popup");
+
+  // Reopen File, then an item-row press fires that item and closes
+  // (close BEFORE callback — the keyboard path's rule; the fire count
+  // proves the callback ran).
+  click.x = 2;
+  click.y = 1;  // row 0 → the "File" title span again
+  windows.handle_event(click);
+  windows.update();
+  check(terminal.get_cell(2, 2).character == U'A', "File reopened");
+  click.y = 4;  // row 3 → Beta's item row
+  windows.handle_event(click);
+  check(beta_fired == 1 && alpha_fired == 0,
+        "the item click fires exactly that item");
+  windows.update();
+  check(terminal.get_cell(2, 3).character != U'B',
+        "the item click closed the popup");
+
+  // Inside the popup but off an item row (the bottom border): consumed,
+  // the popup stays open.
+  click.x = 2;
+  click.y = 1;  // reopen File via its title
+  windows.handle_event(click);
+  windows.update();
+  check(terminal.get_cell(2, 2).character == U'A', "File reopened again");
+  click.y = 5;  // row 4 → the popup's bottom border row (box rows 1-4)
+  check(windows.handle_event(click), "an off-item press inside is consumed");
+  windows.update();
+  check(terminal.get_cell(2, 2).character == U'A',
+        "the off-item press leaves the popup open");
+
+  // OUTSIDE-popup: one click closes the popup AND falls through to the
+  // window hit-test — `second` takes focus from below.
+  windows.focus_window(first);
+  click.x = 20;            // column 19 → outside the popup (columns 0-8)
+  click.y = second.y + 1;  // a row inside `second`'s band
+  check(windows.handle_event(click), "the outside click reaches a window");
+  check(windows.focused_window() == &second,
+        "the outside-popup click falls through to the window hit-test");
+  windows.update();
+  check(terminal.get_cell(2, 2).character != U'A',
+        "the outside click closed the popup");
+
+  // Releases are never menu business: a release on a title span neither
+  // opens nor closes anything.
+  fkcpp::term::MouseEvent release;
+  release.x = 2;
+  release.y = 1;
+  release.released = true;
+  windows.handle_event(release);
+  windows.update();
+  check(terminal.get_cell(2, 2).character != U'A',
+        "a release on the bar does not open a popup");
+  check(gamma_fired == 0, "no item fired that was never clicked");
+
+  // A press with no menu bar is never menu business — covered by the
+  // click-to-focus suite; here only the bar-exists shapes matter.
+}
+
 }  // namespace
 
 int main() {
@@ -2054,6 +2189,7 @@ int main() {
   test_modal_dialog();
   test_dialog_radio_widgets();
   test_dialog_mouse_clicks();
+  test_menu_mouse_clicks();
 
   if (failures == 0) {
     std::cout << "\nall wm window-core tests passed\n";
