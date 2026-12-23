@@ -778,6 +778,54 @@ void WindowManager::select_focused_dialog_option() {
   select_flat_radio_option(*dialog, dialog->focused_option);
 }
 
+void WindowManager::handle_dialog_click(const term::MouseEvent& mouse) {
+  // Funky's handle_mouse_click dialog branch (window_manager.fky): the
+  // click hit-tests the dialog's widget rectangles in content coordinates
+  // (get_rectangle_at); a hit sets the focused rectangle to the clicked
+  // widget and runs its click handler — for a radio button that IS the
+  // SPACE handler (select + redraw). Our row-based content replaces
+  // Funky's rectangle tree: walk the content rows, find the option under
+  // the cursor, focus it and select it.
+  const PaneRect box = dialog_rect(*dialog);
+  const int column = mouse.x - 1;  // the wire delivers 1-based cells
+  const int row = mouse.y - 1;
+  if (column < box.x || column >= box.x + box.width || row < box.y ||
+      row >= box.y + box.height) {
+    return;  // outside the box: swallowed no-op (Funky consumes too)
+  }
+
+  int content_row = box.y + 2;  // Funky's content origin
+  int options_before_this_group = 0;
+  for (const dialog_item& item : dialog->content) {
+    const radio_choice_group* group = std::get_if<radio_choice_group>(&item);
+    if (group == nullptr) {
+      if (content_row == row) {
+        return;  // a text line: not a widget — nothing happens
+      }
+      ++content_row;
+      continue;
+    }
+    if (!group->label.empty()) {
+      if (content_row == row) {
+        return;  // a label: not a widget — nothing happens
+      }
+      ++content_row;
+    }
+    for (std::size_t option_index = 0; option_index < group->options.size();
+         ++option_index) {
+      if (content_row == row) {
+        dialog->focused_option =
+            options_before_this_group + static_cast<int>(option_index);
+        select_focused_dialog_option();  // the click IS the SPACE handler
+        return;
+      }
+      ++content_row;
+    }
+    options_before_this_group += static_cast<int>(group->options.size());
+  }
+  // Inside the box but past the last content row (bottom chrome): nothing.
+}
+
 PaneRect WindowManager::dialog_rect(const Dialog& dialog_content) const {
   // Funky's layout_dialog: width = content + 6, height = content + 4,
   // centred on the manager. The content is now mixed — text lines and
@@ -1023,6 +1071,10 @@ bool WindowManager::handle_event(const io::event& event) {
       return true;  // swallowed — modal input grab
     }
     if (event.type == io::mouse_event_type) {
+      const auto* mouse = static_cast<const term::MouseEvent*>(&event);
+      if (!mouse->released) {
+        handle_dialog_click(*mouse);  // presses act on the dialog's widgets
+      }
       return true;  // swallowed — clicks reach neither window nor menu
     }
     return false;  // other event types are never dialog business

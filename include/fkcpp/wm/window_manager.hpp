@@ -330,6 +330,19 @@ class WindowManager {
   void move_dialog_focus(int step);
   void select_focused_dialog_option();
 
+  // The C5c mouse routing (Funky's handle_mouse_click dialog branch): a
+  // press inside the box hit-tests the content rows; a hit on a radio
+  // option focuses it AND selects it (Funky sets the focused rectangle to
+  // the clicked widget, then runs its click handler — the radio's is the
+  // SPACE handler). Text lines and labels are not widgets: hits there do
+  // nothing (simplification — Funky would park the focus rectangle on a
+  // non-focusable label; invisible in practice since our focus tracks
+  // options only). Clicks outside the box, releases, and hits on chrome
+  // are swallowed no-ops; every mouse event stays consumed either way
+  // (the modal lock). The button identity is ignored — Funky's wire
+  // reports no button distinction for dialog clicks.
+  void handle_dialog_click(const term::MouseEvent& mouse);
+
   // Put a dialog into the display slot with its focus initialized (the
   // single path open_dialog and close_dialog's queue-advance share —
   // Funky's create_dialog focusing the first focusable widget).

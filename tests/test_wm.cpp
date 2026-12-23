@@ -1917,6 +1917,112 @@ void test_dialog_radio_widgets() {
   windows.close_dialog();
 }
 
+// ---------------------------------------------------------------------------
+// C5c-2 — dialog mouse routing (Funky's handle_mouse_click dialog branch):
+// a press on an option row focuses AND selects it (the click IS the SPACE
+// handler); text rows, labels, box chrome, outside-box clicks and releases
+// do nothing — every mouse event stays consumed by the modal grab.
+// ---------------------------------------------------------------------------
+void test_dialog_mouse_clicks() {
+  fkcpp::term::Terminal terminal;
+  terminal.resize(30, 14);
+  fkcpp::wm::WindowManager windows(terminal);
+
+  // Geometry as in the radio test: box x=9 y=3 w=12 h=8, origin (12,5),
+  // rows intro(5) mode:(6) fast(7) slow(8). Wire coordinates are 1-based.
+  fkcpp::wm::Dialog choice{
+      "Pick",
+      {"intro", fkcpp::wm::radio_choice_group{"mode:", {"fast", "slow"}, -1}}};
+  windows.open_dialog(choice);
+
+  // A press on the "slow" row (0-based col 13, row 8 → wire 14,9).
+  fkcpp::term::MouseEvent press_on_slow;
+  press_on_slow.x = 14;
+  press_on_slow.y = 9;
+  check(windows.handle_event(press_on_slow), "the click is consumed");
+  check(windows.displayed_dialog()->focused_option == 1,
+        "the click moves the focus to the clicked option");
+  const auto &clicked_group = std::get<fkcpp::wm::radio_choice_group>(
+      windows.displayed_dialog()->content[1]);
+  check(clicked_group.selected_option == 1,
+        "the click selects the clicked option (immediate write)");
+  windows.update();
+  check(terminal.get_cell(12, 8).character == U'●' &&
+            terminal.get_cell(12, 7).character == U'○',
+        "the clicked option paints filled, the other stays hollow");
+
+  // The click's focus is real: TAB continues from the clicked option.
+  windows.handle_event(term::KeyEvent(term::KC::TABULATOR));
+  check(windows.displayed_dialog()->focused_option == 0,
+        "TAB after a click continues from the clicked option (wrap)");
+
+  // Non-widget rows and chrome do nothing — focus and selection stay.
+  const int focus_before = windows.displayed_dialog()->focused_option;
+  fkcpp::term::MouseEvent press_on_text;
+  press_on_text.x = 13;  // 0-based col 12, row 5 → the "intro" line
+  press_on_text.y = 6;
+  windows.handle_event(press_on_text);
+  fkcpp::term::MouseEvent press_on_label;
+  press_on_label.x = 13;  // 0-based col 12, row 6 → the "mode:" label
+  press_on_label.y = 7;
+  windows.handle_event(press_on_label);
+  fkcpp::term::MouseEvent press_on_border;
+  press_on_border.x = 10;  // 0-based col 9, row 3 → the top border
+  press_on_border.y = 4;
+  windows.handle_event(press_on_border);
+  check(windows.displayed_dialog()->focused_option == focus_before &&
+            std::get<fkcpp::wm::radio_choice_group>(
+                windows.displayed_dialog()->content[1])
+                    .selected_option == 1,
+        "text rows, labels and the border are not widgets — nothing changes");
+
+  // Outside the box: swallowed no-op.
+  fkcpp::term::MouseEvent press_outside;
+  press_outside.x = 1;  // 0-based (0,0) — far from the centred box
+  press_outside.y = 1;
+  check(windows.handle_event(press_outside),
+        "an outside-box click is still consumed (modal lock)");
+  check(windows.displayed_dialog()->focused_option == focus_before,
+        "the outside click changed nothing");
+
+  // A release on an option row does not act — only presses select.
+  fkcpp::term::MouseEvent release_on_fast;
+  release_on_fast.x = 13;  // 0-based col 12, row 7 → the "fast" row
+  release_on_fast.y = 8;
+  release_on_fast.released = true;
+  windows.handle_event(release_on_fast);
+  check(std::get<fkcpp::wm::radio_choice_group>(
+            windows.displayed_dialog()->content[1])
+                .selected_option == 1,
+        "a release on an option row does not select");
+
+  // The click walk tracks group offsets: a press on the second group's
+  // option writes into THAT group, leaving the first untouched.
+  windows.close_dialog();
+  fkcpp::wm::Dialog two_groups{
+      "Two",
+      {fkcpp::wm::radio_choice_group{"speed:", {"fast", "slow"}, -1},
+       fkcpp::wm::radio_choice_group{"color:", {"red", "green", "blue"}, -1}}};
+  windows.open_dialog(two_groups);
+  // Rows: speed:(3) fast(4) slow(5) color:(6) red(7) green(8) blue(9);
+  // box x=8 y=1 → wire = 0-based + 1. Press "green" (0-based col 12,
+  // row 8 → wire 13,9).
+  fkcpp::term::MouseEvent press_green;
+  press_green.x = 13;
+  press_green.y = 9;
+  windows.handle_event(press_green);
+  const auto &speed_group = std::get<fkcpp::wm::radio_choice_group>(
+      windows.displayed_dialog()->content[0]);
+  const auto &color_group = std::get<fkcpp::wm::radio_choice_group>(
+      windows.displayed_dialog()->content[1]);
+  check(speed_group.selected_option == -1 && color_group.selected_option == 1,
+        "the click writes into the group whose option row was hit");
+  check(windows.displayed_dialog()->focused_option == 3,
+        "the focus lands on the clicked option's flat index");
+
+  windows.close_dialog();
+}
+
 }  // namespace
 
 int main() {
@@ -1947,6 +2053,7 @@ int main() {
   test_colour_schemes();
   test_modal_dialog();
   test_dialog_radio_widgets();
+  test_dialog_mouse_clicks();
 
   if (failures == 0) {
     std::cout << "\nall wm window-core tests passed\n";
