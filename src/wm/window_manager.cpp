@@ -507,8 +507,11 @@ void WindowManager::paint_open_menu_popup() const {
   // after the windows, the popup over them). Geometry is Funky's
   // create_menu(wm x 2 content) in 0-based cells: border box
   // [column .. column + width + 3] × [1 .. items + 2], items inside with
-  // one blank column either side. v1 draws the thick-box code points Funky's
-  // draw_thick_border uses for a closed rectangle (┏ ┓ └ ┛ ━ ┃); the
+  // one blank column either side. v1 draws the consistent HEAVY box set
+  // (┏ ┓ ┗ ┛ ━ ┃ — every corner carries the heavy weight to match the
+  // edges); note the reference's draw_thick_border has no corner glyphs at
+  // all — it draws four thick lines whose corners overlap — so the glyph
+  // set is fkcpp's consistent rendering of the same thick border. The
   // colour-darkened shadow strip is deferred — it needs a darken helper no
   // fkcpp layer has yet. Canvas ops are bounds-checked, so a popup hanging
   // off the edge clips exactly like Funky's screen ops do.
@@ -904,7 +907,10 @@ void WindowManager::paint_box_border(const PaneRect& box) const {
   }
   terminal.draw_text(box.x, box.y, std::u32string(1, U'┏'));
   terminal.draw_text(box.x + box.width - 1, box.y, std::u32string(1, U'┓'));
-  terminal.draw_text(box.x, box.y + box.height - 1, std::u32string(1, U'└'));
+  // The heavy bottom-left (┗ U+2517), NOT the light └ (U+2514): the edges
+  // are heavy (━ ┃), so every corner must carry the heavy weight — a light
+  // corner on a heavy box is visibly too thin (Michael's screen caught it).
+  terminal.draw_text(box.x, box.y + box.height - 1, std::u32string(1, U'┗'));
   terminal.draw_text(box.x + box.width - 1, box.y + box.height - 1,
                      std::u32string(1, U'┛'));
 }

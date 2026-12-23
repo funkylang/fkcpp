@@ -1441,11 +1441,13 @@ void test_menu_bar() {
   // columns wide.
   check(terminal.get_cell(0, 1).character == U'┏',
         "the popup's top-left corner anchors at the bar column");
-  check(terminal.get_cell(0, 7).character == U'└',
-        "the popup box spans items + 2 rows");
+  check(terminal.get_cell(0, 7).character == U'┗',
+        "the popup box spans items + 2 rows (heavy bottom-left corner)");
   check(terminal.get_cell(5, 1).character == U'━' &&
-            terminal.get_cell(13, 7).character == U'┛',
-        "the top edge and bottom-right corner place the longest-label+4 width");
+            terminal.get_cell(13, 7).character == U'┛' &&
+            terminal.get_cell(13, 1).character == U'┓',
+        "the top edge and the heavy right corners place the longest-label+4"
+        " width — every corner carries the heavy weight to match the edges");
 
   // The assigned shortcut letters paint RED at their recorded positions —
   // the label's ORIGINAL character (Funky redraws label(pos)):
@@ -1665,6 +1667,11 @@ void test_modal_dialog() {
   check(terminal.get_cell(5, 2).character == U'┏' &&
             terminal.get_cell(13, 7).character == U'┛',
         "the box centres with Funky's layout_dialog arithmetic");
+  // All four corners, heavy weights (the light-└ defect Michael caught was
+  // a bottom-left mismatch — corner-only-pairs checks missed it):
+  check(terminal.get_cell(13, 2).character == U'┓' &&
+            terminal.get_cell(5, 7).character == U'┗',
+        "the top-right and bottom-left corners carry the heavy weight too");
   // The vertical-edge regression pin (Michael's screen caught the defect:
   // draw_text paints a repeated-┃ string SIDEWAYS, so the old code left a
   // ┃┃┃┃┃ run on the first inner row and bare sides below): mid-height
