@@ -1233,6 +1233,15 @@ bool WindowManager::handle_event(const io::event& event) {
       Window& candidate = *owned_window;
       if (column >= candidate.x && column < candidate.x + candidate.width &&
           row >= candidate.y && row < candidate.y + candidate.height) {
+        // C6 (Funky's handle_windows title-row branch): a press on the
+        // title row routes to the button hit-test when mouse reporting is
+        // enabled — the same gate as the paint, so what is seen is what
+        // is clickable. Content presses focus as before (scrollbar drags
+        // stay deferred with C7).
+        if (row == candidate.y &&
+            terminal.mouse_reporting != term::mouse_reporting_mode::disabled) {
+          return handle_title_bar_button_click(*mouse, candidate);
+        }
         focus_window(candidate);
         return true;
       }
@@ -1595,6 +1604,77 @@ void WindowManager::relayout() {
   }
 }
 
+namespace {
+
+// The title-bar button glyphs — flagged narrow ASCII where Funky uses the
+// fullwidth forms (window.hpp's window_button comment): '+' enlarge, '-'
+// shrink, 'X' close. Each occupies exactly one canvas cell, so painted
+// geometry, terminal rendering and click spans all agree.
+char32_t title_bar_button_glyph(window_button button) {
+  if (button == window_button::enlarge) {
+    return U'+';
+  }
+  if (button == window_button::shrink) {
+    return U'-';
+  }
+  return U'X';  // close — the only remaining enumerator
+}
+
+// One button's painted slot: the glyph plus its separating blank column.
+// Funky's fullwidth glyph + space = 3 cells; narrow glyph + space = 2.
+constexpr int TITLE_BAR_BUTTON_SLOT_WIDTH = 2;
+
+}  // namespace
+
+std::vector<window_button> WindowManager::title_bar_buttons_for(
+    const Window& window) {
+  // Funky's $update_windows sets (window_manager.fky:369-385), with the
+  // tree model's per-window maximized state standing in for Funky's
+  // WM-level maximized_of: a minimized window offers enlarge+close, a
+  // maximized one shrink+close, a normal one all three. Derived on demand —
+  // no stored set can drift from the size state.
+  if (window.size_state == window_size_state::minimized) {
+    return {window_button::enlarge, window_button::close};
+  }
+  if (window.size_state == window_size_state::maximized) {
+    return {window_button::shrink, window_button::close};
+  }
+  return {window_button::enlarge, window_button::shrink, window_button::close};
+}
+
+bool WindowManager::handle_title_bar_button_click(const term::MouseEvent& mouse,
+                                                  Window& window) {
+  // The C6 hit-test (Funky's handle_windows title-row branch): glyphs run
+  // right-aligned from the band's last column with a separator column
+  // between them (Funky's icons joined with " " — no trailing separator);
+  // a glyph-cell hit runs the action (button hits do NOT change focus —
+  // Funky parity), a miss focuses the window like any other title-row
+  // press. CLOSE closes directly (flagged deviation — see the header
+  // comment); shrink/enlarge call the pinned WM operations.
+  const std::vector<window_button> buttons = title_bar_buttons_for(window);
+  const int last_glyph_column = window.x + window.width - 1;
+  for (std::size_t i = 0; i < buttons.size(); ++i) {
+    const int glyph_column =
+        last_glyph_column -
+        static_cast<int>(buttons.size() - 1 - i) * TITLE_BAR_BUTTON_SLOT_WIDTH;
+    if (mouse.x - 1 != glyph_column) {
+      continue;  // not this slot's glyph cell — the separator never hits
+    }
+    if (buttons[i] == window_button::close) {
+      close_window(window);
+      return true;
+    }
+    if (buttons[i] == window_button::enlarge) {
+      enlarge(window);
+      return true;
+    }
+    shrink(window);
+    return true;
+  }
+  focus_window(window);  // title-row press off every button: focus (parity)
+  return true;
+}
+
 void WindowManager::paint_window(Window& window) const {
   // The title bar is the window's top row and ALWAYS present — even
   // minimized (R3: a minimized window shrinks to its title line; Funky's
@@ -1612,10 +1692,29 @@ void WindowManager::paint_window(Window& window) const {
   terminal.clear_text_attributes();  // NORMAL attributes (Funky parity)
   terminal.clear_region(window.x, window.y, window.width, 1);
 
-  // Title left-aligned at the window's x. Buttons (ENLARGE/SHRINK/CLOSE)
-  // draw only when mouse reporting is enabled (do_show_mouse_ui parity) —
-  // deferred to the C6 mouse-integration step by design.
+  // Title left-aligned at the window's x. Buttons draw AFTER the title
+  // (a collision overwrites title cells — Funky's draw order: title first,
+  // icons over).
   terminal.draw_text(window.x, window.y, window.title);
+
+  // Title-bar buttons (C6 — Funky's do_show_mouse_ui): right-aligned on
+  // the title row when mouse reporting is enabled, glyphs at a 2-column
+  // stride (glyph + separator; the band was cleared above, so the
+  // separators stay blank). Narrow ASCII glyphs per the flagged deviation
+  // in window.hpp — one cell each, paint and click geometry agree. Funky's
+  // +2 scrollbar reservation stays deferred with C7 (v1 has no scrollbars,
+  // so the last glyph sits at the band's final column).
+  if (terminal.mouse_reporting != term::mouse_reporting_mode::disabled) {
+    const std::vector<window_button> buttons = title_bar_buttons_for(window);
+    const int last_glyph_column = window.x + window.width - 1;
+    for (std::size_t i = 0; i < buttons.size(); ++i) {
+      const int glyph_column =
+          last_glyph_column - static_cast<int>(buttons.size() - 1 - i) *
+                                  TITLE_BAR_BUTTON_SLOT_WIDTH;
+      terminal.draw_text(glyph_column, window.y,
+                         std::u32string(1, title_bar_button_glyph(buttons[i])));
+    }
+  }
 
   // The content band is NOT touched here: it was cleared at creation (clean
   // slate), and from C8 on the window's widget paints it. A minimized

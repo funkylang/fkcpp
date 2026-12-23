@@ -2158,6 +2158,114 @@ void test_menu_mouse_clicks() {
   // click-to-focus suite; here only the bar-exists shapes matter.
 }
 
+// ---------------------------------------------------------------------------
+// C6 — title-bar buttons (Funky's SHRINK/ENLARGE/CLOSE): painted right-
+// aligned on the title row only with mouse reporting enabled (do_show_mouse_ui
+// parity), the set derived from the size state, clicks run the actions
+// without changing focus, a title-row miss focuses, CLOSE closes directly.
+// ---------------------------------------------------------------------------
+void test_title_bar_buttons() {
+  fkcpp::term::Terminal terminal;
+  terminal.resize(20, 10);
+  fkcpp::wm::WindowManager windows(terminal);
+
+  // The paint gate: without mouse reporting no buttons draw (Funky's
+  // do_show_mouse_ui = reporting != DISABLED).
+  fkcpp::wm::Window &window = windows.create_window("W");
+  windows.update();
+  check(terminal.get_cell(15, 0).character != U'+' &&
+            terminal.get_cell(19, 0).character != U'X',
+        "with reporting disabled no buttons paint");
+
+  // Reporting on: the normal window's set (+ - X) draws right-aligned —
+  // last glyph at the band's final column (19), stride 2.
+  terminal.mouse_reporting = fkcpp::term::mouse_reporting_mode::clicks;
+  windows.update();
+  check(terminal.get_cell(0, 0).character == U'W',
+        "the title still draws from the window's x");
+  check(terminal.get_cell(15, 0).character == U'+' &&
+            terminal.get_cell(17, 0).character == U'-' &&
+            terminal.get_cell(19, 0).character == U'X',
+        "the normal window's buttons paint right-aligned (+ - X)");
+
+  // The set follows the size state (Funky's $update_windows): minimized →
+  // enlarge+close, maximized → shrink+close, and back to all three.
+  windows.shrink(window);
+  windows.update();
+  check(terminal.get_cell(15, 0).character != U'+' &&
+            terminal.get_cell(17, 0).character == U'+' &&
+            terminal.get_cell(19, 0).character == U'X',
+        "a minimized window shows enlarge+close");
+  windows.enlarge(window);  // restores normal...
+  windows.enlarge(window);  // ...then maximizes from normal
+  windows.update();
+  check(terminal.get_cell(15, 0).character != U'+' &&
+            terminal.get_cell(17, 0).character == U'-' &&
+            terminal.get_cell(19, 0).character == U'X',
+        "a maximized window shows shrink+close");
+  windows.shrink(window);   // minimized again...
+  windows.enlarge(window);  // ...restore to normal
+  windows.update();
+  check(terminal.get_cell(15, 0).character == U'+' &&
+            terminal.get_cell(17, 0).character == U'-' &&
+            terminal.get_cell(19, 0).character == U'X',
+        "the full set returns once the window is normal again");
+
+  // Clicks on two stacked bands (close W first so First/Second split the
+  // canvas 5/5: rows 0-4 and 5-9; First's glyphs sit at 15/17/19 row 0).
+  windows.close_window(window);
+  fkcpp::wm::Window &first = windows.create_window("First");
+  fkcpp::wm::Window &second = windows.create_window("Second");
+  check(first.y == 0 && first.height == 5 && second.y == 5,
+        "the two bands stack for the button tests");
+  windows.focus_window(second);
+
+  fkcpp::term::MouseEvent press;
+  press.x = 18;  // column 17 → First's '-' glyph (row 0 → wire y 1)
+  press.y = 1;
+  check(windows.handle_event(press), "a button press is consumed");
+  check(first.size_state == fkcpp::wm::window_size_state::minimized,
+        "the shrink button minimizes the window");
+  check(windows.focused_window() == &second,
+        "a button press does not change focus (Funky parity)");
+
+  // The minimized window's set moved: '+' now sits at column 17.
+  windows.handle_event(press);
+  check(first.size_state == fkcpp::wm::window_size_state::normal,
+        "the enlarge button on a minimized window restores it");
+
+  // A separator-column press hits no glyph → focuses the window (parity).
+  press.x = 17;  // column 16 — the separator between '+' and '-'
+  windows.handle_event(press);
+  check(windows.focused_window() == &first,
+        "a title-row miss focuses the window");
+
+  // A content press still focuses (the pre-C6 behaviour with reporting on).
+  press.x = 6;  // column 5
+  press.y = 8;  // row 7 → Second's band
+  windows.handle_event(press);
+  check(windows.focused_window() == &second,
+        "a content press focuses as before");
+
+  // CLOSE closes directly (flagged deviation from Funky's KEY_PRESS
+  // delegation): closing the FOCUSED window moves focus to its successor —
+  // the proof that the window is really gone.
+  windows.focus_window(first);
+  press.x = 20;  // column 19 → First's 'X'
+  press.y = 1;
+  check(windows.handle_event(press), "the close press is consumed");
+  check(windows.focused_window() == &second,
+        "CLOSE closed the focused window (focus fell to its successor)");
+
+  // A release anywhere passes through untouched — never a button action.
+  fkcpp::term::MouseEvent release;
+  release.x = 6;
+  release.y = 8;  // row 7 → Second's band (the only window left)
+  release.released = true;
+  check(!windows.handle_event(release), "a release passes through");
+  check(windows.focused_window() == &second, "the release changed nothing");
+}
+
 }  // namespace
 
 int main() {
@@ -2190,6 +2298,7 @@ int main() {
   test_dialog_radio_widgets();
   test_dialog_mouse_clicks();
   test_menu_mouse_clicks();
+  test_title_bar_buttons();
 
   if (failures == 0) {
     std::cout << "\nall wm window-core tests passed\n";

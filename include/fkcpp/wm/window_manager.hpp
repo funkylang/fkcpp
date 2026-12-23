@@ -451,7 +451,33 @@ class WindowManager {
   // $update_everything (window_manager.fky:600-680): focused
   // TITLE_BAR_FOCUSED_COLOUR, unfocused TITLE_BAR_UNFOCUSED_COLOUR, black
   // text, attributes cleared, title left-aligned at the window's x.
+  //
+  // Title-bar buttons (C6 — Funky's do_show_mouse_ui): when mouse reporting
+  // is enabled, the window's button set (derived from its size state) draws
+  // right-aligned on the title row, each glyph separated by a blank column.
   void paint_window(Window& window) const;
+
+  // The button set for a window's current size state (Funky's
+  // $update_windows, window_manager.fky:369-385): normal → all three,
+  // minimized → enlarge+close, maximized → shrink+close. Derived, never
+  // stored — the size state is the single source of truth.
+  static std::vector<window_button> title_bar_buttons_for(const Window& window);
+
+  // The C6 button hit-test (Funky's handle_windows title-row branch): a
+  // press on the title row scans the right-aligned button slots (one glyph
+  // + one separator column each, Funky's 3-column stride adapted to the
+  // narrow-glyph geometry) and runs the hit button's action — enlarge /
+  // shrink call the WM operations; CLOSE closes the window DIRECTLY (flagged
+  // deviation: Funky emits a KEY_PRESS the app handles; fkcpp's WM holds no
+  // io to emit through, and v1 apps own no per-window close policy). A
+  // title-row press that hits no button focuses the window (Funky parity —
+  // button hits do NOT change focus). Only runs with mouse reporting
+  // enabled: without it no buttons are painted, and keeping the click gate
+  // equal to the paint gate keeps what is seen what is clickable (Funky's
+  // hit-test is formally ungated but unreachable without reporting — no
+  // events ever arrive). Returns true when the press was consumed.
+  bool handle_title_bar_button_click(const term::MouseEvent& mouse,
+                                     Window& window);
 
   // The ten move operations (Funky window_manager.fky:1240-1545, one
   // function per key). Every mutation clears up_to_date so the next
