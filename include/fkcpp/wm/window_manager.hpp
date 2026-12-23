@@ -24,7 +24,9 @@ namespace fkcpp::wm {
 // toolkit (concept doc fkcpp-wm §C.4). A regular object like io::IoObject:
 // it owns windows and panes as real objects with stable identity, mutated
 // directly with dirty flags — never threaded through return values (§C.3,
-// the anti-straitjacket principle).
+// the anti-straitjacket principle). Applications conventionally name their
+// instance `wm` — Funky's convention (window_manager.fky passes &wm
+// through every operation), Michael's ruling 2026-12-23.
 //
 // Governance (§12 rulings, carried over in concept §C.2): this class holds
 // NO io reference. It paints windows into the Terminal's Canvas; update()

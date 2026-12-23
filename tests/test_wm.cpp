@@ -48,18 +48,18 @@ bool contains(const std::string &haystack, const std::string &needle) {
 void test_skeleton_update_contract() {
   fkcpp::term::Terminal terminal;
   terminal.resize(20, 5);
-  fkcpp::wm::WindowManager windows(terminal);
+  fkcpp::wm::WindowManager wm(terminal);
 
   // No windows: the manager passes the Terminal's diff through unchanged.
-  check(!windows.update().empty(), "first pass emits the full-canvas redraw");
-  check(windows.update().empty(),
+  check(!wm.update().empty(), "first pass emits the full-canvas redraw");
+  check(wm.update().empty(),
         "an unchanged canvas emits nothing after the baseline");
 
   terminal.draw_text(0, 0, "wmtext");
-  const std::string redraw = windows.update();
+  const std::string redraw = wm.update();
   check(!redraw.empty() && contains(redraw, "wmtext"),
-        "canvas content flows through windows.update()");
-  check(windows.update().empty(),
+        "canvas content flows through wm.update()");
+  check(wm.update().empty(),
         "the pass after content emits nothing (diff model)");
 }
 
@@ -67,37 +67,36 @@ void test_skeleton_update_contract() {
 void test_window_identity_and_ownership() {
   fkcpp::term::Terminal terminal;
   terminal.resize(20, 5);
-  fkcpp::wm::WindowManager windows(terminal);
+  fkcpp::wm::WindowManager wm(terminal);
 
-  check(windows.focused_window() == nullptr,
+  check(wm.focused_window() == nullptr,
         "a manager without windows has no focused window");
 
-  fkcpp::wm::Window &first = windows.create_window("First");
-  fkcpp::wm::Window &second = windows.create_window("Second");
+  fkcpp::wm::Window &first = wm.create_window("First");
+  fkcpp::wm::Window &second = wm.create_window("Second");
 
-  check(windows.focused_window() == &second, "creating a window focuses it");
+  check(wm.focused_window() == &second, "creating a window focuses it");
   check(first.window_identity() != second.window_identity(),
         "every window carries a unique stamped identity");
 
   // Identity survives across unrelated operations (nothing is copied).
   const std::uint64_t first_identity = first.window_identity();
-  windows.focus_next_window();
-  windows.focus_previous_window();
+  wm.focus_next_window();
+  wm.focus_previous_window();
   check(first.window_identity() == first_identity,
         "identity is stable across focus cycling");
 
   // Closing the focused window moves focus to its successor.
-  windows.close_window(second);
-  check(windows.focused_window() == &first,
+  wm.close_window(second);
+  check(wm.focused_window() == &first,
         "closing the focused window focuses the successor");
 
   // Closing the last window leaves no focus; focus calls stay inert.
-  windows.close_window(first);
-  check(windows.focused_window() == nullptr,
-        "closing the last window clears focus");
-  windows.focus_next_window();
-  windows.focus_previous_window();
-  check(windows.focused_window() == nullptr,
+  wm.close_window(first);
+  check(wm.focused_window() == nullptr, "closing the last window clears focus");
+  wm.focus_next_window();
+  wm.focus_previous_window();
+  check(wm.focused_window() == nullptr,
         "focus cycling with no windows is inert");
 
   // A foreign window (owned by ANOTHER manager) is rejected, not silently
@@ -106,14 +105,14 @@ void test_window_identity_and_ownership() {
   fkcpp::wm::Window &foreign_window = other_manager.create_window("Foreign");
   bool threw_on_close = false;
   try {
-    windows.close_window(foreign_window);
+    wm.close_window(foreign_window);
   } catch (const std::invalid_argument &) {
     threw_on_close = true;
   }
   check(threw_on_close, "closing a foreign window throws");
   bool threw_on_focus = false;
   try {
-    windows.focus_window(foreign_window);
+    wm.focus_window(foreign_window);
   } catch (const std::invalid_argument &) {
     threw_on_focus = true;
   }
@@ -124,35 +123,34 @@ void test_window_identity_and_ownership() {
 void test_focus_cycling() {
   fkcpp::term::Terminal terminal;
   terminal.resize(20, 5);
-  fkcpp::wm::WindowManager windows(terminal);
+  fkcpp::wm::WindowManager wm(terminal);
 
-  fkcpp::wm::Window &first = windows.create_window("First");
-  fkcpp::wm::Window &second = windows.create_window("Second");
-  fkcpp::wm::Window &third = windows.create_window("Third");
+  fkcpp::wm::Window &first = wm.create_window("First");
+  fkcpp::wm::Window &second = wm.create_window("Second");
+  fkcpp::wm::Window &third = wm.create_window("Third");
 
-  windows.focus_next_window();
-  check(windows.focused_window() == &first,
+  wm.focus_next_window();
+  check(wm.focused_window() == &first,
         "focus_next from the last window wraps to the first");
-  windows.focus_previous_window();
-  check(windows.focused_window() == &third,
+  wm.focus_previous_window();
+  check(wm.focused_window() == &third,
         "focus_previous from the first window wraps to the last");
-  windows.focus_previous_window();
-  check(windows.focused_window() == &second,
-        "focus_previous steps back one window");
+  wm.focus_previous_window();
+  check(wm.focused_window() == &second, "focus_previous steps back one window");
 
-  windows.focus_window(third);
-  check(windows.focused_window() == &third, "focus_window sets focus directly");
+  wm.focus_window(third);
+  check(wm.focused_window() == &third, "focus_window sets focus directly");
 }
 
 // ---------------------------------------------------------------------------
 void test_band_geometry() {
   fkcpp::term::Terminal terminal;
   terminal.resize(24, 8);
-  fkcpp::wm::WindowManager windows(terminal);
+  fkcpp::wm::WindowManager wm(terminal);
 
   // A single window fills the root leaf — the degenerate tree IS Funky's
   // flat stack (concept §C.5), so the geometry matches C1a' exactly.
-  fkcpp::wm::Window &window = windows.create_window("Geo");
+  fkcpp::wm::Window &window = wm.create_window("Geo");
   check(window.x == 0 && window.y == 0 && window.width == 24 &&
             window.height == 8,
         "one window covers the whole canvas (the degenerate tree)");
@@ -198,10 +196,10 @@ void test_band_geometry() {
 void test_title_bar_painting() {
   fkcpp::term::Terminal terminal;
   terminal.resize(20, 5);
-  fkcpp::wm::WindowManager windows(terminal);
+  fkcpp::wm::WindowManager wm(terminal);
 
-  windows.create_window("Hello");
-  windows.update();  // baseline: sentinel-forced full redraw
+  wm.create_window("Hello");
+  wm.update();  // baseline: sentinel-forced full redraw
 
   // The title bar is row 0 (the window's top row): tinted background,
   // BLACK text, attributes cleared — Funky parity.
@@ -214,21 +212,21 @@ void test_title_bar_painting() {
         "title-bar attributes are cleared (NORMAL)");
 
   // An unchanged canvas emits nothing — the diff model holds with windows.
-  check(windows.update().empty(), "repainting identical state emits nothing");
+  check(wm.update().empty(), "repainting identical state emits nothing");
 }
 
 // ---------------------------------------------------------------------------
 void test_focus_tint_switching() {
   fkcpp::term::Terminal terminal;
   terminal.resize(20, 5);
-  fkcpp::wm::WindowManager windows(terminal);
+  fkcpp::wm::WindowManager wm(terminal);
 
   // Two stacked bands (C3c): three content rows over two titles leave
   // shares 1+2, so "First" owns rows 0-1 and "Second" (created last,
   // focused) rows 2-4 — the geometry is disjoint, nothing paints over.
-  fkcpp::wm::Window &first = windows.create_window("First");
-  windows.create_window("Second");
-  windows.update();
+  fkcpp::wm::Window &first = wm.create_window("First");
+  wm.create_window("Second");
+  wm.update();
 
   check(terminal.get_cell(0, 0).character == U'F' &&
             terminal.get_cell(0, 0).bg_color == 0x70A0A0u,
@@ -239,8 +237,8 @@ void test_focus_tint_switching() {
 
   // Focus moves to the first window: both tints flip in their own rows —
   // with disjoint geometry each title stays visible beside the other's.
-  windows.focus_window(first);
-  windows.update();
+  wm.focus_window(first);
+  wm.update();
   check(terminal.get_cell(0, 0).bg_color == 0x00C0C0u &&
             terminal.get_cell(0, 2).bg_color == 0x70A0A0u,
         "focus repaints both title bars in place (no paint-over)");
@@ -250,11 +248,11 @@ void test_focus_tint_switching() {
 void test_minimized_shows_title_bar_only() {
   fkcpp::term::Terminal terminal;
   terminal.resize(20, 5);
-  fkcpp::wm::WindowManager windows(terminal);
+  fkcpp::wm::WindowManager wm(terminal);
 
-  fkcpp::wm::Window &window = windows.create_window("Mini");
+  fkcpp::wm::Window &window = wm.create_window("Mini");
   terminal.draw_text(0, 2, "content");
-  windows.update();  // baseline: title bar + app content on the canvas
+  wm.update();  // baseline: title bar + app content on the canvas
 
   check(terminal.get_cell(0, 0).character == U'M',
         "the title bar is painted from a fresh window");
@@ -268,7 +266,7 @@ void test_minimized_shows_title_bar_only() {
   // pass paints exactly as before: Funky's branch-1 exclusion also spares
   // the FOCUSED window's band from the collapse outright.
   window.size_state = fkcpp::wm::window_size_state::minimized;
-  windows.update();
+  wm.update();
 
   check(terminal.get_cell(0, 0).character == U'M',
         "a minimized window keeps its title bar");
@@ -276,7 +274,7 @@ void test_minimized_shows_title_bar_only() {
         "the minimized title bar keeps the focus tint");
   check(terminal.get_cell(0, 2).character == U'c',
         "minimized paint skips the content band entirely");
-  check(windows.update().empty(),
+  check(wm.update().empty(),
         "a second minimized pass emits nothing (diff model)");
 
   // The collapse itself is C3b's accounting, verified directly in
@@ -287,17 +285,17 @@ void test_minimized_shows_title_bar_only() {
 void test_shrink_enlarge() {
   fkcpp::term::Terminal terminal;
   terminal.resize(20, 10);
-  fkcpp::wm::WindowManager windows(terminal);
+  fkcpp::wm::WindowManager wm(terminal);
 
-  fkcpp::wm::Window &first = windows.create_window("First");
-  fkcpp::wm::Window &second = windows.create_window("Second");  // focused
+  fkcpp::wm::Window &first = wm.create_window("First");
+  fkcpp::wm::Window &second = wm.create_window("Second");  // focused
   check(first.height == 5 && second.y == 5 && second.height == 5,
         "the baseline stack: two even bands");
 
   // shrink minimizes an UNFOCUSED window (R3): the band collapses to its
   // title line and the freed rows flow to its sibling — eagerly, without
   // an update() call.
-  windows.shrink(first);
+  wm.shrink(first);
   check(first.size_state == fkcpp::wm::window_size_state::minimized &&
             first.height == 1 && first.content_height == 0,
         "shrink collapses the unfocused band to its title line");
@@ -306,13 +304,13 @@ void test_shrink_enlarge() {
         " (extents stay the owner's data)");
 
   // Shrink again is a no-op (Funky's already-minimized branch).
-  windows.shrink(first);
+  wm.shrink(first);
   check(first.height == 1 && second.height == 9,
         "shrinking a minimized window is inert");
 
   // enlarge on a MINIMIZED window restores normal sharing (Funky's
   // un-minimize branch): the stack re-splits evenly.
-  windows.enlarge(first);
+  wm.enlarge(first);
   check(first.size_state == fkcpp::wm::window_size_state::normal &&
             first.height == 5 && second.height == 5 && second.y == 5,
         "enlarging a minimized window restores the even split");
@@ -321,16 +319,16 @@ void test_shrink_enlarge() {
   // sets the state but spares its band from the collapse — the geometry
   // does not change (window_manager.fky's focused/parent exclusion, kept
   // verbatim by layout_leaf_bands).
-  windows.shrink(second);
+  wm.shrink(second);
   check(second.size_state == fkcpp::wm::window_size_state::minimized &&
             second.height == 5 && first.height == 5,
         "a minimized FOCUSED window is spared the collapse (Funky quirk)");
-  windows.enlarge(second);  // back to normal for the maximize phase
+  wm.enlarge(second);  // back to normal for the maximize phase
 
   // enlarge on a normal window MAXIMIZES it: all content rows of the pane
   // go to it, every other band collapses to its title line (Funky's
   // compute_maximized_layout accounting — 1 + available - window_count).
-  windows.enlarge(first);
+  wm.enlarge(first);
   check(first.size_state == fkcpp::wm::window_size_state::maximized &&
             first.height == 9 && first.content_height == 0,
         "the maximized band takes every content row of the pane");
@@ -340,7 +338,7 @@ void test_shrink_enlarge() {
   // One maximized window per pane: enlarging the SECOND de-maximizes the
   // first (Funky's single-maximized semantics, scoped to the leaf). The
   // maximizer keeps its stack position — first's title row sits above it.
-  windows.enlarge(second);
+  wm.enlarge(second);
   check(first.size_state == fkcpp::wm::window_size_state::normal &&
             first.height == 1,
         "enlarging another window de-maximizes this pane's maximized one");
@@ -353,14 +351,14 @@ void test_shrink_enlarge() {
   fkcpp::wm::Window &foreign = other_manager.create_window("Foreign");
   bool threw_on_shrink = false;
   try {
-    windows.shrink(foreign);
+    wm.shrink(foreign);
   } catch (const std::invalid_argument &) {
     threw_on_shrink = true;
   }
   check(threw_on_shrink, "shrinking a foreign window throws");
   bool threw_on_enlarge = false;
   try {
-    windows.enlarge(foreign);
+    wm.enlarge(foreign);
   } catch (const std::invalid_argument &) {
     threw_on_enlarge = true;
   }
@@ -371,21 +369,21 @@ void test_shrink_enlarge() {
 void test_closed_window_stops_being_painted() {
   fkcpp::term::Terminal terminal;
   terminal.resize(20, 5);
-  fkcpp::wm::WindowManager windows(terminal);
+  fkcpp::wm::WindowManager wm(terminal);
 
-  windows.create_window("Doomed");
-  windows.update();
+  wm.create_window("Doomed");
+  wm.update();
   check(terminal.get_cell(0, 0).character == U'D',
         "the window's title bar is on the canvas");
 
   // Close it and create a replacement: the closed window is scrubbed from
   // the root leaf's band stack (C3c) and the new one re-lays-out over the
   // freed rows — with a single band left, it fills the whole canvas again.
-  windows.close_window(*windows.focused_window());
-  fkcpp::wm::Window &replacement = windows.create_window("New");
+  wm.close_window(*wm.focused_window());
+  fkcpp::wm::Window &replacement = wm.create_window("New");
   check(replacement.height == terminal.height && replacement.y == 0,
         "the replacement band fills the leaf after the close re-stack");
-  windows.update();
+  wm.update();
   check(terminal.get_cell(0, 0).character == U'N',
         "after close+create the new window owns the title row");
 }
@@ -395,23 +393,23 @@ void test_closed_window_stops_being_painted() {
 // ---------------------------------------------------------------------------
 
 // Feed one navigation key through the WM's routing; returns consumed-or-not.
-bool press_key(fkcpp::wm::WindowManager &windows, int key_code) {
+bool press_key(fkcpp::wm::WindowManager &wm, int key_code) {
   fkcpp::term::KeyEvent key_event(static_cast<fkcpp::term::Key>(key_code));
-  return windows.handle_event(key_event);
+  return wm.handle_event(key_event);
 }
 
 // ---------------------------------------------------------------------------
 void test_navigation_routing() {
   fkcpp::term::Terminal terminal;
   terminal.resize(20, 10);
-  fkcpp::wm::WindowManager windows(terminal);
+  fkcpp::wm::WindowManager wm(terminal);
 
   // No windows: navigation is inert and passes through.
   fkcpp::term::KeyEvent cursor_down(fkcpp::term::KC::CURSOR_DOWN);
-  check(!windows.handle_event(cursor_down),
+  check(!wm.handle_event(cursor_down),
         "with no windows navigation passes through");
 
-  fkcpp::wm::Window &window = windows.create_window("Nav");
+  fkcpp::wm::Window &window = wm.create_window("Nav");
   window.content_width = 40;
   window.content_height = 40;
 
@@ -424,20 +422,20 @@ void test_navigation_routing() {
       fkcpp::term::KC::CTRL_HOME,   fkcpp::term::KC::CTRL_END};
   bool all_consumed = true;
   for (int key_code : nav_keys) {
-    all_consumed = all_consumed && press_key(windows, key_code);
+    all_consumed = all_consumed && press_key(wm, key_code);
   }
   check(all_consumed, "all ten navigation keys are consumed");
 
   // Everything else passes through to the app.
   fkcpp::term::KeyEvent letter(U'q');
-  check(!windows.handle_event(letter), "ordinary keys pass through");
+  check(!wm.handle_event(letter), "ordinary keys pass through");
   fkcpp::term::KeyEvent escape(fkcpp::term::KC::ESCAPE);
-  check(!windows.handle_event(escape), "ESCAPE passes through (app quits)");
+  check(!wm.handle_event(escape), "ESCAPE passes through (app quits)");
 
   // Wheel parity: the term layer promotes wheel to CURSOR_UP/DOWN, so at
   // the WM those ARE the routing keys — one stream (B.2's design).
   window.first_visible_row = 5;
-  press_key(windows, fkcpp::term::KC::CURSOR_DOWN);
+  press_key(wm, fkcpp::term::KC::CURSOR_DOWN);
   check(window.first_visible_row == 6,
         "a promoted wheel key scrolls the band like a cursor key");
 }
@@ -446,9 +444,9 @@ void test_navigation_routing() {
 void test_band_scrolling_without_cursor() {
   fkcpp::term::Terminal terminal;
   terminal.resize(20, 10);  // band = 9 rows (title takes one)
-  fkcpp::wm::WindowManager windows(terminal);
+  fkcpp::wm::WindowManager wm(terminal);
 
-  fkcpp::wm::Window &window = windows.create_window("Scroll");
+  fkcpp::wm::Window &window = wm.create_window("Scroll");
   check(window.first_visible_row == 1 && window.first_visible_column == 1,
         "scroll offsets start at Funky's 1-based top-left");
   check(!window.cursor_row.has_value(),
@@ -458,43 +456,43 @@ void test_band_scrolling_without_cursor() {
   window.content_width = 60;
 
   // Band scrolls down while a full band fits inside the content.
-  press_key(windows, fkcpp::term::KC::CURSOR_DOWN);
+  press_key(wm, fkcpp::term::KC::CURSOR_DOWN);
   check(window.first_visible_row == 2, "CURSOR_DOWN scrolls one row");
   // Bound: first+band <= content_height stops at row 32 (32+9-1 = 40).
   window.first_visible_row = 32;
-  press_key(windows, fkcpp::term::KC::CURSOR_DOWN);
+  press_key(wm, fkcpp::term::KC::CURSOR_DOWN);
   check(window.first_visible_row == 32, "band scroll stops at content end");
 
   // Top bound: row 1 never scrolls up.
   window.first_visible_row = 1;
-  press_key(windows, fkcpp::term::KC::CURSOR_UP);
+  press_key(wm, fkcpp::term::KC::CURSOR_UP);
   check(window.first_visible_row == 1, "band scroll floors at row 1");
 
   // Page jump: one band height, capped so the last band stays full.
   window.first_visible_row = 1;
-  press_key(windows, fkcpp::term::KC::PAGE_DOWN);
+  press_key(wm, fkcpp::term::KC::PAGE_DOWN);
   check(window.first_visible_row == 10, "PAGE_DOWN jumps one band (9 rows)");
   window.first_visible_row = 32;
-  press_key(windows, fkcpp::term::KC::PAGE_DOWN);
+  press_key(wm, fkcpp::term::KC::PAGE_DOWN);
   check(window.first_visible_row == 32,
         "PAGE_DOWN caps at the last full-band position");
   window.first_visible_row = 3;
-  press_key(windows, fkcpp::term::KC::PAGE_UP);
+  press_key(wm, fkcpp::term::KC::PAGE_UP);
   check(window.first_visible_row == 1, "PAGE_UP floors at row 1");
 
   // HOME/END go to the horizontal edges (no cursor: band scrolls).
   window.first_visible_column = 20;
-  press_key(windows, fkcpp::term::KC::HOME);
+  press_key(wm, fkcpp::term::KC::HOME);
   check(window.first_visible_column == 1, "HOME resets the column offset");
   window.content_width = 60;  // 60 - 20 + 1 = 41: last full-band column
-  press_key(windows, fkcpp::term::KC::END);
+  press_key(wm, fkcpp::term::KC::END);
   check(window.first_visible_column == 41, "END scrolls to the line end");
 
   // CTRL_HOME/CTRL_END: rows to the extremes.
   window.first_visible_row = 20;
-  press_key(windows, fkcpp::term::KC::CTRL_HOME);
+  press_key(wm, fkcpp::term::KC::CTRL_HOME);
   check(window.first_visible_row == 1, "CTRL_HOME resets the row offset");
-  press_key(windows, fkcpp::term::KC::CTRL_END);
+  press_key(wm, fkcpp::term::KC::CTRL_END);
   check(window.first_visible_row == 32,
         "CTRL_END scrolls to the last full band (40-9+1)");
 }
@@ -503,60 +501,60 @@ void test_band_scrolling_without_cursor() {
 void test_cursor_movement_branch() {
   fkcpp::term::Terminal terminal;
   terminal.resize(20, 10);
-  fkcpp::wm::WindowManager windows(terminal);
+  fkcpp::wm::WindowManager wm(terminal);
 
-  fkcpp::wm::Window &window = windows.create_window("Cursor");
+  fkcpp::wm::Window &window = wm.create_window("Cursor");
   window.content_width = 40;
   window.content_height = 40;
   window.cursor_column = 5;
   window.cursor_row = 5;
 
   // With a cursor, navigation moves the CURSOR — the band stays put.
-  press_key(windows, fkcpp::term::KC::CURSOR_DOWN);
+  press_key(wm, fkcpp::term::KC::CURSOR_DOWN);
   check(window.cursor_row == 6 && window.first_visible_row == 1,
         "CURSOR_DOWN moves the cursor, not the band");
-  press_key(windows, fkcpp::term::KC::CURSOR_RIGHT);
+  press_key(wm, fkcpp::term::KC::CURSOR_RIGHT);
   check(window.cursor_column == 6, "CURSOR_RIGHT moves the cursor");
-  press_key(windows, fkcpp::term::KC::CURSOR_LEFT);
+  press_key(wm, fkcpp::term::KC::CURSOR_LEFT);
   check(window.cursor_column == 5, "CURSOR_LEFT moves back");
 
   // Bounds: top/left floor at 1, bottom bound is the content height.
   window.cursor_row = 1;
-  press_key(windows, fkcpp::term::KC::CURSOR_UP);
+  press_key(wm, fkcpp::term::KC::CURSOR_UP);
   check(window.cursor_row == 1, "cursor floors at row 1");
   window.cursor_row = 40;
-  press_key(windows, fkcpp::term::KC::CURSOR_DOWN);
+  press_key(wm, fkcpp::term::KC::CURSOR_DOWN);
   check(window.cursor_row == 40, "cursor stops at the content height");
   window.cursor_column = 1;
-  press_key(windows, fkcpp::term::KC::CURSOR_LEFT);
+  press_key(wm, fkcpp::term::KC::CURSOR_LEFT);
   check(window.cursor_column == 1, "cursor floors at column 1");
 
   // Funky's typing-room quirk: the cursor may run +10 past the wider of
   // content and band width (window_manager.fky move_right).
   window.cursor_column = 49;  // max(40, 20) + 10 = 50 is the bound
-  press_key(windows, fkcpp::term::KC::CURSOR_RIGHT);
+  press_key(wm, fkcpp::term::KC::CURSOR_RIGHT);
   check(window.cursor_column == 50, "cursor reaches the +10 typing room");
-  press_key(windows, fkcpp::term::KC::CURSOR_RIGHT);
+  press_key(wm, fkcpp::term::KC::CURSOR_RIGHT);
   check(window.cursor_column == 50, "typing-room bound holds");
 
   // Page jumps and edges on the cursor branch.
   window.cursor_row = 20;
-  press_key(windows, fkcpp::term::KC::PAGE_DOWN);
+  press_key(wm, fkcpp::term::KC::PAGE_DOWN);
   check(window.cursor_row == 29, "PAGE_DOWN jumps a band (capped at 40)");
   window.cursor_row = 5;
-  press_key(windows, fkcpp::term::KC::PAGE_UP);
+  press_key(wm, fkcpp::term::KC::PAGE_UP);
   check(window.cursor_row == 1, "PAGE_UP floors the cursor at row 1");
-  press_key(windows, fkcpp::term::KC::HOME);
+  press_key(wm, fkcpp::term::KC::HOME);
   check(window.cursor_column == 1 && window.first_visible_column == 1,
         "HOME takes the cursor and the band to column 1");
-  press_key(windows, fkcpp::term::KC::END);
+  press_key(wm, fkcpp::term::KC::END);
   check(
       window.cursor_column == 40,
       "END takes the cursor to the content-width stand-in (no line data yet)");
-  press_key(windows, fkcpp::term::KC::CTRL_HOME);
+  press_key(wm, fkcpp::term::KC::CTRL_HOME);
   check(window.cursor_row == 1 && window.first_visible_row == 1,
         "CTRL_HOME resets row for cursor and band");
-  press_key(windows, fkcpp::term::KC::CTRL_END);
+  press_key(wm, fkcpp::term::KC::CTRL_END);
   check(window.cursor_row == 40, "CTRL_END takes the cursor to the bottom");
 }
 
@@ -564,20 +562,20 @@ void test_cursor_movement_branch() {
 void test_scroll_follow_check_contents() {
   fkcpp::term::Terminal terminal;
   terminal.resize(20, 10);  // band height 9 → margin = 9 >> 2 = 2
-  fkcpp::wm::WindowManager windows(terminal);
+  fkcpp::wm::WindowManager wm(terminal);
 
-  fkcpp::wm::Window &window = windows.create_window("Follow");
+  fkcpp::wm::Window &window = wm.create_window("Follow");
   window.content_height = 100;
   window.content_width = 100;
   window.cursor_row = 5;
   window.cursor_column = 5;
-  windows.update();  // baseline (clean pass: no scroll-follow runs)
+  wm.update();  // baseline (clean pass: no scroll-follow runs)
 
   // The dirty flag gates the follow (Funky's prepare_update): direct field
   // writes do NOT re-arm it — only WM mutations do. A cursor parked far
   // outside the margins stays parked on clean passes.
   window.cursor_row = 50;
-  windows.update();
+  wm.update();
   check(window.first_visible_row == 1,
         "clean passes never run scroll-follow (direct writes stay inert)");
 
@@ -585,11 +583,11 @@ void test_scroll_follow_check_contents() {
   // with the band at row 1: bottom_y = 1+9-1-2 = 7, 50 > 7 → last_visible =
   // min(50+2, 100) = 52 → first = max(52-9+1, 1) = 44. The cursor lands
   // exactly `margin` above the band bottom — stable on the next pass.
-  press_key(windows, fkcpp::term::KC::CURSOR_LEFT);  // any move arms the flag
-  windows.update();
+  press_key(wm, fkcpp::term::KC::CURSOR_LEFT);  // any move arms the flag
+  wm.update();
   check(window.first_visible_row == 44,
         "a deep cursor scrolls until the margin opens below it");
-  windows.update();
+  wm.update();
   check(window.first_visible_row == 44 && window.cursor_row == 50,
         "the follow is stable and never moves the cursor itself");
 
@@ -598,16 +596,16 @@ void test_scroll_follow_check_contents() {
   // past the TOP margin instead: cursor_row 20, band 44 → top_y = 46,
   // 20 < 46 → first = max(20-2, 1) = 18.
   window.cursor_row = 20;
-  press_key(windows, fkcpp::term::KC::CURSOR_LEFT);
-  windows.update();
+  press_key(wm, fkcpp::term::KC::CURSOR_LEFT);
+  wm.update();
   check(window.first_visible_row == 18,
         "a cursor above the top margin scrolls the band up after it");
 
   // Floor: a cursor far above row 1 floors the band at 1.
   window.cursor_row = 1;
   window.first_visible_row = 30;
-  press_key(windows, fkcpp::term::KC::CURSOR_LEFT);
-  windows.update();
+  press_key(wm, fkcpp::term::KC::CURSOR_LEFT);
+  wm.update();
   check(window.first_visible_row == 1,
         "the upward follow floors at content row 1");
 
@@ -619,19 +617,19 @@ void test_scroll_follow_check_contents() {
   window.first_visible_row = 1;
   window.cursor_column = 30;
   window.first_visible_column = 1;
-  press_key(windows, fkcpp::term::KC::CURSOR_UP);
-  windows.update();
+  press_key(wm, fkcpp::term::KC::CURSOR_UP);
+  wm.update();
   check(window.first_visible_column == 16,
         "cursor past the right margin scrolls columns after it");
-  windows.update();
+  wm.update();
   check(window.first_visible_column == 16,
         "the horizontal follow is stable once inside");
 
   // Left mirror: cursor 2, band at 16 → left_x = 16+5 = 21; 2 < 21 →
   // first = max(2-5, 1) = 1.
   window.cursor_column = 2;
-  press_key(windows, fkcpp::term::KC::CURSOR_RIGHT);
-  windows.update();
+  press_key(wm, fkcpp::term::KC::CURSOR_RIGHT);
+  wm.update();
   check(window.first_visible_column == 1,
         "a cursor left of the band scrolls back to column 1");
 }
@@ -640,10 +638,10 @@ void test_scroll_follow_check_contents() {
 void test_click_to_focus() {
   fkcpp::term::Terminal terminal;
   terminal.resize(20, 10);
-  fkcpp::wm::WindowManager windows(terminal);
+  fkcpp::wm::WindowManager wm(terminal);
 
-  fkcpp::wm::Window &first = windows.create_window("First");
-  fkcpp::wm::Window &second = windows.create_window("Second");
+  fkcpp::wm::Window &first = wm.create_window("First");
+  fkcpp::wm::Window &second = wm.create_window("Second");
 
   // Real pane geometry (C3c): the two bands stack — "First" owns rows
   // 0-4 (title + four content rows), "Second" rows 5-9. The hit-test
@@ -656,31 +654,31 @@ void test_click_to_focus() {
   fkcpp::term::MouseEvent click;
   click.x = 5;  // column 4 → inside both bands' columns
   click.y = 8;  // row 7 → inside `second` (rows 5-9), below `first`
-  windows.focus_window(first);
-  check(windows.handle_event(click), "a press inside a window is consumed");
-  check(windows.focused_window() == &second, "the clicked window takes focus");
+  wm.focus_window(first);
+  check(wm.handle_event(click), "a press inside a window is consumed");
+  check(wm.focused_window() == &second, "the clicked window takes focus");
 
   click.y = 3;  // row 2 → inside `first` (rows 0-4)
-  windows.focus_window(second);
-  check(windows.handle_event(click), "a press in the upper band is consumed");
-  check(windows.focused_window() == &first, "the upper band takes focus");
+  wm.focus_window(second);
+  check(wm.handle_event(click), "a press in the upper band is consumed");
+  check(wm.focused_window() == &first, "the upper band takes focus");
 
   // A release carries no focus change (press semantics — Funky parity).
   click.released = true;
-  windows.focus_window(second);
-  check(!windows.handle_event(click), "a release passes through");
-  check(windows.focused_window() == &second, "a release does not change focus");
+  wm.focus_window(second);
+  check(!wm.handle_event(click), "a release passes through");
+  check(wm.focused_window() == &second, "a release does not change focus");
 
   // A press outside every window passes through.
   click.released = false;
   terminal.resize(30, 12);  // bounds grow: relayout on the next update
-  windows.update();
+  wm.update();
   check(first.height == 6 && second.y == 6,
         "a terminal resize re-lays-out the stack (update_size parity)");
   click.x = 25;  // column 24 → inside the wider bands' columns...
   click.y = 20;  // row 19 → below both bands (rows 0-11) — outside
-  check(!windows.handle_event(click), "a click outside all windows passes");
-  check(windows.focused_window() == &second, "focus is unchanged");
+  check(!wm.handle_event(click), "a click outside all windows passes");
+  check(wm.focused_window() == &second, "focus is unchanged");
 
   // Mouse reporting off (the default) means no mouse events ever arrive —
   // routing simply never fires; nothing to assert beyond the type dispatch
@@ -968,11 +966,11 @@ void test_distribute_heights_ground_truth() {
 
 // Build n windows through a throwaway manager (Window's constructor is
 // WM-private) and hand back their pointers as bands.
-std::vector<fkcpp::wm::Window *> make_bands(fkcpp::wm::WindowManager &windows,
+std::vector<fkcpp::wm::Window *> make_bands(fkcpp::wm::WindowManager &wm,
                                             int count) {
   std::vector<fkcpp::wm::Window *> bands;
   for (int i = 0; i < count; ++i) {
-    bands.push_back(&windows.create_window("Band" + std::to_string(i)));
+    bands.push_back(&wm.create_window("Band" + std::to_string(i)));
   }
   return bands;
 }
@@ -988,12 +986,12 @@ void test_layout_leaf_bands() {
 
   fkcpp::term::Terminal terminal;
   terminal.resize(20, 10);
-  fkcpp::wm::WindowManager windows(terminal);
+  fkcpp::wm::WindowManager wm(terminal);
 
   // Two bands split ten rows: titles take two, the rest distributes 4+4.
-  auto bands = make_bands(windows, 2);
+  auto bands = make_bands(wm, 2);
   fkcpp::wm::layout_leaf_bands(PaneRect{0, 0, 20, 10}, bands,
-                               windows.focused_window());
+                               wm.focused_window());
   check(bands[0]->y == 0 && bands[0]->height == 5 && bands[0]->x == 0 &&
             bands[0]->width == 20,
         "first band: title row + even share at the leaf origin");
@@ -1068,8 +1066,8 @@ void test_maximized_band_layout() {
   {
     fkcpp::term::Terminal terminal;
     terminal.resize(20, 10);
-    fkcpp::wm::WindowManager windows(terminal);
-    auto bands = make_bands(windows, 3);
+    fkcpp::wm::WindowManager wm(terminal);
+    auto bands = make_bands(wm, 3);
     bands[1]->size_state = window_size_state::maximized;
     fkcpp::wm::layout_leaf_bands(PaneRect{0, 0, 20, 10}, bands, nullptr);
     check(bands[0]->height == 1 && bands[2]->height == 1,
@@ -1094,8 +1092,8 @@ void test_maximized_band_layout() {
   {
     fkcpp::term::Terminal terminal;
     terminal.resize(20, 10);
-    fkcpp::wm::WindowManager windows(terminal);
-    auto bands = make_bands(windows, 3);
+    fkcpp::wm::WindowManager wm(terminal);
+    auto bands = make_bands(wm, 3);
     bands[0]->size_state = window_size_state::maximized;
     bands[2]->size_state = window_size_state::maximized;
     fkcpp::wm::layout_leaf_bands(PaneRect{0, 0, 20, 10}, bands, nullptr);
@@ -1110,8 +1108,8 @@ void test_maximized_band_layout() {
   {
     fkcpp::term::Terminal terminal;
     terminal.resize(20, 10);
-    fkcpp::wm::WindowManager windows(terminal);
-    auto bands = make_bands(windows, 2);
+    fkcpp::wm::WindowManager wm(terminal);
+    auto bands = make_bands(wm, 2);
     bands[0]->size_state = window_size_state::minimized;
     bands[1]->size_state = window_size_state::maximized;
     fkcpp::wm::layout_leaf_bands(PaneRect{0, 0, 20, 10}, bands, bands[0]);
@@ -1125,8 +1123,8 @@ void test_maximized_band_layout() {
   {
     fkcpp::term::Terminal terminal;
     terminal.resize(20, 2);
-    fkcpp::wm::WindowManager windows(terminal);
-    auto bands = make_bands(windows, 3);
+    fkcpp::wm::WindowManager wm(terminal);
+    auto bands = make_bands(wm, 3);
     bands[0]->size_state = window_size_state::maximized;
     fkcpp::wm::layout_leaf_bands(PaneRect{0, 0, 20, 2}, bands, nullptr);
     bool all_at_least_title =
@@ -1143,15 +1141,15 @@ void test_maximized_band_layout() {
 void test_pane_operations() {
   fkcpp::term::Terminal terminal;
   terminal.resize(20, 10);
-  fkcpp::wm::WindowManager windows(terminal);
+  fkcpp::wm::WindowManager wm(terminal);
 
   // Phase 1 — split the root and place a window in each half. The existing
   // window stays in the FIRST half (the split halves the pane, not the
   // stack); the returned handle addresses the fresh second half.
-  fkcpp::wm::Window &left_window = windows.create_window("Left");
-  const fkcpp::wm::PaneHandle root = windows.root_handle();
+  fkcpp::wm::Window &left_window = wm.create_window("Left");
+  const fkcpp::wm::PaneHandle root = wm.root_handle();
   const fkcpp::wm::PaneHandle second =
-      windows.split_pane(root, fkcpp::wm::split_direction::vertical);
+      wm.split_pane(root, fkcpp::wm::split_direction::vertical);
   check(
       left_window.x == 0 && left_window.width == 10 && left_window.height == 10,
       "the first half takes the left columns, full height");
@@ -1159,14 +1157,13 @@ void test_pane_operations() {
   // The container handle now addresses a split — creating into it throws.
   bool threw_on_container = false;
   try {
-    windows.create_window_in_pane(root, "Nope");
+    wm.create_window_in_pane(root, "Nope");
   } catch (const std::invalid_argument &) {
     threw_on_container = true;
   }
   check(threw_on_container, "creating into a split container throws");
 
-  fkcpp::wm::Window &right_window =
-      windows.create_window_in_pane(second, "Right");
+  fkcpp::wm::Window &right_window = wm.create_window_in_pane(second, "Right");
   check(right_window.x == 10 && right_window.width == 10 &&
             right_window.height == 10,
         "the new window fills the second half");
@@ -1175,14 +1172,14 @@ void test_pane_operations() {
   // via first_child_handle (the container handle addresses neither half).
   // Growing the second pane from its LEFT edge moves the divider left:
   // share 500 → 350 per-mille of 20 columns = 7 + 13.
-  windows.resize_pane(second, fkcpp::wm::pane_edge::left, 3);
+  wm.resize_pane(second, fkcpp::wm::pane_edge::left, 3);
   check(right_window.x == 7 && right_window.width == 13,
         "growing the second pane from its left edge moves the divider");
 
   // Growing the first from its facing (right) edge: share 350 → 450 =
   // 9 + 11 columns.
-  const fkcpp::wm::PaneHandle first = windows.first_child_handle(root);
-  windows.resize_pane(first, fkcpp::wm::pane_edge::right, 2);
+  const fkcpp::wm::PaneHandle first = wm.first_child_handle(root);
+  wm.resize_pane(first, fkcpp::wm::pane_edge::right, 2);
   check(
       left_window.width == 9 && right_window.x == 9 && right_window.width == 11,
       "the first half grows from its facing edge; the second follows");
@@ -1190,7 +1187,7 @@ void test_pane_operations() {
   // Phase 3 — close a leaf WITH windows: they are reabsorbed into the
   // successor's leftmost leaf, never destroyed. The tree now collapses to
   // one leaf over the whole region: two bands over ten rows = 5 + 5.
-  windows.close_pane(second);
+  wm.close_pane(second);
   check(right_window.x == 0 && right_window.width == 20 &&
             right_window.height == 5 && right_window.y == 5,
         "the reabsorbed window joins the survivor's stack (full width)");
@@ -1200,7 +1197,7 @@ void test_pane_operations() {
   // The closed handle is stale — operations on it throw.
   bool threw_on_stale = false;
   try {
-    windows.split_pane(second, fkcpp::wm::split_direction::horizontal);
+    wm.split_pane(second, fkcpp::wm::split_direction::horizontal);
   } catch (const std::invalid_argument &) {
     threw_on_stale = true;
   }
@@ -1209,7 +1206,7 @@ void test_pane_operations() {
   // Phase 4 — the root pane is permanent at WM level.
   bool threw_on_root = false;
   try {
-    windows.close_pane(windows.root_handle());
+    wm.close_pane(wm.root_handle());
   } catch (const std::invalid_argument &) {
     threw_on_root = true;
   }
@@ -1221,24 +1218,24 @@ void test_pane_operations() {
   // in the right half, then split the LEFT half again — that inner
   // container is a NON-root internal node, and its second child gets a
   // window of its own to be reabsorbed by the close.
-  const fkcpp::wm::PaneHandle right_half = windows.split_pane(
-      windows.root_handle(), fkcpp::wm::split_direction::vertical);
-  fkcpp::wm::Window &inner = windows.create_window_in_pane(right_half, "Inner");
+  const fkcpp::wm::PaneHandle right_half =
+      wm.split_pane(wm.root_handle(), fkcpp::wm::split_direction::vertical);
+  fkcpp::wm::Window &inner = wm.create_window_in_pane(right_half, "Inner");
   check(inner.x == 10 && inner.width == 10 && inner.height == 10,
         "the window placed after the split fills its half");
 
   const fkcpp::wm::PaneHandle left_half =
-      windows.first_child_handle(windows.root_handle());
+      wm.first_child_handle(wm.root_handle());
   const fkcpp::wm::PaneHandle doomed_half =
-      windows.split_pane(left_half, fkcpp::wm::split_direction::vertical);
+      wm.split_pane(left_half, fkcpp::wm::split_direction::vertical);
   fkcpp::wm::Window &doomed =
-      windows.create_window_in_pane(doomed_half, "Doomed-half");
+      wm.create_window_in_pane(doomed_half, "Doomed-half");
   check(doomed.x == 5 && doomed.width == 5 && doomed.height == 10,
         "the inner split's second child takes the middle columns");
   check(left_window.width == 5 && left_window.height == 5,
         "the promoted region halves; its bands re-stack inside their half");
 
-  windows.close_pane(left_half);  // non-root internal container
+  wm.close_pane(left_half);  // non-root internal container
   check(doomed.x == 0 && doomed.width == 10 && doomed.height == 3 &&
             doomed.y == 7,
         "the dying half's window was reabsorbed into the successor's stack");
@@ -1258,7 +1255,7 @@ void test_pane_operations() {
   // windows. Placement is explicit once the screen is split.
   bool threw_on_split_root_create = false;
   try {
-    windows.create_window("Nowhere");
+    wm.create_window("Nowhere");
   } catch (const std::invalid_argument &) {
     threw_on_split_root_create = true;
   }
@@ -1268,8 +1265,8 @@ void test_pane_operations() {
 
   // The closed container's handle is stale; the promoted leaf is reachable
   // through the root — and explicit placement works after the close.
-  fkcpp::wm::Window &fresh = windows.create_window_in_pane(
-      windows.first_child_handle(windows.root_handle()), "Fresh");
+  fkcpp::wm::Window &fresh = wm.create_window_in_pane(
+      wm.first_child_handle(wm.root_handle()), "Fresh");
   check(fresh.width == 10 && fresh.y == 7,
         "an explicit placement into the promoted leaf works after the close");
 }
@@ -1281,43 +1278,43 @@ void test_pane_operations() {
 void test_message_line_and_status() {
   fkcpp::term::Terminal terminal;
   terminal.resize(20, 10);
-  fkcpp::wm::WindowManager windows(terminal);
+  fkcpp::wm::WindowManager wm(terminal);
 
-  fkcpp::wm::Window &window = windows.create_window("W");
+  fkcpp::wm::Window &window = wm.create_window("W");
   check(window.height == 10 && window.y == 0,
         "the baseline: no chrome, the window fills the canvas");
 
   // The default message occupies the bottom band alone (calc_message_
   // height's fallback): one line carves the window to nine rows.
-  windows.set_default_message("ready");
+  wm.set_default_message("ready");
   check(window.height == 9 && window.y == 0,
         "a default message carves one row off the window region");
-  windows.update();
+  wm.update();
   check(terminal.get_cell(0, 9).character == U'r',
         "the default message paints at the band's first row");
 
   // Multi-line text: heights are line counts.
-  windows.set_default_message("alpha\nbeta");
+  wm.set_default_message("alpha\nbeta");
   check(window.height == 8, "a two-line default carves two rows");
-  windows.update();
+  wm.update();
   check(terminal.get_cell(0, 8).character == U'a' &&
             terminal.get_cell(0, 9).character == U'b',
         "the lines stack from the band's top");
 
   // Shown messages REPLACE the default's band entirely — their heights
   // SUM (two one-liners = two rows; the default is not drawn alongside).
-  windows.show_message(1, 60, "one");
-  windows.show_message(2, 60, "two");
+  wm.show_message(1, 60, "one");
+  wm.show_message(2, 60, "two");
   check(window.height == 8, "shown messages carry the band while any exist");
-  windows.update();
+  wm.update();
   check(terminal.get_cell(0, 8).character == U'o' &&
             terminal.get_cell(0, 9).character == U't',
         "messages stack top-to-bottom inside the band");
 
   // A multi-line message adds its line count to the sum.
-  windows.show_message(3, 60, "x\ny\nz");
+  wm.show_message(3, 60, "x\ny\nz");
   check(window.height == 5, "the band is the SUM of message heights");
-  windows.update();
+  wm.update();
   check(terminal.get_cell(0, 5).character == U'o' &&
             terminal.get_cell(0, 7).character == U'x' &&
             terminal.get_cell(0, 9).character == U'z',
@@ -1327,8 +1324,8 @@ void test_message_line_and_status() {
   // push means the message re-enters at the END of the stack (its old
   // row re-tightens with the next message; nothing stale survives, the
   // rows are cleared before they are drawn).
-  windows.show_message(1, 60, "o");
-  windows.update();
+  wm.show_message(1, 60, "o");
+  wm.update();
   check(terminal.get_cell(0, 9).character == U'o' &&
             terminal.get_cell(0, 5).character == U't',
         "the replaced message re-enters at the stack's end (Funky order)");
@@ -1339,10 +1336,10 @@ void test_message_line_and_status() {
   // Removal frees the rows; an unknown id is a silent no-op. The stack
   // re-tightens from the band's top; rows that leave the band keep their
   // cells (the WM clears what it paints, nothing else — Funky parity).
-  windows.remove_message(2);
-  windows.remove_message(99);
+  wm.remove_message(2);
+  wm.remove_message(99);
   check(window.height == 6, "removing a message gives its rows back");
-  windows.update();
+  wm.update();
   check(terminal.get_cell(0, 6).character == U'x' &&
             terminal.get_cell(0, 9).character == U'o',
         "the stack re-tightens from the band's top after the removal");
@@ -1350,17 +1347,17 @@ void test_message_line_and_status() {
         "rows freed by a removal keep their cells until painted over");
 
   // An empty text is a removal, not a blank message.
-  windows.show_message(1, 60, "");
+  wm.show_message(1, 60, "");
   check(window.height == 7, "showing an empty text removes the entry");
 
   // Expiry is deterministic at timeout zero: the entry's instant is not
   // strictly after the update's clock reading, so update() drops it and
   // re-derives — no sleeping involved.
-  windows.remove_message(3);
-  windows.set_default_message("");
+  wm.remove_message(3);
+  wm.set_default_message("");
   check(window.height == 10, "clearing the default restores the full region");
-  windows.show_message(7, 0, "gone-at-once");
-  windows.update();
+  wm.show_message(7, 0, "gone-at-once");
+  wm.update();
   check(window.height == 10,
         "a timeout-zero message expires on the next update (band restored)");
   // Rows keep their cells from the LAST painted pass: the 'o' here is
@@ -1372,10 +1369,10 @@ void test_message_line_and_status() {
 
   // The status band: top row, right-aligned, BLACK on VERY_LIGHT_GREY —
   // and its row carves the window region down by one (first_y parity).
-  windows.set_status("READY");
+  wm.set_status("READY");
   check(window.y == 1 && window.height == 9,
         "the status row offsets the window stack (Funky's first_y)");
-  windows.update();
+  wm.update();
   const fkcpp::term::Cell &status_cell = terminal.get_cell(15, 0);
   check(status_cell.character == U'R',
         "the status right-aligns (20 - 5 = column 15)");
@@ -1383,10 +1380,10 @@ void test_message_line_and_status() {
         "the status band is BLACK on VERY_LIGHT_GREY (Funky parity)");
 
   // Clearing the status restores the window to the full height.
-  windows.set_status("");
+  wm.set_status("");
   check(window.y == 0 && window.height == 10,
         "clearing the status removes the top inset");
-  windows.update();
+  wm.update();
   check(terminal.get_cell(0, 0).character == U'W',
         "the title bar returns to row 0 after the clear");
 }
@@ -1398,7 +1395,7 @@ void test_message_line_and_status() {
 void test_menu_bar() {
   fkcpp::term::Terminal terminal;
   terminal.resize(20, 10);
-  fkcpp::wm::WindowManager windows(terminal);
+  fkcpp::wm::WindowManager wm(terminal);
 
   int alpha_fired = 0;
   int open_fired = 0;
@@ -1418,16 +1415,16 @@ void test_menu_bar() {
       {"Xray", [&xray_fired] { ++xray_fired; }},
       {"xylo zebra", [&zebra_fired] { ++zebra_fired; }},
   };
-  fkcpp::wm::Window &window = windows.create_window("W");
+  fkcpp::wm::Window &window = wm.create_window("W");
 
   // add_menu makes the bar exist: the top band appears (first_y inset) and
   // the window drops one row.
-  const int file_index = windows.add_menu("File", file_items);
+  const int file_index = wm.add_menu("File", file_items);
   check(file_index == 0, "add_menu returns the menu's index");
   check(window.y == 1 && window.height == 9,
         "the menu bar carves the top row off the window region");
 
-  windows.update();
+  wm.update();
   // The bar: first letter RED BOLD, rest BLACK BOLD on VERY_LIGHT_GREY.
   const fkcpp::term::Cell &first_letter = terminal.get_cell(0, 0);
   check(first_letter.character == U'F' && first_letter.fg_color == term::RED &&
@@ -1445,8 +1442,8 @@ void test_menu_bar() {
   // ALT + the title's first letter opens the popup — and consumes the key
   // (window navigation never sees it).
   fkcpp::term::KeyEvent alt_f(term::KC::ALT_F);
-  check(windows.handle_event(alt_f), "ALT+F opens the menu (consumed)");
-  windows.update();
+  check(wm.handle_event(alt_f), "ALT+F opens the menu (consumed)");
+  wm.update();
   // Popup geometry (Funky's create_menu box in 0-based cells): border at
   // column 0, rows 1..7 for five items (height = items + 2; content sits
   // directly under the top border), longest label ("xylo zebra" = 10) + 4
@@ -1479,22 +1476,22 @@ void test_menu_bar() {
 
   // Activation matrix — each pinned letter fires its OWN item's callback
   // (the captured counters below are the only proof) and closes the popup.
-  windows.handle_event(alt_f);
-  check(windows.handle_event(term::KeyEvent(U'a')),
+  wm.handle_event(alt_f);
+  check(wm.handle_event(term::KeyEvent(U'a')),
         "the plain word-start letter is consumed");
-  windows.handle_event(alt_f);
-  check(windows.handle_event(term::KeyEvent(U'o')),
+  wm.handle_event(alt_f);
+  check(wm.handle_event(term::KeyEvent(U'o')),
         "the second item's word start is consumed");
-  windows.handle_event(alt_f);
-  check(windows.handle_event(term::KeyEvent(U'n')),
+  wm.handle_event(alt_f);
+  check(wm.handle_event(term::KeyEvent(U'n')),
         "the FALLBACK letter ('an ape') is consumed");
-  windows.handle_event(alt_f);
-  check(windows.handle_event(term::KeyEvent(U'x')),
+  wm.handle_event(alt_f);
+  check(wm.handle_event(term::KeyEvent(U'x')),
         "the third menu's word start is consumed");
-  windows.handle_event(alt_f);
-  check(windows.handle_event(term::KeyEvent(U'z')),
+  wm.handle_event(alt_f);
+  check(wm.handle_event(term::KeyEvent(U'z')),
         "the outranking word start ('xylo zebra') is consumed");
-  windows.update();
+  wm.update();
   check(terminal.get_cell(0, 1).character == U'W',
         "the last activation closed the popup (window shows through)");
   check(alpha_fired == 1 && open_fired == 1 && ape_fired == 1 &&
@@ -1503,20 +1500,20 @@ void test_menu_bar() {
 
   // The swallowed key: 'q' belongs to nobody — consumed as menu business,
   // no callback fires, the popup stays open.
-  windows.handle_event(alt_f);
-  check(windows.handle_event(term::KeyEvent(U'q')),
+  wm.handle_event(alt_f);
+  check(wm.handle_event(term::KeyEvent(U'q')),
         "an unassigned letter with the popup open is consumed (modal-lite)");
   check(alpha_fired == 1 && open_fired == 1 && ape_fired == 1 &&
             xray_fired == 1 && zebra_fired == 1,
         "the swallowed key fired nothing");
-  windows.update();
+  wm.update();
   check(terminal.get_cell(0, 1).character == U'┏',
         "the popup stayed open under the swallowed key");
 
   // ESC closes without firing anything.
-  check(windows.handle_event(term::KeyEvent(term::KC::ESCAPE)),
+  check(wm.handle_event(term::KeyEvent(term::KC::ESCAPE)),
         "ESC with the popup open is consumed");
-  windows.update();
+  wm.update();
   check(terminal.get_cell(0, 1).character == U'W', "ESC closed the popup");
 
   // A second menu joins the bar one blank column after the first title;
@@ -1525,25 +1522,25 @@ void test_menu_bar() {
   std::vector<fkcpp::wm::MenuItem> edit_items = {
       {"Cut", [&edit_fired] { ++edit_fired; }},
   };
-  windows.add_menu("Edit", edit_items);
-  windows.update();
+  wm.add_menu("Edit", edit_items);
+  wm.update();
   check(terminal.get_cell(5, 0).character == U'E',
         "the second label starts after title width + one blank column");
 
-  windows.handle_event(fkcpp::term::KeyEvent(term::KC::ALT_E));
-  windows.update();
+  wm.handle_event(fkcpp::term::KeyEvent(term::KC::ALT_E));
+  wm.update();
   check(terminal.get_cell(5, 1).character == U'┏',
         "the popup anchors under its own label column");
-  check(windows.handle_event(fkcpp::term::KeyEvent(U'c')),
+  check(wm.handle_event(fkcpp::term::KeyEvent(U'c')),
         "the single item's shortcut fires it");
   check(edit_fired == 1, "the Edit menu's callback fired");
 
   // Switching while open: the Alt-loop runs AHEAD of the open-popup branch
   // (Funky's handle_event order) — Alt+E from File's popup moves to Edit's
   // with no intervening close.
-  windows.handle_event(alt_f);
-  windows.handle_event(fkcpp::term::KeyEvent(term::KC::ALT_E));
-  windows.update();
+  wm.handle_event(alt_f);
+  wm.handle_event(fkcpp::term::KeyEvent(term::KC::ALT_E));
+  wm.update();
   check(terminal.get_cell(5, 1).character == U'┏',
         "ALT+E while File's popup is open switches to Edit's");
   check(terminal.get_cell(0, 1).character == U'W',
@@ -1551,30 +1548,30 @@ void test_menu_bar() {
 
   // Navigation does not leak under an open popup: switch to File and press
   // a cursor key — consumed by the menu branch, the window never scrolls.
-  windows.handle_event(alt_f);
+  wm.handle_event(alt_f);
   window.first_visible_row = 3;
-  check(windows.handle_event(fkcpp::term::KeyEvent(term::KC::CURSOR_DOWN)),
+  check(wm.handle_event(fkcpp::term::KeyEvent(term::KC::CURSOR_DOWN)),
         "cursor keys are consumed while a popup is open");
   check(window.first_visible_row == 3,
         "the focused window did not scroll under the popup");
-  windows.handle_event(fkcpp::term::KeyEvent(term::KC::ESCAPE));
+  wm.handle_event(fkcpp::term::KeyEvent(term::KC::ESCAPE));
 
   // With no menus and no status the band disappears: the window returns to
   // the full height.
-  windows.remove_menu(1);  // Edit — indices shift, File keeps index 0
-  windows.remove_menu(0);  // File
+  wm.remove_menu(1);  // Edit — indices shift, File keeps index 0
+  wm.remove_menu(0);  // File
   check(window.y == 0 && window.height == 10,
         "removing every menu removes the top inset");
-  windows.update();
+  wm.update();
   check(terminal.get_cell(0, 0).character == U'W',
         "the title bar returns to row 0 with no chrome");
 
   // Out-of-range removal is inert (no throw — the bar has no guards).
-  windows.remove_menu(5);
-  windows.remove_menu(-1);
+  wm.remove_menu(5);
+  wm.remove_menu(-1);
 
   // Keys pass through untouched when the bar is empty.
-  check(!windows.handle_event(fkcpp::term::KeyEvent(term::KC::ALT_F)),
+  check(!wm.handle_event(fkcpp::term::KeyEvent(term::KC::ALT_F)),
         "with no menus ALT+F passes through");
 }
 
@@ -1586,70 +1583,69 @@ void test_menu_bar() {
 void test_colour_schemes() {
   fkcpp::term::Terminal terminal;
   terminal.resize(20, 10);
-  fkcpp::wm::WindowManager windows(terminal);
+  fkcpp::wm::WindowManager wm(terminal);
 
   // The manager starts with TEDI's three sets in order, light selected
   // (TEDI's colour_set_index_of 1 = the first entry).
-  check(windows.colour_schemes.size() == 3, "three predefined schemes");
-  check(windows.current_colour_scheme().name == "light",
+  check(wm.colour_schemes.size() == 3, "three predefined schemes");
+  check(wm.current_colour_scheme().name == "light",
         "light is the default selection (TEDI's index)");
-  check(windows.current_colour_scheme().text_colour == 0x000000u &&
-            windows.current_colour_scheme().background_colour == 0xFFFFFFu,
+  check(wm.current_colour_scheme().text_colour == 0x000000u &&
+            wm.current_colour_scheme().background_colour == 0xFFFFFFu,
         "light: BLACK on WHITE — TEDI's values verbatim");
 
-  windows.set_colour_scheme(1);
-  check(windows.current_colour_scheme().name == "dark" &&
-            windows.current_colour_scheme().text_colour == 0xF0F0F0u &&
-            windows.current_colour_scheme().background_colour == 0x201010u,
+  wm.set_colour_scheme(1);
+  check(wm.current_colour_scheme().name == "dark" &&
+            wm.current_colour_scheme().text_colour == 0xF0F0F0u &&
+            wm.current_colour_scheme().background_colour == 0x201010u,
         "dark: near-white on warm near-black — TEDI's values verbatim");
 
-  windows.set_colour_scheme(2);
-  check(windows.current_colour_scheme().name == "blue" &&
-            windows.current_colour_scheme().text_colour == 0xFFFFFFu &&
-            windows.current_colour_scheme().background_colour == 0x0000FFu,
+  wm.set_colour_scheme(2);
+  check(wm.current_colour_scheme().name == "blue" &&
+            wm.current_colour_scheme().text_colour == 0xFFFFFFu &&
+            wm.current_colour_scheme().background_colour == 0x0000FFu,
         "blue: WHITE on BLUE — the Borland reminiscence, TEDI's values");
 
   // Cycling advances one and wraps past the last (TEDI's $change_colour_set
   // walk: idx > length -> back to the first).
-  windows.cycle_colour_scheme();
-  check(windows.colour_scheme_index == 0 &&
-            windows.current_colour_scheme().name == "light",
-        "cycling past blue wraps to light");
-  windows.cycle_colour_scheme();
-  windows.cycle_colour_scheme();
-  check(windows.colour_scheme_index == 2, "cycling advances one set at a time");
+  wm.cycle_colour_scheme();
+  check(
+      wm.colour_scheme_index == 0 && wm.current_colour_scheme().name == "light",
+      "cycling past blue wraps to light");
+  wm.cycle_colour_scheme();
+  wm.cycle_colour_scheme();
+  check(wm.colour_scheme_index == 2, "cycling advances one set at a time");
 
   // User-defined schemes append; existing indices stay valid.
-  windows.add_colour_scheme(
+  wm.add_colour_scheme(
       fkcpp::wm::colour_scheme{"solarized", 0x839496, 0x002B36});
-  check(windows.colour_schemes.size() == 4 &&
-            windows.colour_schemes[2].name == "blue",
+  check(wm.colour_schemes.size() == 4 && wm.colour_schemes[2].name == "blue",
         "the user's set appends; predefined indices are stable");
-  windows.set_colour_scheme(3);
-  check(windows.current_colour_scheme().name == "solarized" &&
-            windows.current_colour_scheme().text_colour == 0x839496u &&
-            windows.current_colour_scheme().background_colour == 0x002B36u,
+  wm.set_colour_scheme(3);
+  check(wm.current_colour_scheme().name == "solarized" &&
+            wm.current_colour_scheme().text_colour == 0x839496u &&
+            wm.current_colour_scheme().background_colour == 0x002B36u,
         "the user's set is selectable like any other");
-  windows.cycle_colour_scheme();
-  check(windows.colour_scheme_index == 0,
+  wm.cycle_colour_scheme();
+  check(wm.colour_scheme_index == 0,
         "cycling accounts for the appended set (solarized wraps to light)");
 
   // Out-of-range selection throws — a silent no-op would let the app's UI
   // state drift from what is painted.
   bool threw_on_high = false;
   try {
-    windows.set_colour_scheme(4);
+    wm.set_colour_scheme(4);
   } catch (const std::invalid_argument &) {
     threw_on_high = true;
   }
   check(threw_on_high, "out-of-range selection throws");
   bool threw_on_negative = false;
   try {
-    windows.set_colour_scheme(-1);
+    wm.set_colour_scheme(-1);
   } catch (const std::invalid_argument &) {
     threw_on_negative = true;
   }
-  check(threw_on_negative && windows.colour_scheme_index == 0,
+  check(threw_on_negative && wm.colour_scheme_index == 0,
         "negative selection throws and changes nothing");
 }
 
@@ -1661,21 +1657,21 @@ void test_colour_schemes() {
 void test_modal_dialog() {
   fkcpp::term::Terminal terminal;
   terminal.resize(20, 10);
-  fkcpp::wm::WindowManager windows(terminal);
+  fkcpp::wm::WindowManager wm(terminal);
 
-  fkcpp::wm::Window &window = windows.create_window("W");
+  fkcpp::wm::Window &window = wm.create_window("W");
   window.content_height = 40;  // navigation has somewhere to scroll
 
   // close_dialog with none open is inert (Funky's guard shape).
-  windows.close_dialog();
-  check(!windows.dialog_open(), "closing when no dialog is open is inert");
+  wm.close_dialog();
+  check(!wm.dialog_open(), "closing when no dialog is open is inert");
 
   // Geometry: title "Hi" + lines {"one","two"} → box = longest+6 × count+4
   // = 9 × 6, centred x=(20-9)/2=5, y=(10-6)/2=2 (odd remainder leans left —
   // Funky's integer division).
-  windows.open_dialog(fkcpp::wm::Dialog{"Hi", {"one", "two"}});
-  check(windows.dialog_open(), "open_dialog opens the single slot");
-  windows.update();
+  wm.open_dialog(fkcpp::wm::Dialog{"Hi", {"one", "two"}});
+  check(wm.dialog_open(), "open_dialog opens the single slot");
+  wm.update();
   check(terminal.get_cell(5, 2).character == U'┏' &&
             terminal.get_cell(13, 7).character == U'┛',
         "the box centres with Funky's layout_dialog arithmetic");
@@ -1707,8 +1703,8 @@ void test_modal_dialog() {
   const fkcpp::term::Cell &light_line = terminal.get_cell(8, 4);
   check(light_line.fg_color == 0x000000u && light_line.bg_color == 0xFFFFFFu,
         "the default light scheme paints the dialog");
-  windows.set_colour_scheme(1);  // dark
-  windows.update();
+  wm.set_colour_scheme(1);  // dark
+  wm.update();
   const fkcpp::term::Cell &dark_line = terminal.get_cell(8, 4);
   check(dark_line.character == U'o' && dark_line.fg_color == 0xF0F0F0u &&
             dark_line.bg_color == 0x201010u,
@@ -1717,21 +1713,21 @@ void test_modal_dialog() {
   // The modal grab: navigation keys and clicks are swallowed while the
   // dialog is open — the window beneath stays inert.
   window.first_visible_row = 3;
-  check(windows.handle_event(fkcpp::term::KeyEvent(term::KC::CURSOR_DOWN)),
+  check(wm.handle_event(fkcpp::term::KeyEvent(term::KC::CURSOR_DOWN)),
         "navigation is consumed under an open dialog");
   check(window.first_visible_row == 3, "the window did not scroll");
   fkcpp::term::MouseEvent click;
   click.x = 1;
   click.y = 2;  // row 1 → inside the window's band, outside... everywhere
-  windows.focus_window(window);
-  check(windows.handle_event(click), "clicks are consumed under the dialog");
-  check(windows.focused_window() == &window, "focus did not move");
+  wm.focus_window(window);
+  check(wm.handle_event(click), "clicks are consumed under the dialog");
+  check(wm.focused_window() == &window, "focus did not move");
 
   // ESC closes (§6.8's ruling); after it, navigation works again.
-  check(windows.handle_event(fkcpp::term::KeyEvent(term::KC::ESCAPE)),
+  check(wm.handle_event(fkcpp::term::KeyEvent(term::KC::ESCAPE)),
         "ESC with the dialog open is consumed");
-  check(!windows.dialog_open(), "ESC closed the dialog");
-  press_key(windows, fkcpp::term::KC::CURSOR_DOWN);
+  check(!wm.dialog_open(), "ESC closed the dialog");
+  press_key(wm, fkcpp::term::KC::CURSOR_DOWN);
   check(window.first_visible_row == 4,
         "navigation resumes once the dialog is gone");
 
@@ -1740,72 +1736,71 @@ void test_modal_dialog() {
   // waiter. Both boxes ({"a"} / {"b"}): longest 1 → 7 wide, 5 tall, x=6,
   // y=2; title "First" (5 chars) centres at column 7, "Second" (6) at 6;
   // lines at the content origin (9,4).
-  windows.open_dialog(fkcpp::wm::Dialog{"First", {"a"}});
-  windows.open_dialog(fkcpp::wm::Dialog{"Second", {"b"}});
-  check(windows.dialog_open() && windows.queued_dialogs.size() == 1,
+  wm.open_dialog(fkcpp::wm::Dialog{"First", {"a"}});
+  wm.open_dialog(fkcpp::wm::Dialog{"Second", {"b"}});
+  check(wm.dialog_open() && wm.queued_dialogs.size() == 1,
         "the second open waits in the queue (no replacement)");
-  windows.update();
+  wm.update();
   check(terminal.get_cell(7, 2).character == U'F' &&
             terminal.get_cell(9, 4).character == U'a',
         "the displayed dialog is still the first one");
 
   // ESC cancels the displayed one — and the waiter displays IMMEDIATELY.
-  windows.handle_event(term::KeyEvent(term::KC::ESCAPE));
-  check(windows.dialog_open() && windows.queued_dialogs.empty(),
+  wm.handle_event(term::KeyEvent(term::KC::ESCAPE));
+  check(wm.dialog_open() && wm.queued_dialogs.empty(),
         "closing the first displays the queued one at once");
-  windows.update();
+  wm.update();
   check(terminal.get_cell(6, 2).character == U'S' &&
             terminal.get_cell(9, 4).character == U'b',
         "the queue-advanced dialog is the waiter");
 
   // FIFO order with two waiters: closes display them in turn, and the
   // job-completion shape holds — each report survives until its turn.
-  windows.open_dialog(fkcpp::wm::Dialog{"Third", {"c"}});
-  windows.open_dialog(fkcpp::wm::Dialog{"Fourth", {"d"}});
-  check(windows.queued_dialogs.size() == 2, "both waiters queue in order");
-  windows.close_dialog();
-  check(windows.dialog_open(),
-        "the first waiter displays after the second closes");
-  windows.update();
+  wm.open_dialog(fkcpp::wm::Dialog{"Third", {"c"}});
+  wm.open_dialog(fkcpp::wm::Dialog{"Fourth", {"d"}});
+  check(wm.queued_dialogs.size() == 2, "both waiters queue in order");
+  wm.close_dialog();
+  check(wm.dialog_open(), "the first waiter displays after the second closes");
+  wm.update();
   check(terminal.get_cell(7, 2).character == U'T' &&
             terminal.get_cell(9, 4).character == U'c',
         "queue order is preserved (Third before Fourth)");
-  windows.close_dialog();
-  windows.update();
+  wm.close_dialog();
+  wm.update();
   check(terminal.get_cell(6, 2).character == U'F',
         "the last waiter displays next");
-  windows.close_dialog();
-  check(!windows.dialog_open(), "closing with an empty queue is inert");
+  wm.close_dialog();
+  check(!wm.dialog_open(), "closing with an empty queue is inert");
 
   // An empty title draws nothing — the border row stays intact through it.
-  windows.open_dialog(fkcpp::wm::Dialog{"", {"x"}});
-  windows.update();
+  wm.open_dialog(fkcpp::wm::Dialog{"", {"x"}});
+  wm.update();
   // Box: longest 1 → 7 wide, 5 tall; x=(20-7)/2=6, y=(10-5)/2=2; the title
   // row is row 2 and its middle column would carry a title — border instead.
   check(terminal.get_cell(9, 2).character == U'━',
         "an empty title leaves the top border intact");
 
-  windows.close_dialog();
-  check(!windows.dialog_open(), "close_dialog closes the slot");
+  wm.close_dialog();
+  check(!wm.dialog_open(), "close_dialog closes the slot");
 
   // "ESC always cancels any dialog" — even with a menu popup open
   // underneath: the grab is handle_event's FIRST branch, so the first ESC
   // kills the dialog (the popup stays locked below) and the second one
   // then closes the popup.
-  windows.add_menu("File", {{"Alpha", [] {}}});
-  windows.handle_event(term::KeyEvent(term::KC::ALT_F));  // popup opens
-  windows.open_dialog(fkcpp::wm::Dialog{"Both", {"x"}});  // on top of it
-  windows.update();
+  wm.add_menu("File", {{"Alpha", [] {}}});
+  wm.handle_event(term::KeyEvent(term::KC::ALT_F));  // popup opens
+  wm.open_dialog(fkcpp::wm::Dialog{"Both", {"x"}});  // on top of it
+  wm.update();
   check(terminal.get_cell(0, 1).character == U'┏',
         "the menu popup is painted while the dialog holds the slot");
-  windows.handle_event(term::KeyEvent(term::KC::ESCAPE));
-  check(!windows.dialog_open(),
+  wm.handle_event(term::KeyEvent(term::KC::ESCAPE));
+  check(!wm.dialog_open(),
         "ESC cancels the dialog even with a popup open underneath");
-  windows.update();
+  wm.update();
   check(terminal.get_cell(0, 1).character == U'┏',
         "the popup survives the dialog's ESC (still locked below)");
-  windows.handle_event(term::KeyEvent(term::KC::ESCAPE));
-  windows.update();
+  wm.handle_event(term::KeyEvent(term::KC::ESCAPE));
+  wm.update();
   check(terminal.get_cell(0, 1).character != U'┏',
         "the second ESC closes the popup");
 }
@@ -1822,7 +1817,7 @@ void test_modal_dialog() {
 void test_dialog_radio_widgets() {
   fkcpp::term::Terminal terminal;
   terminal.resize(30, 14);
-  fkcpp::wm::WindowManager windows(terminal);
+  fkcpp::wm::WindowManager wm(terminal);
 
   // Content: a text line + a labelled radio group. Rows: intro (1) + label
   // (1) + two options = 4 → box = longest+6 × 4+4; the longest painted row
@@ -1831,12 +1826,12 @@ void test_dialog_radio_widgets() {
   fkcpp::wm::Dialog choice{
       "Pick",
       {"intro", fkcpp::wm::radio_choice_group{"mode:", {"fast", "slow"}, -1}}};
-  windows.open_dialog(choice);
-  check(windows.dialog_open(), "a dialog with radio content opens");
-  check(windows.displayed_dialog()->focused_option == 0,
+  wm.open_dialog(choice);
+  check(wm.dialog_open(), "a dialog with radio content opens");
+  check(wm.displayed_dialog()->focused_option == 0,
         "focus initializes to the first option (Funky's create_dialog)");
 
-  windows.update();
+  wm.update();
   check(terminal.get_cell(9, 3).character == U'┏' &&
             terminal.get_cell(20, 10).character == U'┛',
         "the mixed-content box measures rows + the marker prefix");
@@ -1861,31 +1856,31 @@ void test_dialog_radio_widgets() {
         "unfocused rows keep the scheme's plain pair");
 
   // TAB moves the focus (and the row inversion) to the next option.
-  check(windows.handle_event(term::KeyEvent(term::KC::TABULATOR)),
+  check(wm.handle_event(term::KeyEvent(term::KC::TABULATOR)),
         "TAB is consumed by the dialog grab");
-  check(windows.displayed_dialog()->focused_option == 1,
+  check(wm.displayed_dialog()->focused_option == 1,
         "TAB moves the focus to the next option");
-  windows.update();
+  wm.update();
   check(terminal.get_cell(12, 8).fg_color == 0xFFFFFFu &&
             terminal.get_cell(12, 7).fg_color == 0x000000u,
         "the row inversion follows the focus");
 
   // The cycle wraps at both ends.
-  windows.handle_event(term::KeyEvent(term::KC::TABULATOR));
-  check(windows.displayed_dialog()->focused_option == 0,
+  wm.handle_event(term::KeyEvent(term::KC::TABULATOR));
+  check(wm.displayed_dialog()->focused_option == 0,
         "TAB wraps from the last option back to the first");
-  windows.handle_event(term::KeyEvent(term::KC::SHIFT_TABULATOR));
-  check(windows.displayed_dialog()->focused_option == 1,
+  wm.handle_event(term::KeyEvent(term::KC::SHIFT_TABULATOR));
+  check(wm.displayed_dialog()->focused_option == 1,
         "SHIFT-TAB wraps backwards from the first to the last");
 
   // SPACE selects the focused option — an immediate write (Funky's field
   // write): the group's selected_option flips and the marker fills.
-  windows.handle_event(term::KeyEvent(' '));
+  wm.handle_event(term::KeyEvent(' '));
   const auto &chosen_group = std::get<fkcpp::wm::radio_choice_group>(
-      windows.displayed_dialog()->content[1]);
+      wm.displayed_dialog()->content[1]);
   check(chosen_group.selected_option == 1,
         "SPACE writes the choice immediately (Funky's field write)");
-  windows.update();
+  wm.update();
   check(terminal.get_cell(12, 8).character == U'●' &&
             terminal.get_cell(12, 7).character == U'○',
         "the chosen option shows the filled marker, the other stays hollow");
@@ -1893,15 +1888,15 @@ void test_dialog_radio_widgets() {
   // A second group: options cycle FLAT across groups in content order,
   // SPACE writes into the group the focus sits in, and an app-set initial
   // selection paints filled from the first display.
-  windows.close_dialog();
+  wm.close_dialog();
   fkcpp::wm::Dialog two_groups{
       "Two",
       {fkcpp::wm::radio_choice_group{"speed:", {"fast", "slow"}, -1},
        fkcpp::wm::radio_choice_group{"color:", {"red", "green", "blue"}, 2}}};
-  windows.open_dialog(two_groups);
-  check(windows.displayed_dialog()->focused_option == 0,
+  wm.open_dialog(two_groups);
+  check(wm.displayed_dialog()->focused_option == 0,
         "the app-set selection does not move the initial focus");
-  windows.update();
+  wm.update();
   // Box: longest option row = "green" 2+5=7 → 13 wide; rows = 2 labels + 5
   // options = 7 → 11 tall; x=(30-13)/2=8, y=(14-11)/2=1; origin (11, 3).
   // Rows: speed:(3) fast(4) slow(5) color:(6) red(7) green(8) blue(9).
@@ -1910,16 +1905,16 @@ void test_dialog_radio_widgets() {
   // Three TABs from option 0 land on flat index 3 — the second group's
   // middle option ("green", row 8): options cycle across group borders.
   for (int tab_count = 0; tab_count < 3; ++tab_count) {
-    windows.handle_event(term::KeyEvent(term::KC::TABULATOR));
+    wm.handle_event(term::KeyEvent(term::KC::TABULATOR));
   }
-  check(windows.displayed_dialog()->focused_option == 3,
+  check(wm.displayed_dialog()->focused_option == 3,
         "the focus cycles flat across groups in content order");
-  windows.update();
+  wm.update();
   check(terminal.get_cell(11, 8).fg_color == 0xFFFFFFu,
         "the focused row of the second group inverts too");
-  windows.handle_event(term::KeyEvent(' '));
+  wm.handle_event(term::KeyEvent(' '));
   const auto &second_group = std::get<fkcpp::wm::radio_choice_group>(
-      windows.displayed_dialog()->content[1]);
+      wm.displayed_dialog()->content[1]);
   check(second_group.selected_option == 1,
         "SPACE writes into the group the focused option belongs to");
 
@@ -1928,35 +1923,34 @@ void test_dialog_radio_widgets() {
   // still displayed here, so the open below queues.)
   fkcpp::wm::Dialog waiter{
       "Wait", {fkcpp::wm::radio_choice_group{"q:", {"a", "b"}, -1}}};
-  windows.open_dialog(waiter);  // queues behind the displayed two_groups
-  check(windows.queued_dialogs.size() == 1, "the second dialog waits");
-  windows.close_dialog();  // displays the waiter
-  check(windows.displayed_dialog()->focused_option == 0,
+  wm.open_dialog(waiter);  // queues behind the displayed two_groups
+  check(wm.queued_dialogs.size() == 1, "the second dialog waits");
+  wm.close_dialog();  // displays the waiter
+  check(wm.displayed_dialog()->focused_option == 0,
         "the queue-advanced dialog's focus initializes on display");
 
   // A dialog without options: the focus stays -1 and TAB/SPACE are inert
   // (no crash, no write) — everything stays swallowed by the grab.
-  windows.close_dialog();
-  windows.open_dialog(fkcpp::wm::Dialog{"Plain", {"just text"}});
-  check(windows.displayed_dialog()->focused_option == -1,
+  wm.close_dialog();
+  wm.open_dialog(fkcpp::wm::Dialog{"Plain", {"just text"}});
+  check(wm.displayed_dialog()->focused_option == -1,
         "a dialog without options carries no focus");
-  windows.handle_event(term::KeyEvent(term::KC::TABULATOR));
-  windows.handle_event(term::KeyEvent(' '));
-  check(
-      windows.displayed_dialog()->focused_option == -1 && windows.dialog_open(),
-      "TAB and SPACE are inert on an option-less dialog");
-  windows.close_dialog();
+  wm.handle_event(term::KeyEvent(term::KC::TABULATOR));
+  wm.handle_event(term::KeyEvent(' '));
+  check(wm.displayed_dialog()->focused_option == -1 && wm.dialog_open(),
+        "TAB and SPACE are inert on an option-less dialog");
+  wm.close_dialog();
 
   // Departure restoration (C5c-2): a closed dialog's cells clear back to
   // the canvas defaults — no residue over the bands beneath. The "Plain"
   // box (longest "just text" = 9 → 15 wide, 5 tall) sits at x=7, y=4; its
   // content row 6 carried 'j' while open.
-  windows.open_dialog(fkcpp::wm::Dialog{"Plain", {"just text"}});
-  windows.update();
+  wm.open_dialog(fkcpp::wm::Dialog{"Plain", {"just text"}});
+  wm.update();
   check(terminal.get_cell(10, 6).character == U'j',
         "the dialog's text paints while it displays");
-  windows.close_dialog();
-  windows.update();
+  wm.close_dialog();
+  wm.update();
   check(terminal.get_cell(10, 6).character != U'j',
         "closing the dialog clears its footprint — no residue");
 }
@@ -1970,53 +1964,53 @@ void test_dialog_radio_widgets() {
 void test_dialog_mouse_clicks() {
   fkcpp::term::Terminal terminal;
   terminal.resize(30, 14);
-  fkcpp::wm::WindowManager windows(terminal);
+  fkcpp::wm::WindowManager wm(terminal);
 
   // Geometry as in the radio test: box x=9 y=3 w=12 h=8, origin (12,5),
   // rows intro(5) mode:(6) fast(7) slow(8). Wire coordinates are 1-based.
   fkcpp::wm::Dialog choice{
       "Pick",
       {"intro", fkcpp::wm::radio_choice_group{"mode:", {"fast", "slow"}, -1}}};
-  windows.open_dialog(choice);
+  wm.open_dialog(choice);
 
   // A press on the "slow" row (0-based col 13, row 8 → wire 14,9).
   fkcpp::term::MouseEvent press_on_slow;
   press_on_slow.x = 14;
   press_on_slow.y = 9;
-  check(windows.handle_event(press_on_slow), "the click is consumed");
-  check(windows.displayed_dialog()->focused_option == 1,
+  check(wm.handle_event(press_on_slow), "the click is consumed");
+  check(wm.displayed_dialog()->focused_option == 1,
         "the click moves the focus to the clicked option");
   const auto &clicked_group = std::get<fkcpp::wm::radio_choice_group>(
-      windows.displayed_dialog()->content[1]);
+      wm.displayed_dialog()->content[1]);
   check(clicked_group.selected_option == 1,
         "the click selects the clicked option (immediate write)");
-  windows.update();
+  wm.update();
   check(terminal.get_cell(12, 8).character == U'●' &&
             terminal.get_cell(12, 7).character == U'○',
         "the clicked option paints filled, the other stays hollow");
 
   // The click's focus is real: TAB continues from the clicked option.
-  windows.handle_event(term::KeyEvent(term::KC::TABULATOR));
-  check(windows.displayed_dialog()->focused_option == 0,
+  wm.handle_event(term::KeyEvent(term::KC::TABULATOR));
+  check(wm.displayed_dialog()->focused_option == 0,
         "TAB after a click continues from the clicked option (wrap)");
 
   // Non-widget rows and chrome do nothing — focus and selection stay.
-  const int focus_before = windows.displayed_dialog()->focused_option;
+  const int focus_before = wm.displayed_dialog()->focused_option;
   fkcpp::term::MouseEvent press_on_text;
   press_on_text.x = 13;  // 0-based col 12, row 5 → the "intro" line
   press_on_text.y = 6;
-  windows.handle_event(press_on_text);
+  wm.handle_event(press_on_text);
   fkcpp::term::MouseEvent press_on_label;
   press_on_label.x = 13;  // 0-based col 12, row 6 → the "mode:" label
   press_on_label.y = 7;
-  windows.handle_event(press_on_label);
+  wm.handle_event(press_on_label);
   fkcpp::term::MouseEvent press_on_border;
   press_on_border.x = 10;  // 0-based col 9, row 3 → the top border
   press_on_border.y = 4;
-  windows.handle_event(press_on_border);
-  check(windows.displayed_dialog()->focused_option == focus_before &&
+  wm.handle_event(press_on_border);
+  check(wm.displayed_dialog()->focused_option == focus_before &&
             std::get<fkcpp::wm::radio_choice_group>(
-                windows.displayed_dialog()->content[1])
+                wm.displayed_dialog()->content[1])
                     .selected_option == 1,
         "text rows, labels and the border are not widgets — nothing changes");
 
@@ -2024,9 +2018,9 @@ void test_dialog_mouse_clicks() {
   fkcpp::term::MouseEvent press_outside;
   press_outside.x = 1;  // 0-based (0,0) — far from the centred box
   press_outside.y = 1;
-  check(windows.handle_event(press_outside),
+  check(wm.handle_event(press_outside),
         "an outside-box click is still consumed (modal lock)");
-  check(windows.displayed_dialog()->focused_option == focus_before,
+  check(wm.displayed_dialog()->focused_option == focus_before,
         "the outside click changed nothing");
 
   // A release on an option row does not act — only presses select.
@@ -2034,37 +2028,37 @@ void test_dialog_mouse_clicks() {
   release_on_fast.x = 13;  // 0-based col 12, row 7 → the "fast" row
   release_on_fast.y = 8;
   release_on_fast.released = true;
-  windows.handle_event(release_on_fast);
-  check(std::get<fkcpp::wm::radio_choice_group>(
-            windows.displayed_dialog()->content[1])
-                .selected_option == 1,
-        "a release on an option row does not select");
+  wm.handle_event(release_on_fast);
+  check(
+      std::get<fkcpp::wm::radio_choice_group>(wm.displayed_dialog()->content[1])
+              .selected_option == 1,
+      "a release on an option row does not select");
 
   // The click walk tracks group offsets: a press on the second group's
   // option writes into THAT group, leaving the first untouched.
-  windows.close_dialog();
+  wm.close_dialog();
   fkcpp::wm::Dialog two_groups{
       "Two",
       {fkcpp::wm::radio_choice_group{"speed:", {"fast", "slow"}, -1},
        fkcpp::wm::radio_choice_group{"color:", {"red", "green", "blue"}, -1}}};
-  windows.open_dialog(two_groups);
+  wm.open_dialog(two_groups);
   // Rows: speed:(3) fast(4) slow(5) color:(6) red(7) green(8) blue(9);
   // box x=8 y=1 → wire = 0-based + 1. Press "green" (0-based col 12,
   // row 8 → wire 13,9).
   fkcpp::term::MouseEvent press_green;
   press_green.x = 13;
   press_green.y = 9;
-  windows.handle_event(press_green);
+  wm.handle_event(press_green);
   const auto &speed_group = std::get<fkcpp::wm::radio_choice_group>(
-      windows.displayed_dialog()->content[0]);
+      wm.displayed_dialog()->content[0]);
   const auto &color_group = std::get<fkcpp::wm::radio_choice_group>(
-      windows.displayed_dialog()->content[1]);
+      wm.displayed_dialog()->content[1]);
   check(speed_group.selected_option == -1 && color_group.selected_option == 1,
         "the click writes into the group whose option row was hit");
-  check(windows.displayed_dialog()->focused_option == 3,
+  check(wm.displayed_dialog()->focused_option == 3,
         "the focus lands on the clicked option's flat index");
 
-  windows.close_dialog();
+  wm.close_dialog();
 }
 
 // ---------------------------------------------------------------------------
@@ -2077,7 +2071,7 @@ void test_dialog_mouse_clicks() {
 void test_menu_mouse_clicks() {
   fkcpp::term::Terminal terminal;
   terminal.resize(30, 14);
-  fkcpp::wm::WindowManager windows(terminal);
+  fkcpp::wm::WindowManager wm(terminal);
 
   int alpha_fired = 0;
   int beta_fired = 0;
@@ -2089,10 +2083,10 @@ void test_menu_mouse_clicks() {
   std::vector<fkcpp::wm::MenuItem> edit_items = {
       {"Gamma", [&gamma_fired] { ++gamma_fired; }},
   };
-  windows.add_menu("File", file_items);
-  windows.add_menu("Edit", edit_items);
-  fkcpp::wm::Window &first = windows.create_window("First");
-  fkcpp::wm::Window &second = windows.create_window("Second");
+  wm.add_menu("File", file_items);
+  wm.add_menu("Edit", edit_items);
+  fkcpp::wm::Window &first = wm.create_window("First");
+  fkcpp::wm::Window &second = wm.create_window("Second");
 
   // Real geometry (C3c bands, no hand-assigned values): "File" sits at
   // bar column 0, "Edit" after its width + the separating blank (5). The
@@ -2104,31 +2098,31 @@ void test_menu_mouse_clicks() {
   // A title-span press opens the popup.
   click.x = 2;  // column 1 → inside "File" (columns 0-3)
   click.y = 1;  // row 0 → the bar row
-  check(windows.handle_event(click), "a bar-title click is consumed");
-  windows.update();
+  check(wm.handle_event(click), "a bar-title click is consumed");
+  wm.update();
   check(terminal.get_cell(2, 2).character == U'A',
         "the title click opens the popup (Alpha painted)");
 
   // A gap press on the bar row consumes without opening anything — and
   // with a popup open it leaves that popup alone (Funky's parity).
   click.x = 5;  // column 4 → the blank between the titles
-  check(windows.handle_event(click), "a bar-gap click is consumed");
-  windows.update();
+  check(wm.handle_event(click), "a bar-gap click is consumed");
+  wm.update();
   check(terminal.get_cell(2, 2).character == U'A',
         "the gap click leaves the open popup alone");
 
   // Another menu's title SWITCHES the popup.
   click.x = 7;  // column 6 → inside "Edit" (columns 5-8)
-  windows.handle_event(click);
-  windows.update();
+  wm.handle_event(click);
+  wm.update();
   check(terminal.get_cell(7, 2).character == U'G' &&
             terminal.get_cell(2, 2).character != U'A',
         "the title click switches to the other menu's popup");
 
   // The open menu's own title TOGGLES it closed.
   click.x = 7;
-  windows.handle_event(click);
-  windows.update();
+  wm.handle_event(click);
+  wm.update();
   check(terminal.get_cell(7, 2).character != U'G',
         "clicking the open menu's title closes its popup");
 
@@ -2137,14 +2131,14 @@ void test_menu_mouse_clicks() {
   // proves the callback ran).
   click.x = 2;
   click.y = 1;  // row 0 → the "File" title span again
-  windows.handle_event(click);
-  windows.update();
+  wm.handle_event(click);
+  wm.update();
   check(terminal.get_cell(2, 2).character == U'A', "File reopened");
   click.y = 4;  // row 3 → Beta's item row
-  windows.handle_event(click);
+  wm.handle_event(click);
   check(beta_fired == 1 && alpha_fired == 0,
         "the item click fires exactly that item");
-  windows.update();
+  wm.update();
   check(terminal.get_cell(2, 3).character != U'B',
         "the item click closed the popup");
 
@@ -2152,24 +2146,24 @@ void test_menu_mouse_clicks() {
   // the popup stays open.
   click.x = 2;
   click.y = 1;  // reopen File via its title
-  windows.handle_event(click);
-  windows.update();
+  wm.handle_event(click);
+  wm.update();
   check(terminal.get_cell(2, 2).character == U'A', "File reopened again");
   click.y = 5;  // row 4 → the popup's bottom border row (box rows 1-4)
-  check(windows.handle_event(click), "an off-item press inside is consumed");
-  windows.update();
+  check(wm.handle_event(click), "an off-item press inside is consumed");
+  wm.update();
   check(terminal.get_cell(2, 2).character == U'A',
         "the off-item press leaves the popup open");
 
   // OUTSIDE-popup: one click closes the popup AND falls through to the
   // window hit-test — `second` takes focus from below.
-  windows.focus_window(first);
+  wm.focus_window(first);
   click.x = 20;            // column 19 → outside the popup (columns 0-8)
   click.y = second.y + 1;  // a row inside `second`'s band
-  check(windows.handle_event(click), "the outside click reaches a window");
-  check(windows.focused_window() == &second,
+  check(wm.handle_event(click), "the outside click reaches a window");
+  check(wm.focused_window() == &second,
         "the outside-popup click falls through to the window hit-test");
-  windows.update();
+  wm.update();
   check(terminal.get_cell(2, 2).character != U'A',
         "the outside click closed the popup");
 
@@ -2179,8 +2173,8 @@ void test_menu_mouse_clicks() {
   release.x = 2;
   release.y = 1;
   release.released = true;
-  windows.handle_event(release);
-  windows.update();
+  wm.handle_event(release);
+  wm.update();
   check(terminal.get_cell(2, 2).character != U'A',
         "a release on the bar does not open a popup");
   check(gamma_fired == 0, "no item fired that was never clicked");
@@ -2198,12 +2192,12 @@ void test_menu_mouse_clicks() {
 void test_title_bar_buttons() {
   fkcpp::term::Terminal terminal;
   terminal.resize(20, 10);
-  fkcpp::wm::WindowManager windows(terminal);
+  fkcpp::wm::WindowManager wm(terminal);
 
   // The paint gate: without mouse reporting no buttons draw (Funky's
   // do_show_mouse_ui = reporting != DISABLED).
-  fkcpp::wm::Window &window = windows.create_window("W");
-  windows.update();
+  fkcpp::wm::Window &window = wm.create_window("W");
+  wm.update();
   check(terminal.get_cell(15, 0).character != U'+' &&
             terminal.get_cell(19, 0).character != U'X',
         "with reporting disabled no buttons paint");
@@ -2211,7 +2205,7 @@ void test_title_bar_buttons() {
   // Reporting on: the normal window's set (+ - X) draws right-aligned —
   // last glyph at the band's final column (19), stride 2.
   terminal.mouse_reporting = fkcpp::term::mouse_reporting_mode::clicks;
-  windows.update();
+  wm.update();
   check(terminal.get_cell(0, 0).character == U'W',
         "the title still draws from the window's x");
   check(terminal.get_cell(15, 0).character == U'+' &&
@@ -2221,22 +2215,22 @@ void test_title_bar_buttons() {
 
   // The set follows the size state (Funky's $update_windows): minimized →
   // enlarge+close, maximized → shrink+close, and back to all three.
-  windows.shrink(window);
-  windows.update();
+  wm.shrink(window);
+  wm.update();
   check(terminal.get_cell(15, 0).character != U'+' &&
             terminal.get_cell(17, 0).character == U'+' &&
             terminal.get_cell(19, 0).character == U'X',
         "a minimized window shows enlarge+close");
-  windows.enlarge(window);  // restores normal...
-  windows.enlarge(window);  // ...then maximizes from normal
-  windows.update();
+  wm.enlarge(window);  // restores normal...
+  wm.enlarge(window);  // ...then maximizes from normal
+  wm.update();
   check(terminal.get_cell(15, 0).character != U'+' &&
             terminal.get_cell(17, 0).character == U'-' &&
             terminal.get_cell(19, 0).character == U'X',
         "a maximized window shows shrink+close");
-  windows.shrink(window);   // minimized again...
-  windows.enlarge(window);  // ...restore to normal
-  windows.update();
+  wm.shrink(window);   // minimized again...
+  wm.enlarge(window);  // ...restore to normal
+  wm.update();
   check(terminal.get_cell(15, 0).character == U'+' &&
             terminal.get_cell(17, 0).character == U'-' &&
             terminal.get_cell(19, 0).character == U'X',
@@ -2244,48 +2238,46 @@ void test_title_bar_buttons() {
 
   // Clicks on two stacked bands (close W first so First/Second split the
   // canvas 5/5: rows 0-4 and 5-9; First's glyphs sit at 15/17/19 row 0).
-  windows.close_window(window);
-  fkcpp::wm::Window &first = windows.create_window("First");
-  fkcpp::wm::Window &second = windows.create_window("Second");
+  wm.close_window(window);
+  fkcpp::wm::Window &first = wm.create_window("First");
+  fkcpp::wm::Window &second = wm.create_window("Second");
   check(first.y == 0 && first.height == 5 && second.y == 5,
         "the two bands stack for the button tests");
-  windows.focus_window(second);
+  wm.focus_window(second);
 
   fkcpp::term::MouseEvent press;
   press.x = 18;  // column 17 → First's '-' glyph (row 0 → wire y 1)
   press.y = 1;
-  check(windows.handle_event(press), "a button press is consumed");
+  check(wm.handle_event(press), "a button press is consumed");
   check(first.size_state == fkcpp::wm::window_size_state::minimized,
         "the shrink button minimizes the window");
-  check(windows.focused_window() == &second,
+  check(wm.focused_window() == &second,
         "a button press does not change focus (Funky parity)");
 
   // The minimized window's set moved: '+' now sits at column 17.
-  windows.handle_event(press);
+  wm.handle_event(press);
   check(first.size_state == fkcpp::wm::window_size_state::normal,
         "the enlarge button on a minimized window restores it");
 
   // A separator-column press hits no glyph → focuses the window (parity).
   press.x = 17;  // column 16 — the separator between '+' and '-'
-  windows.handle_event(press);
-  check(windows.focused_window() == &first,
-        "a title-row miss focuses the window");
+  wm.handle_event(press);
+  check(wm.focused_window() == &first, "a title-row miss focuses the window");
 
   // A content press still focuses (the pre-C6 behaviour with reporting on).
   press.x = 6;  // column 5
   press.y = 8;  // row 7 → Second's band
-  windows.handle_event(press);
-  check(windows.focused_window() == &second,
-        "a content press focuses as before");
+  wm.handle_event(press);
+  check(wm.focused_window() == &second, "a content press focuses as before");
 
   // CLOSE closes directly (flagged deviation from Funky's KEY_PRESS
   // delegation): closing the FOCUSED window moves focus to its successor —
   // the proof that the window is really gone.
-  windows.focus_window(first);
+  wm.focus_window(first);
   press.x = 20;  // column 19 → First's 'X'
   press.y = 1;
-  check(windows.handle_event(press), "the close press is consumed");
-  check(windows.focused_window() == &second,
+  check(wm.handle_event(press), "the close press is consumed");
+  check(wm.focused_window() == &second,
         "CLOSE closed the focused window (focus fell to its successor)");
 
   // A release anywhere passes through untouched — never a button action.
@@ -2293,8 +2285,8 @@ void test_title_bar_buttons() {
   release.x = 6;
   release.y = 8;  // row 7 → Second's band (the only window left)
   release.released = true;
-  check(!windows.handle_event(release), "a release passes through");
-  check(windows.focused_window() == &second, "the release changed nothing");
+  check(!wm.handle_event(release), "a release passes through");
+  check(wm.focused_window() == &second, "the release changed nothing");
 }
 
 // ---------------------------------------------------------------------------
@@ -2305,18 +2297,18 @@ void test_title_bar_buttons() {
 void test_window_close_notification() {
   fkcpp::term::Terminal terminal;
   terminal.resize(20, 5);
-  fkcpp::wm::WindowManager windows(terminal);
+  fkcpp::wm::WindowManager wm(terminal);
 
   int close_notifications = 0;
-  fkcpp::wm::Window &window = windows.create_window("Doomed");
+  fkcpp::wm::Window &window = wm.create_window("Doomed");
   window.on_close = [&close_notifications] { ++close_notifications; };
-  windows.update();
+  wm.update();
   check(terminal.get_cell(0, 0).character == U'D',
         "the title bar paints while the window lives");
 
-  windows.close_window(window);
+  wm.close_window(window);
   check(close_notifications == 1, "closing fires on_close exactly once");
-  windows.update();
+  wm.update();
   const fkcpp::term::Cell &cleared = terminal.get_cell(0, 0);
   check(cleared.character == U' ' && cleared.fg_color == 0x000000u &&
             cleared.bg_color == 0xFFFFFFu,
@@ -2325,12 +2317,12 @@ void test_window_close_notification() {
   // A successor still paints over the freed rows (the pre-existing
   // close+replace contract), and a window without a notification closes
   // silently — neither regresses.
-  fkcpp::wm::Window &second = windows.create_window("Second");
+  fkcpp::wm::Window &second = wm.create_window("Second");
   second.on_close = nullptr;
-  windows.update();
+  wm.update();
   check(terminal.get_cell(0, 0).character == U'S',
         "a replacement window owns the title row after the close");
-  windows.close_window(second);
+  wm.close_window(second);
   check(close_notifications == 1, "a window without on_close closes silently");
 }
 
@@ -2343,7 +2335,7 @@ void test_window_close_notification() {
 void test_dialog_push_buttons() {
   fkcpp::term::Terminal terminal;
   terminal.resize(40, 16);
-  fkcpp::wm::WindowManager windows(terminal);
+  fkcpp::wm::WindowManager wm(terminal);
 
   int ok_fired = 0;
   int cancel_fired = 0;
@@ -2353,13 +2345,13 @@ void test_dialog_push_buttons() {
        std::vector<fkcpp::wm::dialog_push_button>{
            {"Ok", 'o', [&ok_fired] { ++ok_fired; }},
            {"Cancel", 'c', [&cancel_fired] { ++cancel_fired; }}}}};
-  windows.open_dialog(confirm);
+  wm.open_dialog(confirm);
 
   // Geometry: rows = text(1) + button row(1) → height 6; the button row's
   // extent (" Ok "=4, gap 2, " Cancel "=8 → 14) beats "Really quit?" (12) →
   // width 20. On 40x16: x=(40-20)/2=10, y=(16-6)/2=5; content origin (13,7);
   // the row centres at 10+(20-14)/2=13 → " Ok " cols 13-16, " Cancel " 19-26.
-  windows.update();
+  wm.update();
   check(terminal.get_cell(10, 5).character == U'┏' &&
             terminal.get_cell(29, 10).character == U'┛',
         "the box measures the text row plus the button-row extent");
@@ -2371,26 +2363,26 @@ void test_dialog_push_buttons() {
 
   // Focus initializes to the first widget — here the Ok button (no radio
   // options in the content).
-  check(windows.displayed_dialog()->focused_option == 0,
+  check(wm.displayed_dialog()->focused_option == 0,
         "focus initializes to the first button");
 
   // ENTER activates the focused button: closes and fires exactly Ok.
-  check(windows.handle_event(term::KeyEvent(term::KC::RETURN)),
+  check(wm.handle_event(term::KeyEvent(term::KC::RETURN)),
         "ENTER is consumed by the dialog grab");
-  check(!windows.dialog_open() && ok_fired == 1 && cancel_fired == 0,
+  check(!wm.dialog_open() && ok_fired == 1 && cancel_fired == 0,
         "ENTER on the focused Ok closes and fires exactly that callback");
 
   // The shortcut route: 'c' fires Cancel from ANY focus state (Funky's
   // get_rectangle_by_key runs ahead of the focused-widget dispatch).
-  windows.open_dialog(confirm);
-  windows.handle_event(term::KeyEvent(term::KC::TABULATOR));  // focus → Cancel
-  check(windows.displayed_dialog()->focused_option == 1,
+  wm.open_dialog(confirm);
+  wm.handle_event(term::KeyEvent(term::KC::TABULATOR));  // focus → Cancel
+  check(wm.displayed_dialog()->focused_option == 1,
         "TAB moves between the buttons");
-  check(windows.handle_event(term::KeyEvent(U'x')),
+  check(wm.handle_event(term::KeyEvent(U'x')),
         "a non-matching letter stays dialog business (consumed)");
-  check(windows.dialog_open(), "the non-matching letter changed nothing");
-  windows.handle_event(term::KeyEvent(U'o'));  // Ok's letter, focus on Cancel
-  check(!windows.dialog_open() && ok_fired == 2,
+  check(wm.dialog_open(), "the non-matching letter changed nothing");
+  wm.handle_event(term::KeyEvent(U'o'));  // Ok's letter, focus on Cancel
+  check(!wm.dialog_open() && ok_fired == 2,
         "the shortcut fires its button regardless of focus");
 
   // SPACE on the focused button closes; an EMPTY callback just closes (the
@@ -2402,16 +2394,16 @@ void test_dialog_push_buttons() {
                          {std::vector<fkcpp::wm::dialog_push_button>{
                              {"One", '\0', [&one_fired] { ++one_fired; }},
                              {"Two", '\0', nullptr}}}};
-  windows.open_dialog(pair);
-  windows.handle_event(term::KeyEvent(term::KC::TABULATOR));  // focus → Two
-  windows.update();
+  wm.open_dialog(pair);
+  wm.handle_event(term::KeyEvent(term::KC::TABULATOR));  // focus → Two
+  wm.update();
   const fkcpp::term::Cell &focused_cell = terminal.get_cell(21, 7);
   check(
       focused_cell.fg_color == 0xFFFFFFu && focused_cell.bg_color == 0x000000u,
       "the focused button inverts the scheme pair over its cells");
-  check(windows.handle_event(term::KeyEvent(' ')),
+  check(wm.handle_event(term::KeyEvent(' ')),
         "SPACE on the focused button is consumed");
-  check(!windows.dialog_open() && one_fired == 0,
+  check(!wm.dialog_open() && one_fired == 0,
         "SPACE fires the focused button (Two — empty callback, just closes)"
         " and leaves the other untouched");
 }
