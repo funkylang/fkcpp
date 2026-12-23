@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <functional>  // on_close — the closure-notification callback
 #include <optional>
 #include <string>
 #include <utility>  // std::move
@@ -86,6 +87,17 @@ class Window {
   // matching a window with no content).
   int content_width = 0;
   int content_height = 0;
+
+  // Closure notification (C6 follow-up): close_window fires this AFTER the
+  // window is scrubbed, erased and relaid out — by then the Window object
+  // is gone and any pointer to it dangles, so the callback carries nothing:
+  // its job is to tell an app holding a Window* that its reference died.
+  // Apps set it right after create_window (MenuItem::on_activate's
+  // precedent); only close_window notifies — the WM destructor never fires
+  // it ("no tragedy"). FLAGGED mechanism deviation: Funky announces closures
+  // through its event stream; fkcpp's WM holds no io to emit through, so a
+  // callback is the honest equivalent.
+  std::function<void()> on_close;
 
  private:
   // Only the owning manager constructs windows (create_window) — the

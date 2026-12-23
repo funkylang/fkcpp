@@ -93,8 +93,27 @@ void WindowManager::close_window(Window& window) {
     auto& bands = leaf->window_bands;
     bands.erase(std::remove(bands.begin(), bands.end(), &window), bands.end());
   }
+
+  // Departure restoration for the window's own cells — the overlay-
+  // footprint principle applied to windows: clear the dying band so its
+  // title bar leaves no residue when no successor covers it (closing the
+  // last window would otherwise freeze its image on the canvas). Content
+  // cells are app-owned and get repainted by the app's passes wherever a
+  // successor exists; with none, clean slate is what a fresh canvas holds.
+  terminal.set_fg_color(term::DEFAULT_FG_COLOR);
+  terminal.set_bg_color(term::DEFAULT_BG_COLOR);
+  terminal.clear_text_attributes();
+  terminal.clear_region(window.x, window.y, window.width, window.height);
+
+  // The notification leaves BEFORE the erase: the callback lives in the
+  // dying window (calling it afterwards is use-after-free), and the app's
+  // handler must see the final state — pointer gone, bands re-stacked.
+  std::function<void()> closing_notification = std::move(window.on_close);
   windows.erase(window_it);
   relayout();
+  if (closing_notification) {
+    closing_notification();
+  }
 }
 
 void WindowManager::focus_next_window() {

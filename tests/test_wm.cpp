@@ -2266,6 +2266,43 @@ void test_title_bar_buttons() {
   check(windows.focused_window() == &second, "the release changed nothing");
 }
 
+// ---------------------------------------------------------------------------
+// C6 follow-up — window closure: the dying band clears (no title residue
+// when nothing covers it) and the app's on_close notification fires after
+// the erase, once pointers dangle by design.
+// ---------------------------------------------------------------------------
+void test_window_close_notification() {
+  fkcpp::term::Terminal terminal;
+  terminal.resize(20, 5);
+  fkcpp::wm::WindowManager windows(terminal);
+
+  int close_notifications = 0;
+  fkcpp::wm::Window &window = windows.create_window("Doomed");
+  window.on_close = [&close_notifications] { ++close_notifications; };
+  windows.update();
+  check(terminal.get_cell(0, 0).character == U'D',
+        "the title bar paints while the window lives");
+
+  windows.close_window(window);
+  check(close_notifications == 1, "closing fires on_close exactly once");
+  windows.update();
+  const fkcpp::term::Cell &cleared = terminal.get_cell(0, 0);
+  check(cleared.character == U' ' && cleared.fg_color == 0x000000u &&
+            cleared.bg_color == 0xFFFFFFu,
+        "the dying band clears to clean slate — no title residue");
+
+  // A successor still paints over the freed rows (the pre-existing
+  // close+replace contract), and a window without a notification closes
+  // silently — neither regresses.
+  fkcpp::wm::Window &second = windows.create_window("Second");
+  second.on_close = nullptr;
+  windows.update();
+  check(terminal.get_cell(0, 0).character == U'S',
+        "a replacement window owns the title row after the close");
+  windows.close_window(second);
+  check(close_notifications == 1, "a window without on_close closes silently");
+}
+
 }  // namespace
 
 int main() {
@@ -2299,6 +2336,7 @@ int main() {
   test_dialog_mouse_clicks();
   test_menu_mouse_clicks();
   test_title_bar_buttons();
+  test_window_close_notification();
 
   if (failures == 0) {
     std::cout << "\nall wm window-core tests passed\n";
