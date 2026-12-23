@@ -887,14 +887,21 @@ void WindowManager::paint_box_border(const PaneRect& box) const {
   // in the terminal's CURRENT colours — callers set the pair first (menu
   // popups: VERY_LIGHT_GREY/BLACK; dialogs: the scheme's pair). Canvas
   // ops are bounds-checked, so boxes hanging off the edge clip.
-  const std::u32string horizontal_edge(
-      static_cast<std::size_t>(std::max(0, box.width - 2)), U'━');
-  terminal.draw_text(box.x + 1, box.y, horizontal_edge);
-  terminal.draw_text(box.x + 1, box.y + box.height - 1, horizontal_edge);
-  const std::u32string vertical_edge(
-      static_cast<std::size_t>(std::max(0, box.height - 2)), U'┃');
-  terminal.draw_text(box.x, box.y + 1, vertical_edge);
-  terminal.draw_text(box.x + box.width - 1, box.y + 1, vertical_edge);
+  //
+  // The edges draw CELL BY CELL, one row per call: draw_text paints a
+  // string HORIZONTALLY (one cell per code point), so a repeated-┃ string
+  // would run sideways along one row instead of down the column — the
+  // defect Michael's screen caught (┃┃┃ inside the box, bare rows below).
+  const int inner_width = std::max(0, box.width - 2);
+  const int inner_height = std::max(0, box.height - 2);
+  for (int column = box.x + 1; column < box.x + 1 + inner_width; ++column) {
+    terminal.draw_text(column, box.y, std::u32string(1, U'━'));
+    terminal.draw_text(column, box.y + box.height - 1, std::u32string(1, U'━'));
+  }
+  for (int row = box.y + 1; row < box.y + 1 + inner_height; ++row) {
+    terminal.draw_text(box.x, row, std::u32string(1, U'┃'));
+    terminal.draw_text(box.x + box.width - 1, row, std::u32string(1, U'┃'));
+  }
   terminal.draw_text(box.x, box.y, std::u32string(1, U'┏'));
   terminal.draw_text(box.x + box.width - 1, box.y, std::u32string(1, U'┓'));
   terminal.draw_text(box.x, box.y + box.height - 1, std::u32string(1, U'└'));

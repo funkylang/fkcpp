@@ -1665,6 +1665,18 @@ void test_modal_dialog() {
   check(terminal.get_cell(5, 2).character == U'┏' &&
             terminal.get_cell(13, 7).character == U'┛',
         "the box centres with Funky's layout_dialog arithmetic");
+  // The vertical-edge regression pin (Michael's screen caught the defect:
+  // draw_text paints a repeated-┃ string SIDEWAYS, so the old code left a
+  // ┃┃┃┃┃ run on the first inner row and bare sides below): mid-height
+  // cells on BOTH sides carry the border, and the interior stays clean.
+  check(terminal.get_cell(5, 4).character == U'┃' &&
+            terminal.get_cell(13, 4).character == U'┃' &&
+            terminal.get_cell(5, 6).character == U'┃' &&
+            terminal.get_cell(13, 6).character == U'┃',
+        "the vertical borders run down BOTH sides at every inner row");
+  check(terminal.get_cell(7, 3).character == U' ' &&
+            terminal.get_cell(9, 6).character == U' ',
+        "no stray border cells inside the box");
   check(terminal.get_cell(8, 2).character == U'H',
         "the title centres ON the top border row");
   check(terminal.get_cell(8, 4).character == U'o' &&
