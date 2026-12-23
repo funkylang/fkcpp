@@ -2204,7 +2204,7 @@ void test_title_bar_buttons() {
 
   // Reporting on: the normal window's set (+ - X) draws right-aligned —
   // last glyph at the band's final column (19), stride 2.
-  terminal.mouse_reporting = fkcpp::term::mouse_reporting_mode::clicks;
+  terminal.mouse_reporting = fkcpp::term::mouse_reporting_mode::CLICKS;
   wm.update();
   check(terminal.get_cell(0, 0).character == U'W',
         "the title still draws from the window's x");

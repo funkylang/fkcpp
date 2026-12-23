@@ -32,11 +32,12 @@ struct TerminalSize {
 // Query terminal size from a file descriptor. Returns nullopt on failure.
 std::optional<TerminalSize> query_terminal_size(const file_descriptor& fd);
 
-// Mouse reporting modes (Funky parity: DISABLED/CLICKS/DRAG/MOVE).
-// clicks = press and release only; drag adds motion-with-button pressed;
-// move adds all motion. The reporting sequences decoded by the input parser
+// Mouse reporting modes (Funky parity: DISABLED/CLICKS/DRAG/MOVE —
+// constants upper case, Michael's ruling 2026-12-23).
+// CLICKS = press and release only; DRAG adds motion-with-button pressed;
+// MOVE adds all motion. The reporting sequences decoded by the input parser
 // (MouseEvent) are the same family these modes switch on.
-enum class mouse_reporting_mode { disabled, clicks, drag, move };
+enum class mouse_reporting_mode { DISABLED, CLICKS, DRAG, MOVE };
 
 // Terminal: canvas-based terminal model + device-state management.
 //
@@ -121,7 +122,7 @@ class Terminal : public Canvas, public io::resource {
   // parity: mouse_reporting is read at the terminal transitions,
   // terminal.fky:841-866). Default: disabled — applications that want the
   // wheel as cursor keys or clicks set their mode up front.
-  mouse_reporting_mode mouse_reporting = mouse_reporting_mode::disabled;
+  mouse_reporting_mode mouse_reporting = mouse_reporting_mode::DISABLED;
 
  private:
   // Two-buffer rendering: current_buffer tracks what's actually on screen.

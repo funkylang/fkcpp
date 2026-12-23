@@ -1382,7 +1382,7 @@ bool WindowManager::handle_event(const io::event& event) {
         // is clickable. Content presses focus as before (scrollbar drags
         // stay deferred with C7).
         if (row == candidate.y &&
-            terminal.mouse_reporting != term::mouse_reporting_mode::disabled) {
+            terminal.mouse_reporting != term::mouse_reporting_mode::DISABLED) {
           return handle_title_bar_button_click(*mouse, candidate);
         }
         focus_window(candidate);
@@ -1847,7 +1847,7 @@ void WindowManager::paint_window(Window& window) const {
   // in window.hpp — one cell each, paint and click geometry agree. Funky's
   // +2 scrollbar reservation stays deferred with C7 (v1 has no scrollbars,
   // so the last glyph sits at the band's final column).
-  if (terminal.mouse_reporting != term::mouse_reporting_mode::disabled) {
+  if (terminal.mouse_reporting != term::mouse_reporting_mode::DISABLED) {
     const std::vector<window_button> buttons = title_bar_buttons_for(window);
     const int last_glyph_column = window.x + window.width - 1;
     for (std::size_t i = 0; i < buttons.size(); ++i) {

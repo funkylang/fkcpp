@@ -148,16 +148,16 @@ void Terminal::initialize(io::IoObject &io, const file_descriptor &new_input_fd,
   // ?1000;1006;1015h, DRAG ?1002;…, MOVE ?1003;…); finalize() disables
   // symmetrically. Disabled mode sends nothing.
   switch (mouse_reporting) {
-    case mouse_reporting_mode::clicks:
+    case mouse_reporting_mode::CLICKS:
       write_direct("\x1b[?1000;1006;1015h");
       break;
-    case mouse_reporting_mode::drag:
+    case mouse_reporting_mode::DRAG:
       write_direct("\x1b[?1002;1006;1015h");
       break;
-    case mouse_reporting_mode::move:
+    case mouse_reporting_mode::MOVE:
       write_direct("\x1b[?1003;1006;1015h");
       break;
-    case mouse_reporting_mode::disabled:
+    case mouse_reporting_mode::DISABLED:
       break;
   }
 
@@ -201,16 +201,16 @@ void Terminal::finalize() {
   // at 863-866 with the same sequences it enabled; the mode was fixed at
   // initialize time, so exactly one disable can be pending).
   switch (mouse_reporting) {
-    case mouse_reporting_mode::clicks:
+    case mouse_reporting_mode::CLICKS:
       write_direct("\x1b[?1000;1006;1015l");
       break;
-    case mouse_reporting_mode::drag:
+    case mouse_reporting_mode::DRAG:
       write_direct("\x1b[?1002;1006;1015l");
       break;
-    case mouse_reporting_mode::move:
+    case mouse_reporting_mode::MOVE:
       write_direct("\x1b[?1003;1006;1015l");
       break;
-    case mouse_reporting_mode::disabled:
+    case mouse_reporting_mode::DISABLED:
       break;
   }
 
