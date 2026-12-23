@@ -365,7 +365,13 @@ class IoObject {
   // Utilities
   // ------------------------------------------------------------------------
 
-  // Logging (goes to stderr).
+  // Logging — POST ONLY, like write() and exit(): the formatted message
+  // joins the stderr write queue and is delivered in wire order by
+  // get_events(), ~IoObject or attempt_exit — never at call time. Funky
+  // parity: $std_types::io/log (io_events.fky:434-454) ends with
+  // `write self STDERR_FILENO buf`, and io/write queues into write_jobs_of.
+  // Level filtering (log_level_of, enable_logging) is a later port; every
+  // message emits for now.
   void log(std::string_view message);
 
   // ------------------------------------------------------------------------

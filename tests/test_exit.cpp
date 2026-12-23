@@ -9,9 +9,16 @@
 //    ordering  queued content + direct-write resource finalize → content must
 //              land BEFORE teardown, exit code 3
 //    idle      exit requested with empty queues → terminates inside the first
-//              get_events(), exit code 0, no output
+//              get_events(), exit code 0, announcement only
 //    throwing  one resource's finalize throws → later resources still
 //              finalize, termination still happens, exit code 7
+//    logorder  queued write + posted log + teardown + announcement share ONE
+//              stream (stdout and stderr dup'd onto the same pipe — the
+//              typical single-tty case): wire order must be content, log,
+//              teardown, "exiting" — a direct-write log would jump the
+//              queue ahead of the content
+//    earlyreturn  a posted log followed by plain return (the initialize-
+//              failure shape in apps): ~IoObject's flush must deliver it
 //
 
 #include <fkcpp/io_object.hpp>
@@ -105,6 +112,35 @@ int child_throwing() {
   return 1;  // unreachable when the protocol works
 }
 
+// Wire order on ONE shared stream: a queued write, a posted log message,
+// direct-io teardown, and the exit announcement must arrive in that order.
+// A direct-write log() would deliver its text at post time — ahead of the
+// queued content (the screen-scrambling case when stdout and stderr are the
+// same tty). The parent dup's both descriptors onto one pipe.
+int child_log_ordering() {
+  fkcpp::io::IoObject io;
+  direct_write_resource resource("TEARDOWN");
+  io.register_resource(&resource);
+
+  io.write("CONTENT\n");  // queued — first on the wire
+  io.log("LOGGED-LINE");  // posted — second, in post order
+  io.exit(0);
+  for (;;) {
+    auto events = io.get_events();
+    (void)events;
+  }
+  return 1;  // unreachable when the protocol works
+}
+
+// The app's initialize-failure shape: post a log, return from main without
+// ever pumping. ~IoObject's flush is then the ONLY delivery — attempt_exit
+// never runs on this path (no exit was requested, no get_events call).
+int child_early_return() {
+  fkcpp::io::IoObject io;
+  io.log("EARLY-RETURN-LINE");
+  return 0;
+}
+
 // ---------------------------------------------------------------------------
 // Parent harness
 // ---------------------------------------------------------------------------
@@ -114,7 +150,10 @@ struct child_result {
   std::string output;
 };
 
-// Re-execute this binary with the mode argument; capture its stdout and wait.
+// Re-execute this binary with the mode argument; capture its output and
+// wait. stdout AND stderr are dup'd onto ONE pipe — the typical single-tty
+// case, where wire order between queued writes and log messages is exactly
+// what a real terminal shows.
 child_result run_child_capture(const char *mode) {
   char exe_path[4096];
   ssize_t path_length =
@@ -137,8 +176,9 @@ child_result run_child_capture(const char *mode) {
     std::exit(2);
   }
   if (pid == 0) {
-    // Child: stdout → pipe, then exec this binary in the selected mode.
+    // Child: stdout and stderr → one pipe, then exec this binary.
     ::dup2(out_pipe[1], STDOUT_FILENO);
+    ::dup2(out_pipe[1], STDERR_FILENO);
     ::close(out_pipe[0]);
     ::close(out_pipe[1]);
     char *child_argv[] = {exe_path, const_cast<char *>(mode), nullptr};
@@ -182,9 +222,13 @@ void test_exit_protocol() {
         "queued content lands BEFORE direct-io teardown");
 
   // Idle: exit with empty queues terminates inside the first get_events().
+  // The announcement itself is a posted log now — delivered by attempt_exit's
+  // final flush, so the shared stream carries exactly that one line.
   child_result idle = run_child_capture("idle");
   check(idle.exit_status == 0, "idle exit terminates with code 0");
-  check(idle.output.empty(), "idle exit produces no output");
+  check(idle.output == "exiting\n",
+        "idle exit delivers only the announcement (post-only log flushed "
+        "before ::exit)");
 
   // Throwing resource: reported, does not block later resources or termination.
   child_result thrown = run_child_capture("throwing");
@@ -192,6 +236,30 @@ void test_exit_protocol() {
         "throwing resource: termination still happens with the code (7)");
   check(thrown.output.find("SECOND-RESOURCE") != std::string::npos,
         "a throwing resource does not block later resources' finalization");
+
+  // Log ordering on ONE shared stream: queued content first, the posted log
+  // in post order, direct-io teardown after the queues drained, and the
+  // announcement last. A direct-write log would land ahead of CONTENT.
+  child_result logged = run_child_capture("logorder");
+  size_t content_at = logged.output.find("CONTENT");
+  size_t log_at = logged.output.find("LOGGED-LINE");
+  size_t teardown_at = logged.output.find("TEARDOWN");
+  size_t announcement_at = logged.output.find("exiting");
+  check(content_at != std::string::npos, "logorder: queued content present");
+  check(log_at != std::string::npos, "logorder: posted log delivered");
+  check(teardown_at != std::string::npos,
+        "logorder: teardown ran (direct-write marker present)");
+  check(announcement_at != std::string::npos,
+        "logorder: announcement delivered despite ::exit not unwinding");
+  check(content_at < log_at && log_at < teardown_at &&
+            teardown_at < announcement_at,
+        "logorder: wire order is content, log, teardown, announcement");
+
+  // Early return: a posted log with no pump — ~IoObject must deliver it.
+  child_result early = run_child_capture("earlyreturn");
+  check(early.exit_status == 0, "earlyreturn exits with code 0");
+  check(early.output.find("EARLY-RETURN-LINE") != std::string::npos,
+        "earlyreturn: the destructor's flush delivers the posted log");
 }
 
 }  // namespace
@@ -207,6 +275,12 @@ int main(int argc, char **argv) {
     }
     if (mode == "throwing") {
       return child_throwing();
+    }
+    if (mode == "logorder") {
+      return child_log_ordering();
+    }
+    if (mode == "earlyreturn") {
+      return child_early_return();
     }
     std::cerr << "unknown mode: " << mode << "\n";
     return 2;

@@ -257,12 +257,16 @@ void IoObject::attempt_exit() {
 
   // Announcement at FIRE time — exit() itself posts without I/O (post-only
   // ruling), so this lands after all delivered content and teardown, in wire
-  // order. Diagnostic channel: stderr via log().
+  // order. log() is post-only too (Funky parity: io/log rides the write
+  // queue), and ::exit() does NOT unwind the stack — ~IoObject never runs
+  // on this path — so the posted announcement needs one more flush here to
+  // be delivered at all. Diagnostic channel: stderr via log().
   if (!exit_error.empty()) {
     log("ERROR: " + exit_error + " - exiting");
   } else {
     log("exiting");
   }
+  flush_queue();
   ::exit(exit_code);
 }
 
@@ -511,8 +515,19 @@ void IoObject::unregister_resource(resource *resource) {
 // ============================================================================
 
 void IoObject::log(std::string_view message) {
+  // POST ONLY — like write() and exit(), log posts; delivery happens in
+  // get_events(), ~IoObject or attempt_exit, never at call time. Funky
+  // parity: $std_types::io/log (io_events.fky:434-454) formats the message
+  // and ends with `write self STDERR_FILENO buf` — io/write queues into
+  // write_jobs_of, so a log message rides the same queue as every other
+  // write and lands in wire order. A direct write here would jump ahead of
+  // queued terminal output (same tty: scrambled screen) and break
+  // attempt_exit's drain-first gate, which exists precisely to keep direct
+  // io from landing before undelivered content. The level system
+  // (log_level_of, enable_logging) is a later port — for now every message
+  // emits, as before.
   const char *newline = message.empty() || message.back() != '\n' ? "\n" : "";
-  (void)posix::write(stderr_fd, std::string(message) + newline);
+  queue_write(stderr_fd, std::string(message) + newline);
 }
 
 void IoObject::flush_queue() {
