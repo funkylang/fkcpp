@@ -116,8 +116,15 @@ void layout_leaf_bands(const PaneRect& leaf_rect, std::vector<Window*>& bands,
   // Assign canvas geometry: x/width span the leaf; y walks down the stack,
   // each window taking title + content rows. A minimized title-only band
   // consumes exactly one row (Funky branch 1). content_width/content_height
-  // mirror Funky's content_width_of/content_height_of assignment so the
-  // scroll state (C2) reads the true band size immediately.
+  // are NOT assigned here: they are the owner's data (Window's documented
+  // contract — "the extent is public data its owner sets"; Funky derives
+  // them from the window's content buffer, never from the band). An earlier
+  // v1 pass mirrored the band size into them on every relayout, which made
+  // the move_* bounds tautologically dead (fvr + band <= band) and silently
+  // destroyed any app-set document extent at the next structural change —
+  // add_menu, close, resize all relayout. Extents stay the owner's alone;
+  // unset means 0 = empty content = inert navigation (the documented
+  // default).
   int y = leaf_rect.y;
   for (std::size_t i = 0; i < bands.size(); ++i) {
     Window& window = *bands[i];
@@ -126,8 +133,6 @@ void layout_leaf_bands(const PaneRect& leaf_rect, std::vector<Window*>& bands,
     window.y = y;
     const int content_rows = share_per_band[i];
     window.height = content_rows + 1;  // Funky: `inc &height # title bar`
-    window.content_width = leaf_rect.width;
-    window.content_height = content_rows;
     y += window.height;
   }
 }

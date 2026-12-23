@@ -156,8 +156,9 @@ void test_band_geometry() {
   check(window.x == 0 && window.y == 0 && window.width == 24 &&
             window.height == 8,
         "one window covers the whole canvas (the degenerate tree)");
-  check(window.content_height == 7 && window.content_width == 24,
-        "the content extent mirrors the band minus the title row");
+  check(window.content_height == 0 && window.content_width == 0,
+        "layout assigns geometry only — extents are the owner's data"
+        " (unset stays unset)");
 
   // Two windows stack as bands: titles take two of ten rows, the rest
   // distributes evenly — no more full-screen overlap (C3c).
@@ -169,8 +170,8 @@ void test_band_geometry() {
   check(
       first.y == 0 && first.height == 5 && second.y == 5 && second.height == 5,
       "two windows stack as even bands over the canvas");
-  check(first.content_height == 4 && second.content_height == 4,
-        "each band's content is its share minus the title row");
+  check(first.content_height == 0 && second.content_height == 0,
+        "band shares live in height; extents stay the owner's data");
 
   // A third window re-shares the SAME rows: geometry updates eagerly on
   // the structural change (no update() call in between). Seven content
@@ -180,8 +181,17 @@ void test_band_geometry() {
   check(
       first.y == 0 && first.height == 3 && second.y == 3 && second.height == 4,
       "a new window re-shares the stack eagerly (remainders mid-stack)");
-  check(first.content_height == 2 && second.content_height == 3,
-        "re-shared bands keep title-row accounting");
+  check(first.content_height == 0 && second.content_height == 0,
+        "re-sharing re-stacks heights without touching extents");
+
+  // The extent contract (the viewer regression that exposed it): layout
+  // assigns geometry only — an owner-set document extent SURVIVES the
+  // structural relayout a new window triggers. Before the fix, every
+  // relayout overwrote it with the band size and document scrolling died.
+  first.content_height = 99;
+  stacked.create_window("Fourth");
+  check(first.content_height == 99,
+        "an app-set extent survives the relayout (layout never assigns)");
 }
 
 // ---------------------------------------------------------------------------
@@ -291,8 +301,9 @@ void test_shrink_enlarge() {
   check(first.size_state == fkcpp::wm::window_size_state::minimized &&
             first.height == 1 && first.content_height == 0,
         "shrink collapses the unfocused band to its title line");
-  check(second.height == 9 && second.y == 1 && second.content_height == 8,
-        "the freed rows flow to the sibling below the collapsed title");
+  check(second.height == 9 && second.y == 1 && second.content_height == 0,
+        "the freed rows flow to the sibling below the collapsed title"
+        " (extents stay the owner's data)");
 
   // Shrink again is a no-op (Funky's already-minimized branch).
   windows.shrink(first);
@@ -321,7 +332,7 @@ void test_shrink_enlarge() {
   // compute_maximized_layout accounting — 1 + available - window_count).
   windows.enlarge(first);
   check(first.size_state == fkcpp::wm::window_size_state::maximized &&
-            first.height == 9 && first.content_height == 8,
+            first.height == 9 && first.content_height == 0,
         "the maximized band takes every content row of the pane");
   check(second.height == 1 && second.y == 9,
         "the other band collapses below it (stack order kept)");
@@ -333,9 +344,9 @@ void test_shrink_enlarge() {
   check(first.size_state == fkcpp::wm::window_size_state::normal &&
             first.height == 1,
         "enlarging another window de-maximizes this pane's maximized one");
-  check(second.height == 9 && second.y == 1 && second.content_height == 8,
+  check(second.height == 9 && second.y == 1 && second.content_height == 0,
         "the new maximizer takes the remainder below its predecessors' "
-        "titles");
+        "titles (extents stay the owner's data)");
 
   // Foreign windows throw (ownership-guard precedent).
   fkcpp::wm::WindowManager other_manager(terminal);
@@ -988,9 +999,9 @@ void test_layout_leaf_bands() {
         "first band: title row + even share at the leaf origin");
   check(bands[1]->y == 5 && bands[1]->height == 5,
         "second band stacks directly below, same height");
-  check(bands[0]->content_height == 4 && bands[1]->content_height == 4 &&
-            bands[0]->content_width == 20,
-        "content extents mirror the assigned band (scroll state reads true)");
+  check(bands[0]->content_height == 0 && bands[1]->content_height == 0 &&
+            bands[0]->content_width == 0,
+        "layout assigns geometry only — the owner's extents stay untouched");
 
   // Remainders spread instead of piling: three bands over eleven rows.
   // Titles take three; eight remaining share as 3,2,3 (the ground-truth
@@ -1064,8 +1075,9 @@ void test_maximized_band_layout() {
     check(bands[0]->height == 1 && bands[2]->height == 1,
           "the non-maximized bands collapse to their title lines");
     check(bands[1]->y == 1 && bands[1]->height == 8 &&
-              bands[1]->content_height == 7,
-          "the maximized band takes every content row at its stack position");
+              bands[1]->content_height == 0,
+          "the maximized band takes every content row at its stack position"
+          " (extents stay the owner's data)");
     int walked = 0;
     bool contiguous = true;
     for (fkcpp::wm::Window *band : bands) {
