@@ -5,13 +5,23 @@
 //  mixed chunk parser + the handler's wheel promotion). update() and the
 //  parsers are PURE (no io, no PTY): a resized Terminal with drawn cells, or
 //  recorded wire bytes, are the whole fixtures; hardware tracking resumes
-//  across updates exactly as it does in an application loop.
+//  across updates exactly as it does in an application loop. The exception:
+//  test_failed_initialize_restores_termios — device-state restoration on a
+//  failed initialize NEEDS a real PTY to observe (the exit protocol's
+//  ::exit path never unwinds, so ~Terminal cannot compensate there).
 //
 
-#include <fkcpp/key_scan.hpp>  // create_key_events (wheel promotion)
-#include <fkcpp/keys.hpp>      // KC, MouseEvent, extract_input_events
+#include <fkcpp/io_object.hpp>  // IoObject (the failed-initialize fixture)
+#include <fkcpp/key_scan.hpp>   // create_key_events (wheel promotion)
+#include <fkcpp/keys.hpp>       // KC, MouseEvent, extract_input_events
+#include <fkcpp/posix.hpp>      // terminal_attributes, file_descriptor
 #include <fkcpp/terminal.hpp>
 
+#include <fcntl.h>   // O_RDWR, O_RDONLY (the PTY fixture)
+#include <pty.h>     // posix_openpt/grantpt/unlockpt/ptsname
+#include <unistd.h>  // open/close
+
+#include <exception>
 #include <iostream>
 #include <string>
 
@@ -277,6 +287,64 @@ void test_wheel_promotion_in_handler() {
         "a click passes through as a mouse event");
 }
 
+// ---------------------------------------------------------------------------
+// The ONE device-state test in this file: a failed initialize must leave NO
+// termios state behind. The setup escapes go through DIRECT io and can throw
+// with raw mode already ACTIVE; initialize restores the saved attributes
+// before the exception travels — the exit protocol terminates via ::exit,
+// which never unwinds, so ~Terminal's safety net would not run on that path
+// (and a plain return must not have to compensate either). Fixture: a real
+// PTY slave as input (enter_raw_mode succeeds) and /dev/null opened
+// READ-ONLY as output — every setup write fails with EBADF, exactly the
+// window after raw mode.
+
+void test_failed_initialize_restores_termios() {
+  int master = ::posix_openpt(O_RDWR | O_NOCTTY);
+  check(master >= 0, "posix_openpt");
+  if (master < 0) {
+    return;
+  }
+  ::grantpt(master);
+  ::unlockpt(master);
+  int slave = ::open(::ptsname(master), O_RDWR | O_NOCTTY);
+  check(slave >= 0, "slave opened");
+  if (slave < 0) {
+    ::close(master);
+    return;
+  }
+
+  // An output fd that cannot be written: /dev/null opened read-only —
+  // every posix::write against it fails with EBADF.
+  int dead_output = ::open("/dev/null", O_RDONLY);
+  check(dead_output >= 0, "read-only output fd opened");
+
+  const fkcpp::posix::file_descriptor slave_fd(slave);
+  const fkcpp::posix::terminal_attributes before =
+      fkcpp::posix::terminal_attributes::get(slave_fd);
+
+  fkcpp::io::IoObject io;
+  fkcpp::term::Terminal terminal;
+  bool threw = false;
+  try {
+    terminal.initialize(io, slave_fd,
+                        fkcpp::posix::file_descriptor(dead_output));
+  } catch (const std::exception &) {
+    threw = true;
+  }
+  check(threw, "initialize throws when a setup write fails");
+
+  const fkcpp::posix::terminal_attributes after =
+      fkcpp::posix::terminal_attributes::get(slave_fd);
+  check(after.use_canonical_mode() == before.use_canonical_mode(),
+        "canonical mode restored after the failed initialize");
+  check(after.echo_characters() == before.echo_characters(),
+        "echo restored after the failed initialize");
+
+  ::close(dead_output);
+  ::close(slave);
+  ::close(master);
+}
+
 }  // namespace
 
 int main() {
@@ -286,6 +354,7 @@ int main() {
   test_reverse_swaps_colours();
   test_mouse_decoding();
   test_wheel_promotion_in_handler();
+  test_failed_initialize_restores_termios();
 
   if (failures == 0) {
     std::cout << "\nall terminal tests passed\n";

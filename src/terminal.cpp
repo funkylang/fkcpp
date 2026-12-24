@@ -133,46 +133,61 @@ void Terminal::initialize(io::IoObject &io, const file_descriptor &new_input_fd,
   // exceptions, design doc §12 ruling 6).
   enter_raw_mode();
 
-  // Setup escapes via DIRECT io (design doc §13.2): immediate posix writes,
-  // never the app's queued channel. Start from a known state: clear screen,
-  // home cursor, reset colors — previous programs (or crashes) may have left
-  // the terminal in an arbitrary state. Then store the cursor position and
-  // show it for input indication (Funky initialize_terminal: [33s + ?25h).
-  write_direct("\x1b[2J\x1b[H\x1b[0m");
-  write_direct("\x1b[33s");
-  write_direct("\x1b[?25h");
+  // Everything below can STILL throw — the setup escapes go through DIRECT
+  // io and wrap write failures — with raw mode now active. A failure
+  // restores the termios before the exception travels: the exit protocol
+  // terminates via ::exit, which never unwinds, so ~Terminal's safety net
+  // would not run and the shell would be left without echo. Funky's
+  // initialize_terminal cannot fail after its attribute step because its
+  // setup escapes are QUEUED, not direct (terminal.fky:920); this guard
+  // gives fkcpp's direct-write window the same "a failed initialize leaves
+  // no device state" semantics. The registry stays register-LAST:
+  // "registered ⇒ fully initialized" still holds.
+  try {
+    // Setup escapes via DIRECT io (design doc §13.2): immediate posix writes,
+    // never the app's queued channel. Start from a known state: clear screen,
+    // home cursor, reset colors — previous programs (or crashes) may have left
+    // the terminal in an arbitrary state. Then store the cursor position and
+    // show it for input indication (Funky initialize_terminal: [33s + ?25h).
+    write_direct("\x1b[2J\x1b[H\x1b[0m");
+    write_direct("\x1b[33s");
+    write_direct("\x1b[?25h");
 
-  // Mouse reporting (device transition — direct io): enable the caller's
-  // configured mode. The sequences follow Funky's tmux-corrected set
-  // (Hermes 2026-12-20: the legacy ?9 mode dropped — CLICKS is
-  // ?1000;1006;1015h, DRAG ?1002;…, MOVE ?1003;…); finalize() disables
-  // symmetrically. Disabled mode sends nothing.
-  switch (mouse_reporting) {
-    case mouse_reporting_mode::CLICKS:
-      write_direct("\x1b[?1000;1006;1015h");
-      break;
-    case mouse_reporting_mode::DRAG:
-      write_direct("\x1b[?1002;1006;1015h");
-      break;
-    case mouse_reporting_mode::MOVE:
-      write_direct("\x1b[?1003;1006;1015h");
-      break;
-    case mouse_reporting_mode::DISABLED:
-      break;
+    // Mouse reporting (device transition — direct io): enable the caller's
+    // configured mode. The sequences follow Funky's tmux-corrected set
+    // (Hermes 2026-12-20: the legacy ?9 mode dropped — CLICKS is
+    // ?1000;1006;1015h, DRAG ?1002;…, MOVE ?1003;…); finalize() disables
+    // symmetrically. Disabled mode sends nothing.
+    switch (mouse_reporting) {
+      case mouse_reporting_mode::CLICKS:
+        write_direct("\x1b[?1000;1006;1015h");
+        break;
+      case mouse_reporting_mode::DRAG:
+        write_direct("\x1b[?1002;1006;1015h");
+        break;
+      case mouse_reporting_mode::MOVE:
+        write_direct("\x1b[?1003;1006;1015h");
+        break;
+      case mouse_reporting_mode::DISABLED:
+        break;
+    }
+
+    // The escapes above established a fully reset device — bring the tracking
+    // state in line so the first update() re-emits colours/attributes that a
+    // previous session's tracking would otherwise consider already set.
+    reset_hardware_tracking();
+
+    // Register LAST: the transient io reference is used only for this call and
+    // never stored (no object holds an io reference; design doc §12 ruling 1).
+    // Doing it after every throwing step guarantees "registered ⇒ fully
+    // initialized" — a failure above leaves us out of the registry, so neither
+    // attempt_exit nor ~IoObject can ever reach a half-built terminal. The
+    // exit protocol finalizes us through the resource registry (§13).
+    io.register_resource(this);
+  } catch (...) {
+    exit_raw_mode();
+    throw;
   }
-
-  // The escapes above established a fully reset device — bring the tracking
-  // state in line so the first update() re-emits colours/attributes that a
-  // previous session's tracking would otherwise consider already set.
-  reset_hardware_tracking();
-
-  // Register LAST: the transient io reference is used only for this call and
-  // never stored (no object holds an io reference; design doc §12 ruling 1).
-  // Doing it after every throwing step guarantees "registered ⇒ fully
-  // initialized" — a failure above leaves us out of the registry, so neither
-  // attempt_exit nor ~IoObject can ever reach a half-built terminal. The
-  // exit protocol finalizes us through the resource registry (§13).
-  io.register_resource(this);
 
   initialized = true;
 }
