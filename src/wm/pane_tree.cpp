@@ -24,7 +24,7 @@ int clamp_share(int share_pero_mille, int extent_along_axis) {
 }
 
 bool is_horizontal_edge(pane_edge edge) {
-  return edge == pane_edge::top || edge == pane_edge::bottom;
+  return edge == pane_edge::TOP || edge == pane_edge::BOTTOM;
 }
 
 }  // namespace
@@ -54,7 +54,7 @@ void PaneTree::relayout_rectangles(const PaneRect& root_bounds) {
     }
     const PaneRect& rect = current.rect;
     const int first_extent =
-        current.node->direction == split_direction::vertical ? rect.width
+        current.node->direction == split_direction::VERTICAL ? rect.width
                                                              : rect.height;
     const int share =
         clamp_share(current.node->first_child_share_pero_mille, first_extent);
@@ -62,7 +62,7 @@ void PaneTree::relayout_rectangles(const PaneRect& root_bounds) {
 
     PaneRect first_rect;
     PaneRect second_rect;
-    if (current.node->direction == split_direction::vertical) {
+    if (current.node->direction == split_direction::VERTICAL) {
       first_rect = PaneRect{rect.x, rect.y, first_cells, rect.height};
       second_rect = PaneRect{rect.x + first_cells, rect.y,
                              rect.width - first_cells, rect.height};
@@ -164,17 +164,17 @@ void PaneTree::resize_pane(const PaneHandle& pane, pane_edge edge, int delta) {
   // outer-edge or cross-axis drag has nothing to move against. One
   // visible rule, no-op.
   const bool node_is_first = parent->first_child.get() == &node;
-  const bool vertical_parent = parent->direction == split_direction::vertical;
+  const bool vertical_parent = parent->direction == split_direction::VERTICAL;
   const bool edge_on_axis =
       vertical_parent ? !is_horizontal_edge(edge) : is_horizontal_edge(edge);
   if (!edge_on_axis) {
     return;
   }
   const bool facing_edge = node_is_first
-                               ? (vertical_parent ? edge == pane_edge::right
-                                                  : edge == pane_edge::bottom)
-                               : (vertical_parent ? edge == pane_edge::left
-                                                  : edge == pane_edge::top);
+                               ? (vertical_parent ? edge == pane_edge::RIGHT
+                                                  : edge == pane_edge::BOTTOM)
+                               : (vertical_parent ? edge == pane_edge::LEFT
+                                                  : edge == pane_edge::TOP);
   if (!facing_edge) {
     return;  // outer edge: no divider on that side
   }

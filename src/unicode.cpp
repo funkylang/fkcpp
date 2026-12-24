@@ -6,19 +6,20 @@ namespace fkcpp::unicode {
 
 namespace {
 
-constexpr char32_t kReplacement = 0xFFFD;  // U+FFFD REPLACEMENT CHARACTER
+constexpr char32_t REPLACEMENT_CHARACTER =
+    0xFFFD;  // U+FFFD REPLACEMENT CHARACTER
 
 // Advance past a single invalid leading byte and signal replacement.
 char32_t consume_invalid(std::size_t* position) {
   (*position)++;  // drop the one invalid byte so decoding always progresses
-  return kReplacement;
+  return REPLACEMENT_CHARACTER;
 }
 
 // Zero-width characters pyterm treats specially (ZWSP, ZWNJ, ZWJ, VS15, VS16).
-constexpr char32_t kZeroWidthSet[] = {0x200B, 0x200C, 0x200D, 0xFE0E, 0xFE0F};
+constexpr char32_t ZERO_WIDTH_SET[] = {0x200B, 0x200C, 0x200D, 0xFE0E, 0xFE0F};
 
 bool in_zero_width_set(char32_t code_point) {
-  for (const char32_t candidate : kZeroWidthSet) {
+  for (const char32_t candidate : ZERO_WIDTH_SET) {
     if (code_point == candidate) {
       return true;
     }
@@ -48,7 +49,7 @@ bool is_wide_or_fullwidth(char32_t code_point) {
 
 void encode(std::string& out, char32_t code_point) {
   if (code_point > 0x10FFFF || (code_point >= 0xD800 && code_point <= 0xDFFF)) {
-    code_point = kReplacement;
+    code_point = REPLACEMENT_CHARACTER;
   }
 
   if (code_point < 0x80) {
@@ -79,7 +80,7 @@ std::string encode(const std::u32string& text) {
 char32_t decode_next(const uint8_t* bytes, std::size_t length,
                      std::size_t* position) {
   if (*position >= length) {
-    return kReplacement;  // nothing left to read
+    return REPLACEMENT_CHARACTER;  // nothing left to read
   }
 
   const uint8_t lead = bytes[*position];

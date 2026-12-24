@@ -243,7 +243,7 @@ void test_job_identity() {
 // across other attaches.
 void test_fd_data_map() {
   fkcpp::io::IoObject io;
-  const auto fd = fkcpp::posix::stdin_fd;  // any fd works; we never read it
+  const auto fd = fkcpp::posix::STDIN_FD;  // any fd works; we never read it
 
   check(io.retrieve_data<int>(fd) == nullptr,
         "no data attached yet -> nullptr");
@@ -264,7 +264,7 @@ void test_fd_data_map() {
         "replacement visible via a fresh lookup");
 
   // Unrelated attaches elsewhere do not disturb it.
-  io.attach_data<double>(fkcpp::posix::stdout_fd, 1.5);
+  io.attach_data<double>(fkcpp::posix::STDOUT_FD, 1.5);
   check(stable && *stable == 43,
         "unrelated attach does not invalidate an existing pointer");
 
@@ -275,7 +275,7 @@ void test_fd_data_map() {
 
   // Clean up so nothing leaks into later tests.
   io.detach_data<std::string>(fd);
-  io.detach_data<double>(fkcpp::posix::stdout_fd);
+  io.detach_data<double>(fkcpp::posix::STDOUT_FD);
 }
 
 // The shutdown hook: ~IoObject finalizes every registered resource exactly

@@ -161,30 +161,30 @@ Window* WindowManager::focused_window() { return focused; }
 
 void WindowManager::shrink(Window& window) {
   require_owned_window(window, "shrink");
-  if (window.size_state == window_size_state::minimized) {
+  if (window.size_state == window_size_state::MINIMIZED) {
     return;  // already minimized — Funky's no-op branch
   }
-  window.size_state = window_size_state::minimized;
+  window.size_state = window_size_state::MINIMIZED;
   relayout();
 }
 
 void WindowManager::enlarge(Window& window) {
   require_owned_window(window, "enlarge");
-  if (window.size_state == window_size_state::minimized) {
+  if (window.size_state == window_size_state::MINIMIZED) {
     // Funky's un-minimize branch: restore normal sharing. Funky also
     // clears the WM-level maximized_of here — no fkcpp counterpart: in
     // the tree model maximization is per-pane window state (§C.5
     // generalization), so there is no manager-wide flag to clear.
-    window.size_state = window_size_state::normal;
+    window.size_state = window_size_state::NORMAL;
   } else {
-    window.size_state = window_size_state::maximized;
+    window.size_state = window_size_state::MAXIMIZED;
     // One maximized window per pane (Funky's single-maximized semantics,
     // scoped to the leaf): de-maximize this pane's other bands. A window
     // maximized in ANOTHER pane is untouched — maximization is per-pane.
     PaneNode& leaf = leaf_containing(window);
     for (Window* band : leaf.window_bands) {
-      if (band != &window && band->size_state == window_size_state::maximized) {
-        band->size_state = window_size_state::normal;
+      if (band != &window && band->size_state == window_size_state::MAXIMIZED) {
+        band->size_state = window_size_state::NORMAL;
       }
     }
   }
@@ -476,7 +476,7 @@ void WindowManager::paint_top_band() const {
     if (menu.title.empty()) {
       continue;  // a title-less entry has no bar presence (degenerate input)
     }
-    terminal.add_text_attributes(term::text_attribute::bold);
+    terminal.add_text_attributes(term::text_attribute::BOLD);
     // The first letter draws RED — v1 reads it as the ASCII byte it is:
     // non-ASCII titles keep the whole label BLACK (the Alt activation key
     // only exists for a-z anyway; proper first-CODEPOINT painting rides
@@ -533,7 +533,7 @@ void WindowManager::paint_open_menu_popup() const {
   // label BOLD BLACK with the assigned shortcut letter overdrawn BOLD RED
   // at its recorded position (create_menu's item screens). An item without
   // a shortcut is plain. Rows clip at the canvas edge for degenerate boxes.
-  terminal.add_text_attributes(term::text_attribute::bold);
+  terminal.add_text_attributes(term::text_attribute::BOLD);
   for (std::size_t i = 0; i < menu.items.size(); ++i) {
     const int row = box.y + 1 + static_cast<int>(i);
     if (row >= terminal.height) {
@@ -1754,10 +1754,10 @@ namespace {
 // shrink, 'X' close. Each occupies exactly one canvas cell, so painted
 // geometry, terminal rendering and click spans all agree.
 char32_t title_bar_button_glyph(window_button button) {
-  if (button == window_button::enlarge) {
+  if (button == window_button::ENLARGE) {
     return U'+';
   }
-  if (button == window_button::shrink) {
+  if (button == window_button::SHRINK) {
     return U'-';
   }
   return U'X';  // close — the only remaining enumerator
@@ -1776,13 +1776,13 @@ std::vector<window_button> WindowManager::title_bar_buttons_for(
   // WM-level maximized_of: a minimized window offers enlarge+close, a
   // maximized one shrink+close, a normal one all three. Derived on demand —
   // no stored set can drift from the size state.
-  if (window.size_state == window_size_state::minimized) {
-    return {window_button::enlarge, window_button::close};
+  if (window.size_state == window_size_state::MINIMIZED) {
+    return {window_button::ENLARGE, window_button::CLOSE};
   }
-  if (window.size_state == window_size_state::maximized) {
-    return {window_button::shrink, window_button::close};
+  if (window.size_state == window_size_state::MAXIMIZED) {
+    return {window_button::SHRINK, window_button::CLOSE};
   }
-  return {window_button::enlarge, window_button::shrink, window_button::close};
+  return {window_button::ENLARGE, window_button::SHRINK, window_button::CLOSE};
 }
 
 bool WindowManager::handle_title_bar_button_click(const term::MouseEvent& mouse,
@@ -1803,11 +1803,11 @@ bool WindowManager::handle_title_bar_button_click(const term::MouseEvent& mouse,
     if (mouse.x - 1 != glyph_column) {
       continue;  // not this slot's glyph cell — the separator never hits
     }
-    if (buttons[i] == window_button::close) {
+    if (buttons[i] == window_button::CLOSE) {
       close_window(window);
       return true;
     }
-    if (buttons[i] == window_button::enlarge) {
+    if (buttons[i] == window_button::ENLARGE) {
       enlarge(window);
       return true;
     }

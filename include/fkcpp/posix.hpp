@@ -60,10 +60,10 @@ class file_descriptor {
 };
 
 // Named constants (typed, not naked ints).
-inline constexpr file_descriptor stdin_fd(STDIN_FILENO);
-inline constexpr file_descriptor stdout_fd(STDOUT_FILENO);
-inline constexpr file_descriptor stderr_fd(STDERR_FILENO);
-inline constexpr file_descriptor invalid_fd(-1);
+inline constexpr file_descriptor STDIN_FD(STDIN_FILENO);
+inline constexpr file_descriptor STDOUT_FD(STDOUT_FILENO);
+inline constexpr file_descriptor STDERR_FD(STDERR_FILENO);
+inline constexpr file_descriptor INVALID_FD(-1);
 
 // =============================================================================
 // Hash support (for use as unordered_map/set keys)
@@ -133,10 +133,10 @@ void close(const file_descriptor &fd);
 
 // Open options for open(). Combine with |.
 enum class open_option : int {
-  read_only = 1 << 0,   // read access (also the default)
-  write_only = 1 << 1,  // write access
-  create = 1 << 2,      // create if missing (with write access)
-  truncate = 1 << 3,    // truncate to zero length on open
+  READ_ONLY = 1 << 0,   // read access (also the default)
+  WRITE_ONLY = 1 << 1,  // write access
+  CREATE = 1 << 2,      // create if missing (with write access)
+  TRUNCATE = 1 << 3,    // truncate to zero length on open
 };
 
 inline constexpr open_option operator|(open_option a, open_option b) {
@@ -154,7 +154,7 @@ file_descriptor open(const std::string &path, open_option options,
 file_descriptor dup2(file_descriptor old_fd, file_descriptor new_fd);
 
 // Seek origins for lseek (the semantic forms of SEEK_SET/SEEK_CUR/SEEK_END).
-enum class seek_origin { set, current, end };
+enum class seek_origin { SET, CURRENT, END };
 
 // Move the file offset of fd and return the NEW offset from the start of
 // the file. Throws posix_error on failure (Funky's std::lseek).

@@ -53,15 +53,15 @@ std::string attributes(text_attribute attr) {
     }
   };
 
-  add_attr(1, text_attribute::bold);           // Bold
-  add_attr(2, text_attribute::dim);            // Dim/faint
-  add_attr(3, text_attribute::italic);         // Italic
-  add_attr(4, text_attribute::underline);      // Underline
-  add_attr(5, text_attribute::blink);          // Blink
-  add_attr(7, text_attribute::reverse);        // Reverse video
-  add_attr(8, text_attribute::conceal);        // Conceal
-  add_attr(9, text_attribute::strikethrough);  // Strikethrough
-  add_attr(53, text_attribute::overline);      // Overline
+  add_attr(1, text_attribute::BOLD);           // Bold
+  add_attr(2, text_attribute::DIM);            // Dim/faint
+  add_attr(3, text_attribute::ITALIC);         // Italic
+  add_attr(4, text_attribute::UNDERLINE);      // Underline
+  add_attr(5, text_attribute::BLINK);          // Blink
+  add_attr(7, text_attribute::REVERSE);        // Reverse video
+  add_attr(8, text_attribute::CONCEAL);        // Conceal
+  add_attr(9, text_attribute::STRIKETHROUGH);  // Strikethrough
+  add_attr(53, text_attribute::OVERLINE);      // Overline
 
   result += "m";
   return result;

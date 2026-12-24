@@ -265,7 +265,7 @@ void test_minimized_shows_title_bar_only() {
   // shrink/enlarge WM operations that will, are a later step), so this
   // pass paints exactly as before: Funky's branch-1 exclusion also spares
   // the FOCUSED window's band from the collapse outright.
-  window.size_state = fkcpp::wm::window_size_state::minimized;
+  window.size_state = fkcpp::wm::window_size_state::MINIMIZED;
   wm.update();
 
   check(terminal.get_cell(0, 0).character == U'M',
@@ -296,7 +296,7 @@ void test_shrink_enlarge() {
   // title line and the freed rows flow to its sibling — eagerly, without
   // an update() call.
   wm.shrink(first);
-  check(first.size_state == fkcpp::wm::window_size_state::minimized &&
+  check(first.size_state == fkcpp::wm::window_size_state::MINIMIZED &&
             first.height == 1 && first.content_height == 0,
         "shrink collapses the unfocused band to its title line");
   check(second.height == 9 && second.y == 1 && second.content_height == 0,
@@ -311,7 +311,7 @@ void test_shrink_enlarge() {
   // enlarge on a MINIMIZED window restores normal sharing (Funky's
   // un-minimize branch): the stack re-splits evenly.
   wm.enlarge(first);
-  check(first.size_state == fkcpp::wm::window_size_state::normal &&
+  check(first.size_state == fkcpp::wm::window_size_state::NORMAL &&
             first.height == 5 && second.height == 5 && second.y == 5,
         "enlarging a minimized window restores the even split");
 
@@ -320,7 +320,7 @@ void test_shrink_enlarge() {
   // does not change (window_manager.fky's focused/parent exclusion, kept
   // verbatim by layout_leaf_bands).
   wm.shrink(second);
-  check(second.size_state == fkcpp::wm::window_size_state::minimized &&
+  check(second.size_state == fkcpp::wm::window_size_state::MINIMIZED &&
             second.height == 5 && first.height == 5,
         "a minimized FOCUSED window is spared the collapse (Funky quirk)");
   wm.enlarge(second);  // back to normal for the maximize phase
@@ -329,7 +329,7 @@ void test_shrink_enlarge() {
   // go to it, every other band collapses to its title line (Funky's
   // compute_maximized_layout accounting — 1 + available - window_count).
   wm.enlarge(first);
-  check(first.size_state == fkcpp::wm::window_size_state::maximized &&
+  check(first.size_state == fkcpp::wm::window_size_state::MAXIMIZED &&
             first.height == 9 && first.content_height == 0,
         "the maximized band takes every content row of the pane");
   check(second.height == 1 && second.y == 9,
@@ -339,7 +339,7 @@ void test_shrink_enlarge() {
   // first (Funky's single-maximized semantics, scoped to the leaf). The
   // maximizer keeps its stack position — first's title row sits above it.
   wm.enlarge(second);
-  check(first.size_state == fkcpp::wm::window_size_state::normal &&
+  check(first.size_state == fkcpp::wm::window_size_state::NORMAL &&
             first.height == 1,
         "enlarging another window de-maximizes this pane's maximized one");
   check(second.height == 9 && second.y == 1 && second.content_height == 0,
@@ -715,7 +715,7 @@ void test_pane_tree_split_geometry() {
   // Vertical split: side-by-side halves; the returned handle is the SECOND
   // child; the original handle keeps addressing the (now internal) node.
   fkcpp::wm::PaneHandle second =
-      tree.split_pane(tree.root_handle(), split_direction::vertical);
+      tree.split_pane(tree.root_handle(), split_direction::VERTICAL);
   check(
       !root.is_leaf() && second != tree.root_handle(),
       "split turns the leaf into an internal node and returns the second half");
@@ -732,7 +732,7 @@ void test_pane_tree_split_geometry() {
   // Splitting an internal pane throws — the tree grows by dividing leaves.
   bool threw = false;
   try {
-    tree.split_pane(tree.root_handle(), split_direction::horizontal);
+    tree.split_pane(tree.root_handle(), split_direction::HORIZONTAL);
   } catch (const std::invalid_argument &) {
     threw = true;
   }
@@ -742,7 +742,7 @@ void test_pane_tree_split_geometry() {
   // itself keeps spanning its full region (internal nodes carry the whole
   // rectangle; only the leaves below are divided).
   fkcpp::wm::PaneHandle stacked =
-      tree.split_pane(second, split_direction::horizontal);
+      tree.split_pane(second, split_direction::HORIZONTAL);
   check(tree.node_at(stacked).rectangle.y == 12 &&
             tree.node_at(stacked).rectangle.height == 12 &&
             second_half.rectangle.height == 24,
@@ -764,17 +764,17 @@ void test_pane_tree_resize() {
   fkcpp::wm::PaneTree tree;
   tree.relayout_rectangles({0, 0, 80, 24});
   fkcpp::wm::PaneHandle second =
-      tree.split_pane(tree.root_handle(), split_direction::vertical);
+      tree.split_pane(tree.root_handle(), split_direction::VERTICAL);
   fkcpp::wm::PaneHandle first = tree.first_child_handle(tree.root_handle());
 
   // Dragging the FIRST child's facing edge (right) grows it.
-  tree.resize_pane(first, pane_edge::right, 10);
+  tree.resize_pane(first, pane_edge::RIGHT, 10);
   check(tree.node_at(second).rectangle.width == 30 &&
             tree.node_at(first).rectangle.width == 50,
         "a facing-edge drag moves the divider: +10 columns to the first half");
 
   // Dragging the SECOND child's facing edge (left) grows IT.
-  tree.resize_pane(second, pane_edge::left, 20);
+  tree.resize_pane(second, pane_edge::LEFT, 20);
   check(tree.node_at(second).rectangle.width == 50 &&
             tree.node_at(first).rectangle.width == 30,
         "the second half grows from its left edge");
@@ -782,26 +782,26 @@ void test_pane_tree_resize() {
   // Outer edges and cross-axis drags on LEAVES are no-ops (no divider
   // there); internal panes have no share to move either.
   const int width_before = tree.node_at(second).rectangle.width;
-  tree.resize_pane(first, pane_edge::left, 10);    // outer edge of first
-  tree.resize_pane(second, pane_edge::right, 10);  // outer edge of second
-  tree.resize_pane(first, pane_edge::top, 10);     // cross-axis drag
-  tree.resize_pane(tree.root_handle(), pane_edge::right, 10);  // internal
+  tree.resize_pane(first, pane_edge::LEFT, 10);    // outer edge of first
+  tree.resize_pane(second, pane_edge::RIGHT, 10);  // outer edge of second
+  tree.resize_pane(first, pane_edge::TOP, 10);     // cross-axis drag
+  tree.resize_pane(tree.root_handle(), pane_edge::RIGHT, 10);  // internal
   check(tree.node_at(second).rectangle.width == width_before,
         "outer-edge, cross-axis and internal drags do nothing");
 
   // The root leaf fills the terminal — resizing it is a no-op.
   fkcpp::wm::PaneTree solo;
   solo.relayout_rectangles({0, 0, 40, 10});
-  solo.resize_pane(solo.root_handle(), pane_edge::right, 10);
+  solo.resize_pane(solo.root_handle(), pane_edge::RIGHT, 10);
   check(solo.node_at(solo.root_handle()).rectangle.width == 40,
         "a root leaf never resizes");
 
   // Clamping: both halves keep at least one cell.
   fkcpp::wm::PaneTree tiny;
   tiny.relayout_rectangles({0, 0, 4, 10});
-  tiny.split_pane(tiny.root_handle(), split_direction::vertical);
+  tiny.split_pane(tiny.root_handle(), split_direction::VERTICAL);
   tiny.resize_pane(tiny.first_child_handle(tiny.root_handle()),
-                   pane_edge::right, 100);
+                   pane_edge::RIGHT, 100);
   std::vector<fkcpp::wm::PaneNode *> leaves;
   tiny.collect_leaves(leaves);
   check(leaves.size() == 2 && leaves[0]->rectangle.width >= 1 &&
@@ -827,7 +827,7 @@ void test_pane_tree_close() {
   fkcpp::wm::PaneTree tree;
   tree.relayout_rectangles({0, 0, 80, 24});
   fkcpp::wm::PaneHandle second =
-      tree.split_pane(tree.root_handle(), split_direction::vertical);
+      tree.split_pane(tree.root_handle(), split_direction::VERTICAL);
   fkcpp::wm::PaneHandle first = tree.first_child_handle(tree.root_handle());
   check(first != second && !first.is_null(),
         "the container exposes both halves' handles");
@@ -856,7 +856,7 @@ void test_pane_tree_close() {
   // rectangle from the covered region, so the new root covers all at once.
   fkcpp::wm::PaneTree split_tree;
   split_tree.relayout_rectangles({0, 0, 80, 24});
-  split_tree.split_pane(split_tree.root_handle(), split_direction::vertical);
+  split_tree.split_pane(split_tree.root_handle(), split_direction::VERTICAL);
   fkcpp::wm::PaneHandle promoted =
       split_tree.close_pane(split_tree.root_handle());
   check(!promoted.is_null() && promoted == split_tree.root_handle() &&
@@ -879,7 +879,7 @@ void test_pane_tree_close() {
   // dereferences bands, so emptiness is all this asserts.
   fkcpp::wm::PaneTree occupied;
   occupied.relayout_rectangles({0, 0, 20, 10});
-  occupied.split_pane(occupied.root_handle(), split_direction::vertical);
+  occupied.split_pane(occupied.root_handle(), split_direction::VERTICAL);
   fkcpp::wm::PaneHandle occupied_first =
       occupied.first_child_handle(occupied.root_handle());
   std::vector<fkcpp::wm::Window *> fake_band{nullptr};
@@ -1018,7 +1018,7 @@ void test_layout_leaf_bands() {
 
   // R3: a minimized NON-focused band keeps only its title line; the freed
   // rows go to its sibling.
-  three[0]->size_state = fkcpp::wm::window_size_state::minimized;
+  three[0]->size_state = fkcpp::wm::window_size_state::MINIMIZED;
   fkcpp::wm::layout_leaf_bands(PaneRect{0, 0, 20, 11}, three, nullptr);
   check(three[0]->height == 1 && three[0]->content_height == 0,
         "a minimized band collapses to its title line");
@@ -1068,7 +1068,7 @@ void test_maximized_band_layout() {
     terminal.resize(20, 10);
     fkcpp::wm::WindowManager wm(terminal);
     auto bands = make_bands(wm, 3);
-    bands[1]->size_state = window_size_state::maximized;
+    bands[1]->size_state = window_size_state::MAXIMIZED;
     fkcpp::wm::layout_leaf_bands(PaneRect{0, 0, 20, 10}, bands, nullptr);
     check(bands[0]->height == 1 && bands[2]->height == 1,
           "the non-maximized bands collapse to their title lines");
@@ -1094,8 +1094,8 @@ void test_maximized_band_layout() {
     terminal.resize(20, 10);
     fkcpp::wm::WindowManager wm(terminal);
     auto bands = make_bands(wm, 3);
-    bands[0]->size_state = window_size_state::maximized;
-    bands[2]->size_state = window_size_state::maximized;
+    bands[0]->size_state = window_size_state::MAXIMIZED;
+    bands[2]->size_state = window_size_state::MAXIMIZED;
     fkcpp::wm::layout_leaf_bands(PaneRect{0, 0, 20, 10}, bands, nullptr);
     check(
         bands[0]->height == 8 && bands[1]->height == 1 && bands[2]->height == 1,
@@ -1110,8 +1110,8 @@ void test_maximized_band_layout() {
     terminal.resize(20, 10);
     fkcpp::wm::WindowManager wm(terminal);
     auto bands = make_bands(wm, 2);
-    bands[0]->size_state = window_size_state::minimized;
-    bands[1]->size_state = window_size_state::maximized;
+    bands[0]->size_state = window_size_state::MINIMIZED;
+    bands[1]->size_state = window_size_state::MAXIMIZED;
     fkcpp::wm::layout_leaf_bands(PaneRect{0, 0, 20, 10}, bands, bands[0]);
     check(bands[0]->height == 1 && bands[1]->y == 1 && bands[1]->height == 9,
           "the maximized branch overrides the minimize exclusion");
@@ -1125,7 +1125,7 @@ void test_maximized_band_layout() {
     terminal.resize(20, 2);
     fkcpp::wm::WindowManager wm(terminal);
     auto bands = make_bands(wm, 3);
-    bands[0]->size_state = window_size_state::maximized;
+    bands[0]->size_state = window_size_state::MAXIMIZED;
     fkcpp::wm::layout_leaf_bands(PaneRect{0, 0, 20, 2}, bands, nullptr);
     bool all_at_least_title =
         bands[0]->height >= 1 && bands[1]->height >= 1 && bands[2]->height >= 1;
@@ -1149,7 +1149,7 @@ void test_pane_operations() {
   fkcpp::wm::Window &left_window = wm.create_window("Left");
   const fkcpp::wm::PaneHandle root = wm.root_handle();
   const fkcpp::wm::PaneHandle second =
-      wm.split_pane(root, fkcpp::wm::split_direction::vertical);
+      wm.split_pane(root, fkcpp::wm::split_direction::VERTICAL);
   check(
       left_window.x == 0 && left_window.width == 10 && left_window.height == 10,
       "the first half takes the left columns, full height");
@@ -1172,14 +1172,14 @@ void test_pane_operations() {
   // via first_child_handle (the container handle addresses neither half).
   // Growing the second pane from its LEFT edge moves the divider left:
   // share 500 → 350 per-mille of 20 columns = 7 + 13.
-  wm.resize_pane(second, fkcpp::wm::pane_edge::left, 3);
+  wm.resize_pane(second, fkcpp::wm::pane_edge::LEFT, 3);
   check(right_window.x == 7 && right_window.width == 13,
         "growing the second pane from its left edge moves the divider");
 
   // Growing the first from its facing (right) edge: share 350 → 450 =
   // 9 + 11 columns.
   const fkcpp::wm::PaneHandle first = wm.first_child_handle(root);
-  wm.resize_pane(first, fkcpp::wm::pane_edge::right, 2);
+  wm.resize_pane(first, fkcpp::wm::pane_edge::RIGHT, 2);
   check(
       left_window.width == 9 && right_window.x == 9 && right_window.width == 11,
       "the first half grows from its facing edge; the second follows");
@@ -1197,7 +1197,7 @@ void test_pane_operations() {
   // The closed handle is stale — operations on it throw.
   bool threw_on_stale = false;
   try {
-    wm.split_pane(second, fkcpp::wm::split_direction::horizontal);
+    wm.split_pane(second, fkcpp::wm::split_direction::HORIZONTAL);
   } catch (const std::invalid_argument &) {
     threw_on_stale = true;
   }
@@ -1219,7 +1219,7 @@ void test_pane_operations() {
   // container is a NON-root internal node, and its second child gets a
   // window of its own to be reabsorbed by the close.
   const fkcpp::wm::PaneHandle right_half =
-      wm.split_pane(wm.root_handle(), fkcpp::wm::split_direction::vertical);
+      wm.split_pane(wm.root_handle(), fkcpp::wm::split_direction::VERTICAL);
   fkcpp::wm::Window &inner = wm.create_window_in_pane(right_half, "Inner");
   check(inner.x == 10 && inner.width == 10 && inner.height == 10,
         "the window placed after the split fills its half");
@@ -1227,7 +1227,7 @@ void test_pane_operations() {
   const fkcpp::wm::PaneHandle left_half =
       wm.first_child_handle(wm.root_handle());
   const fkcpp::wm::PaneHandle doomed_half =
-      wm.split_pane(left_half, fkcpp::wm::split_direction::vertical);
+      wm.split_pane(left_half, fkcpp::wm::split_direction::VERTICAL);
   fkcpp::wm::Window &doomed =
       wm.create_window_in_pane(doomed_half, "Doomed-half");
   check(doomed.x == 5 && doomed.width == 5 && doomed.height == 10,
@@ -2249,14 +2249,14 @@ void test_title_bar_buttons() {
   press.x = 18;  // column 17 → First's '-' glyph (row 0 → wire y 1)
   press.y = 1;
   check(wm.handle_event(press), "a button press is consumed");
-  check(first.size_state == fkcpp::wm::window_size_state::minimized,
+  check(first.size_state == fkcpp::wm::window_size_state::MINIMIZED,
         "the shrink button minimizes the window");
   check(wm.focused_window() == &second,
         "a button press does not change focus (Funky parity)");
 
   // The minimized window's set moved: '+' now sits at column 17.
   wm.handle_event(press);
-  check(first.size_state == fkcpp::wm::window_size_state::normal,
+  check(first.size_state == fkcpp::wm::window_size_state::NORMAL,
         "the enlarge button on a minimized window restores it");
 
   // A separator-column press hits no glyph → focuses the window (parity).

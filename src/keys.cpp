@@ -129,15 +129,15 @@ bool is_csi_terminator(char ch) {
 std::optional<mouse_button> decode_mouse_button(int raw_button) {
   switch (raw_button & ~28) {  // ~28 clears the shift/alt/ctrl bits
     case 0:
-      return mouse_button::left;
+      return mouse_button::LEFT;
     case 1:
-      return mouse_button::middle;
+      return mouse_button::MIDDLE;
     case 2:
-      return mouse_button::right;
+      return mouse_button::RIGHT;
     case 64:
-      return mouse_button::wheel_up;
+      return mouse_button::WHEEL_UP;
     case 65:
-      return mouse_button::wheel_down;
+      return mouse_button::WHEEL_DOWN;
     default:
       return std::nullopt;
   }

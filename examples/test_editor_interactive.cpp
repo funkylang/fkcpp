@@ -52,7 +52,7 @@ int main() {
                       &term::create_key_events);
 
   term::EditWindow editor(&terminal, terminal.height, terminal.height - 1,
-                          term::EditWindow::GrowDirection::Down);
+                          term::EditWindow::GrowDirection::DOWN);
 
   // Content emission is the APP's job (design doc §12): update() returns the
   // diff string — empty when nothing changed — and the app writes it through

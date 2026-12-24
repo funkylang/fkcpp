@@ -60,7 +60,7 @@ class direct_write_resource : public fkcpp::io::resource {
 
   void finalize() override {
     try {
-      fkcpp::posix::write(fkcpp::posix::stdout_fd, marker + "\n");
+      fkcpp::posix::write(fkcpp::posix::STDOUT_FD, marker + "\n");
     } catch (const fkcpp::posix::posix_error &) {
       // Best effort inside finalization.
     }

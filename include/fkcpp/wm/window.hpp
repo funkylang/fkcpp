@@ -13,7 +13,7 @@ namespace fkcpp::wm {
 // DEFAULT / MINIMIZED; the maximize state follows the same shape). A
 // minimized window shrinks to its title line (R3); a maximized window fills
 // its pane (C.5 — pane-level, open question C.X2).
-enum class window_size_state { normal, minimized, maximized };
+enum class window_size_state { NORMAL, MINIMIZED, MAXIMIZED };
 
 // Title-bar buttons (C6 — Funky's SHRINK/ENLARGE/CLOSE, window_manager.fky:
 // 98-100 + the $update_windows button sets). The set is DERIVED from the
@@ -23,7 +23,7 @@ enum class window_size_state { normal, minimized, maximized };
 // fkcpp's Canvas places one cell per code point, so fullwidth glyphs would
 // desync painted geometry from click spans; the semantic mapping is
 // Funky's exactly.
-enum class window_button { enlarge, shrink, close };
+enum class window_button { ENLARGE, SHRINK, CLOSE };
 
 // Window — one titled region of the Terminal Canvas, owned by its
 // WindowManager (concept doc fkcpp-wm §C.4). A regular object with pointer
@@ -56,7 +56,7 @@ class Window {
   // row (the title bar is the window's first row; content starts at y+1,
   // Funky parity — window_manager.fky "skip title bar").
   std::string title;
-  window_size_state size_state = window_size_state::normal;
+  window_size_state size_state = window_size_state::NORMAL;
   int x = 0;
   int y = 0;
   int width = 0;

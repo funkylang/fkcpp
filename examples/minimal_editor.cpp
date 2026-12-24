@@ -42,7 +42,7 @@ int main() {
                       &term::create_key_events);
 
   term::EditWindow editor(&terminal, terminal.height, terminal.height - 1,
-                          term::EditWindow::GrowDirection::Down);
+                          term::EditWindow::GrowDirection::DOWN);
 
   // Content emission is the app's job: update() returns the escape diff
   // (empty = nothing changed); the app writes it through its own io-object.

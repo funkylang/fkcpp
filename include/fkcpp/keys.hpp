@@ -247,7 +247,7 @@ struct KeyEvent : io::event {
 // in semantic form; create_key_events() promotes them to CURSOR_UP /
 // CURSOR_DOWN KeyEvents exactly like Funky's event layer does, so plain
 // editors scroll with the wheel without ever seeing a mouse event.
-enum class mouse_button { left, middle, right, wheel_up, wheel_down };
+enum class mouse_button { LEFT, MIDDLE, RIGHT, WHEEL_UP, WHEEL_DOWN };
 
 // A decoded mouse-reporting sequence (Funky parity: keys.fky decodes
 // `CSI < button;x;y M/m` in the SAME pure chunk parser as keys, and
@@ -261,7 +261,7 @@ enum class mouse_button { left, middle, right, wheel_up, wheel_down };
 struct MouseEvent : io::event {
   int x = 0;  // 1-based cell column
   int y = 0;  // 1-based cell row
-  mouse_button button = mouse_button::left;
+  mouse_button button = mouse_button::LEFT;
   bool released = false;  // 'm' final byte = release; 'M' = press/motion
 
   // Constructor that calls base class with this event's type

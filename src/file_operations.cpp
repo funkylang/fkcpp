@@ -105,7 +105,7 @@ int flock_retry(const file_descriptor &fd, int operation) {
 // =============================================================================
 
 std::string load_file(const std::string &path) {
-  const file_descriptor fd = open(path, open_option::read_only);
+  const file_descriptor fd = open(path, open_option::READ_ONLY);
   close_guard guard(fd);
 
   std::string result;
@@ -121,7 +121,7 @@ std::string load_file(const std::string &path) {
 }
 
 std::string load_file(const std::string &path, std::size_t max_length) {
-  const file_descriptor fd = open(path, open_option::read_only);
+  const file_descriptor fd = open(path, open_option::READ_ONLY);
   close_guard guard(fd);
 
   std::string result;
@@ -141,8 +141,8 @@ std::string load_file(const std::string &path, std::size_t max_length) {
 
 void save_file(const std::string &path, std::string_view data) {
   const file_descriptor fd =
-      open(path, open_option::write_only | open_option::create |
-                     open_option::truncate);
+      open(path, open_option::WRITE_ONLY | open_option::CREATE |
+                     open_option::TRUNCATE);
   close_guard guard(fd);
   write(fd, data.data(), data.size());  // partial writes handled inside
 }
@@ -229,21 +229,21 @@ namespace {
 // st_mode >> 12 → DT_* constants).
 file_type file_type_of(mode_t mode) {
   if (S_ISREG(mode)) {
-    return file_type::regular_file;
+    return file_type::REGULAR_FILE;
   } else if (S_ISDIR(mode)) {
-    return file_type::directory;
+    return file_type::DIRECTORY;
   } else if (S_ISCHR(mode)) {
-    return file_type::character_device;
+    return file_type::CHARACTER_DEVICE;
   } else if (S_ISBLK(mode)) {
-    return file_type::block_device;
+    return file_type::BLOCK_DEVICE;
   } else if (S_ISFIFO(mode)) {
-    return file_type::named_pipe;
+    return file_type::NAMED_PIPE;
   } else if (S_ISLNK(mode)) {
-    return file_type::symbolic_link;
+    return file_type::SYMBOLIC_LINK;
   } else if (S_ISSOCK(mode)) {
-    return file_type::socket;
+    return file_type::SOCKET;
   } else {
-    return file_type::unknown;
+    return file_type::UNKNOWN;
   }
 }
 
@@ -445,7 +445,7 @@ std::vector<directory_entry> list_directory(const std::string &path,
 // =============================================================================
 
 void lock(const file_descriptor &fd, lock_mode mode) {
-  const int operation = (mode == lock_mode::shared) ? LOCK_SH : LOCK_EX;
+  const int operation = (mode == lock_mode::SHARED) ? LOCK_SH : LOCK_EX;
   if (flock_retry(fd, operation) != 0) {
     throw_errno("flock");
   }
@@ -453,7 +453,7 @@ void lock(const file_descriptor &fd, lock_mode mode) {
 
 bool try_lock(const file_descriptor &fd, lock_mode mode) {
   const int operation =
-      ((mode == lock_mode::shared) ? LOCK_SH : LOCK_EX) | LOCK_NB;
+      ((mode == lock_mode::SHARED) ? LOCK_SH : LOCK_EX) | LOCK_NB;
   const int result = ::flock(fd.raw(), operation);
   if (result == 0) {
     return true;

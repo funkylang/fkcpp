@@ -85,8 +85,8 @@ class Terminal : public Canvas, public io::resource {
   // — even when re-initializing a previously used Terminal. No explicit
   // clear() needed in applications.
   void initialize(io::IoObject& io,
-                  const file_descriptor& new_input_fd = posix::stdin_fd,
-                  const file_descriptor& new_output_fd = posix::stdout_fd);
+                  const file_descriptor& new_input_fd = posix::STDIN_FD,
+                  const file_descriptor& new_output_fd = posix::STDOUT_FD);
 
   // Restore the physical terminal: termios (posix) + teardown escapes
   // (direct io). The object SURVIVES and may be initialized again.

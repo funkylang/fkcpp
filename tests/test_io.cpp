@@ -68,7 +68,7 @@ void test_raw_mode_round_trip() {
 
   // Baseline: a normal terminal has canonical mode and echo on.
   auto baseline =
-      fkcpp::posix::terminal_attributes::get(fkcpp::posix::stdin_fd);
+      fkcpp::posix::terminal_attributes::get(fkcpp::posix::STDIN_FD);
   const bool was_canonical = baseline.use_canonical_mode();
   const bool was_echo = baseline.echo_characters();
 
@@ -79,7 +79,7 @@ void test_raw_mode_round_trip() {
   fkcpp::term::Terminal screen;  // declared after io: destroyed before it
   screen.initialize(io);
 
-  auto raw = fkcpp::posix::terminal_attributes::get(fkcpp::posix::stdin_fd);
+  auto raw = fkcpp::posix::terminal_attributes::get(fkcpp::posix::STDIN_FD);
   check(!raw.use_canonical_mode(), "raw mode: ICANON cleared on device");
   check(!raw.echo_characters(), "raw mode: ECHO cleared on device");
   check(raw.minimum_characters_for_canonical_read() == 1,
@@ -88,7 +88,7 @@ void test_raw_mode_round_trip() {
   screen.finalize();
 
   auto restored =
-      fkcpp::posix::terminal_attributes::get(fkcpp::posix::stdin_fd);
+      fkcpp::posix::terminal_attributes::get(fkcpp::posix::STDIN_FD);
   check(restored.use_canonical_mode() == was_canonical,
         "finalize restores canonical flag");
   check(restored.echo_characters() == was_echo, "finalize restores echo flag");

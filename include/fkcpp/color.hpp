@@ -71,15 +71,15 @@ constexpr std::string_view RESET = "\x1b[0m";
  * are internal — combine and test with the bitwise operators below.
  */
 enum class text_attribute : uint16_t {
-  bold = 1,       // SGR 1  (off: 22)
-  dim = 2,        // SGR 2  (off: 22 — shared with bold; see emission note)
-  italic = 4,     // SGR 3  (off: 23)
-  underline = 8,  // SGR 4  (off: 24)
-  blink = 16,     // SGR 5  (off: 25)
-  reverse = 32,   // SGR 7  (off: 27) — fg/bg swapped at emission time
-  conceal = 64,   // SGR 8  (off: 28)
-  strikethrough = 128,  // SGR 9  (off: 29)
-  overline = 256,       // SGR 53 (off: 55)
+  BOLD = 1,       // SGR 1  (off: 22)
+  DIM = 2,        // SGR 2  (off: 22 — shared with bold; see emission note)
+  ITALIC = 4,     // SGR 3  (off: 23)
+  UNDERLINE = 8,  // SGR 4  (off: 24)
+  BLINK = 16,     // SGR 5  (off: 25)
+  REVERSE = 32,   // SGR 7  (off: 27) — fg/bg swapped at emission time
+  CONCEAL = 64,   // SGR 8  (off: 28)
+  STRIKETHROUGH = 128,  // SGR 9  (off: 29)
+  OVERLINE = 256,       // SGR 53 (off: 55)
 };
 
 // Bitmask operators (the open_option pattern).

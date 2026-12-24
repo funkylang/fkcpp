@@ -70,14 +70,14 @@ void append_file_locked(const std::string &path, std::string_view data);
 // The file type of a stat result — Funky's std::file_type objects, mapped
 // from the S_IF* bits of st_mode (Funky: st_mode >> 12 → DT_*).
 enum class file_type {
-  regular_file,
-  directory,
-  character_device,
-  block_device,
-  named_pipe,
-  symbolic_link,
-  socket,
-  unknown,
+  REGULAR_FILE,
+  DIRECTORY,
+  CHARACTER_DEVICE,
+  BLOCK_DEVICE,
+  NAMED_PIPE,
+  SYMBOLIC_LINK,
+  SOCKET,
+  UNKNOWN,
 };
 
 // The semantic stat result (Funky's std::stat attribute set: device_of,
@@ -116,10 +116,10 @@ file_info fstat(const file_descriptor &fd);
 // R_OK/W_OK/X_OK numbers; combine with | like open_option). Funky's std::
 // access takes an 'r'/'w'/'x' string — this is the C++ mapping of it.
 enum class access_mode : int {
-  existence = 0,  // F_OK: the path exists (any mode granted)
-  read = 4,       // R_OK: readable
-  write = 2,      // W_OK: writable
-  execute = 1,    // X_OK: executable / directory searchable
+  EXISTENCE = 0,  // F_OK: the path exists (any mode granted)
+  READ = 4,       // R_OK: readable
+  WRITE = 2,      // W_OK: writable
+  EXECUTE = 1,    // X_OK: executable / directory searchable
 };
 
 inline constexpr access_mode operator|(access_mode a, access_mode b) {
@@ -209,7 +209,7 @@ std::vector<directory_entry> list_directory(const std::string &path,
 // File locking (flock(2) — advisory, machine-local)
 // =============================================================================
 
-enum class lock_mode { shared, exclusive };
+enum class lock_mode { SHARED, EXCLUSIVE };
 
 // Acquire an advisory lock on fd (blocking; EINTR is retried).
 // Shared allows multiple readers; exclusive admits a single writer.

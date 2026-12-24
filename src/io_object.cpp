@@ -18,13 +18,13 @@ namespace fkcpp::io {
 
 // The io layer builds on posix: its types are used unqualified below.
 using fkcpp::posix::file_descriptor;
-using fkcpp::posix::invalid_fd;
+using fkcpp::posix::INVALID_FD;
 using fkcpp::posix::open_option;
 using fkcpp::posix::posix_error;
 using fkcpp::posix::pselect_result;
-using fkcpp::posix::stderr_fd;
-using fkcpp::posix::stdin_fd;
-using fkcpp::posix::stdout_fd;
+using fkcpp::posix::STDERR_FD;
+using fkcpp::posix::STDIN_FD;
+using fkcpp::posix::STDOUT_FD;
 
 // ============================================================================
 // IoObject construction and destruction
@@ -66,7 +66,7 @@ IoObject::~IoObject() {
 // ============================================================================
 
 void IoObject::write(std::string_view data) {
-  queue_write(stdout_fd, std::string(data));
+  queue_write(STDOUT_FD, std::string(data));
 }
 
 void IoObject::write(const file_descriptor &fd, std::string_view data) {
@@ -314,14 +314,14 @@ void IoObject::stop_reading(const file_descriptor &fd) {
 file_descriptor IoObject::load_file(job *job, const std::string &path,
                                     std::size_t max_length) {
   try {
-    const file_descriptor fd = posix::open(path, open_option::read_only);
+    const file_descriptor fd = posix::open(path, open_option::READ_ONLY);
     loads.push_back(LoadContext{job, fd, "", max_length});
     return fd;
   } catch (const posix_error &e) {
     // Open failed before any event pass could run: the job gets a
     // JOB_FAILED carrying the reason (Funky's load does exactly this).
     queue_job_failed(job, e.what());
-    return invalid_fd;
+    return INVALID_FD;
   }
 }
 
@@ -527,7 +527,7 @@ void IoObject::log(std::string_view message) {
   // (log_level_of, enable_logging) is a later port — for now every message
   // emits, as before.
   const char *newline = message.empty() || message.back() != '\n' ? "\n" : "";
-  queue_write(stderr_fd, std::string(message) + newline);
+  queue_write(STDERR_FD, std::string(message) + newline);
 }
 
 void IoObject::flush_queue() {
@@ -572,7 +572,7 @@ file_descriptor event_fd(const event &source_event) {
       return static_cast<const write_failed_event *>(&source_event)->fd;
     default:
       // KeyEvent and job events don't carry fd (they're produced by handlers)
-      return posix::invalid_fd;
+      return posix::INVALID_FD;
   }
 }
 

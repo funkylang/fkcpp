@@ -91,14 +91,14 @@ EditWindow::EditWindow(Terminal* terminal, int anchor_row, int band_max_height,
       max_height(band_max_height),
       grow_direction(grow) {
   // Initialize scroll offset to bottom for "up" growth
-  if (grow == GrowDirection::Up && anchor_row > 0) {
+  if (grow == GrowDirection::UP && anchor_row > 0) {
     // For now, start at 0; clamp_scroll will adjust as needed
   }
 }
 
 int EditWindow::band_first_row(int /*count*/) const {
   // Calculate first visible row based on growth direction and anchor
-  if (grow_direction == GrowDirection::Up) {
+  if (grow_direction == GrowDirection::UP) {
     return terminal_window->height - max_height + 1;
   } else {
     return 2;  // Top for downward growth (below any status bar)

@@ -62,16 +62,16 @@ struct sgr_attribute_pair {
   int off_code;
 };
 
-constexpr sgr_attribute_pair text_attribute_sgr_pairs[] = {
-    {static_cast<uint16_t>(text_attribute::bold), 1, 22},
-    {static_cast<uint16_t>(text_attribute::dim), 2, 22},
-    {static_cast<uint16_t>(text_attribute::italic), 3, 23},
-    {static_cast<uint16_t>(text_attribute::underline), 4, 24},
-    {static_cast<uint16_t>(text_attribute::blink), 5, 25},
-    {static_cast<uint16_t>(text_attribute::reverse), 7, 27},
-    {static_cast<uint16_t>(text_attribute::conceal), 8, 28},
-    {static_cast<uint16_t>(text_attribute::strikethrough), 9, 29},
-    {static_cast<uint16_t>(text_attribute::overline), 53, 55},
+constexpr sgr_attribute_pair TEXT_ATTRIBUTE_SGR_PAIRS[] = {
+    {static_cast<uint16_t>(text_attribute::BOLD), 1, 22},
+    {static_cast<uint16_t>(text_attribute::DIM), 2, 22},
+    {static_cast<uint16_t>(text_attribute::ITALIC), 3, 23},
+    {static_cast<uint16_t>(text_attribute::UNDERLINE), 4, 24},
+    {static_cast<uint16_t>(text_attribute::BLINK), 5, 25},
+    {static_cast<uint16_t>(text_attribute::REVERSE), 7, 27},
+    {static_cast<uint16_t>(text_attribute::CONCEAL), 8, 28},
+    {static_cast<uint16_t>(text_attribute::STRIKETHROUGH), 9, 29},
+    {static_cast<uint16_t>(text_attribute::OVERLINE), 53, 55},
 };
 
 }  // namespace
@@ -335,14 +335,14 @@ std::string Terminal::update() {
   // when cleared) — never a blanket reset (the colour-inversion lesson).
   auto use_text_attributes = [&](uint16_t attributes) {
     if (current_text_attributes < 0) {
-      for (const auto &pair : text_attribute_sgr_pairs) {
+      for (const auto &pair : TEXT_ATTRIBUTE_SGR_PAIRS) {
         if ((attributes & pair.attribute_bit) != 0) {
           output << "\x1b[" << pair.on_code << "m";
         }
       }
     } else {
       const int previous_attributes = current_text_attributes;
-      for (const auto &pair : text_attribute_sgr_pairs) {
+      for (const auto &pair : TEXT_ATTRIBUTE_SGR_PAIRS) {
         const bool now_set = (attributes & pair.attribute_bit) != 0;
         const bool was_set = (previous_attributes & pair.attribute_bit) != 0;
         if (now_set && !was_set) {
@@ -426,7 +426,7 @@ std::string Terminal::update() {
       // effect), then the attribute toggle pairs. The CSI K trailing-clear
       // branch above needs no swap: cleared regions carry no glyphs.
       const bool reversed =
-          has_attribute(new_cell.text_attributes, text_attribute::reverse);
+          has_attribute(new_cell.text_attributes, text_attribute::REVERSE);
       use_draw_colour(reversed ? new_cell.bg_color : new_cell.fg_color);
       use_clear_colour(reversed ? new_cell.fg_color : new_cell.bg_color);
       use_text_attributes(new_cell.text_attributes);
@@ -574,11 +574,11 @@ void Terminal::hide_cursor() { cursor_visible = false; }
 // Free helper functions (not lazy singletons - just convenience wrappers)
 // ============================================================================
 
-bool is_tty() { return posix::is_terminal(posix::stdin_fd); }
+bool is_tty() { return posix::is_terminal(posix::STDIN_FD); }
 
 void get_terminal_size(int &width_out, int &height_out) {
   // Use stdin as the default terminal device
-  resolve_size(posix::stdin_fd, width_out, height_out);
+  resolve_size(posix::STDIN_FD, width_out, height_out);
 }
 
 }  // namespace fkcpp::term

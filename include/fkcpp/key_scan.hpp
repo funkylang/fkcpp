@@ -52,11 +52,11 @@ inline std::vector<std::unique_ptr<io::event>> create_key_events(
         // becomes CURSOR_UP / CURSOR_DOWN so plain editors scroll with the
         // wheel without ever seeing a mouse event. Clicks, releases and
         // the middle/right buttons pass through as MouseEvents.
-        if (mouse->button == mouse_button::wheel_up) {
+        if (mouse->button == mouse_button::WHEEL_UP) {
           out.push_back(std::make_unique<KeyEvent>(KC::CURSOR_UP));
           continue;
         }
-        if (mouse->button == mouse_button::wheel_down) {
+        if (mouse->button == mouse_button::WHEEL_DOWN) {
           out.push_back(std::make_unique<KeyEvent>(KC::CURSOR_DOWN));
           continue;
         }

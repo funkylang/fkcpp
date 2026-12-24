@@ -24,10 +24,10 @@ struct PaneRect {
 
 // The split axis of an internal node: vertical puts the children side by
 // side (a vertical divider — columns), horizontal stacks them (rows).
-enum class split_direction { vertical, horizontal };
+enum class split_direction { VERTICAL, HORIZONTAL };
 
 // Which edge resize_pane drags.
-enum class pane_edge { left, right, top, bottom };
+enum class pane_edge { LEFT, RIGHT, TOP, BOTTOM };
 
 // A pane's identity handle — stamped at construction, compared by value.
 // Handles stay meaningful across splits and resizes; closing a pane
@@ -74,7 +74,7 @@ class PaneNode {
   bool is_leaf() const { return first_child == nullptr; }
 
   // Internal-node state.
-  split_direction direction = split_direction::vertical;
+  split_direction direction = split_direction::VERTICAL;
   std::unique_ptr<PaneNode> first_child;
   std::unique_ptr<PaneNode> second_child;
 

@@ -15,10 +15,10 @@ class EditWindow {
  public:
   // grow_up: band anchored at bottom_row grows upward
   // grow_down: band anchored at top_row grows downward
-  enum class GrowDirection { Up, Down };
+  enum class GrowDirection { UP, DOWN };
 
   EditWindow(Terminal* terminal, int anchor_row, int band_max_height,
-             GrowDirection grow = GrowDirection::Up);
+             GrowDirection grow = GrowDirection::UP);
 
   // Key handling - returns true if document/cursor changed
   bool handle_key(const KeyEvent* key);

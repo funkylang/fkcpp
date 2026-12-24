@@ -14,7 +14,7 @@ namespace fkcpp::unicode {
 // codec
 
 // Maximum bytes one code point may occupy in UTF-8.
-constexpr int kMaxCodePointBytes = 4;
+constexpr int MAX_CODE_POINT_BYTES = 4;
 
 // Append the UTF-8 encoding of one code point to out. Invalid code points
 // (surrogates, > U+10FFFF) are encoded as U+FFFD so callers stay total.

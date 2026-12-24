@@ -169,16 +169,16 @@ void close(const file_descriptor &fd_in) {
 file_descriptor open(const std::string &path, open_option options, int mode) {
   const int bits = static_cast<int>(options);
   int translated = 0;
-  if ((bits & static_cast<int>(open_option::write_only)) != 0) {
+  if ((bits & static_cast<int>(open_option::WRITE_ONLY)) != 0) {
     translated |= O_WRONLY;
   } else {
     // read_only, or no access bit: default to O_RDONLY (POSIX convention).
     translated |= O_RDONLY;
   }
-  if ((bits & static_cast<int>(open_option::create)) != 0) {
+  if ((bits & static_cast<int>(open_option::CREATE)) != 0) {
     translated |= O_CREAT;
   }
-  if ((bits & static_cast<int>(open_option::truncate)) != 0) {
+  if ((bits & static_cast<int>(open_option::TRUNCATE)) != 0) {
     translated |= O_TRUNC;
   }
 
@@ -202,13 +202,13 @@ std::int64_t lseek(const file_descriptor &fd_in, std::int64_t offset,
   int whence = SEEK_SET;  // all enumerators are covered below; the initial
                           // value keeps -Wmaybe-uninitialized quiet
   switch (origin) {
-    case seek_origin::set:
+    case seek_origin::SET:
       whence = SEEK_SET;
       break;
-    case seek_origin::current:
+    case seek_origin::CURRENT:
       whence = SEEK_CUR;
       break;
-    case seek_origin::end:
+    case seek_origin::END:
       whence = SEEK_END;
       break;
   }

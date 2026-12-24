@@ -252,7 +252,7 @@ void test_file_metadata() {
   fkcpp::posix::save_file(path, "0123456789");
 
   const auto info = fkcpp::posix::stat(path);
-  check(info.type == fkcpp::posix::file_type::regular_file,
+  check(info.type == fkcpp::posix::file_type::REGULAR_FILE,
         "stat reports a regular file");
   check(info.size_in_bytes == 10, "size_in_bytes matches the content length");
   check((info.mode & 0400) != 0, "owner read bit present in mode");
@@ -265,12 +265,12 @@ void test_file_metadata() {
         "modification_time is recent (within a minute)");
 
   const auto dir_info = fkcpp::posix::stat(workspace_directory);
-  check(dir_info.type == fkcpp::posix::file_type::directory,
+  check(dir_info.type == fkcpp::posix::file_type::DIRECTORY,
         "stat reports the workspace as a directory");
 
   // fstat agrees with stat on the same inode.
   const auto fd =
-      fkcpp::posix::open(path, fkcpp::posix::open_option::read_only);
+      fkcpp::posix::open(path, fkcpp::posix::open_option::READ_ONLY);
   const auto fd_info = fkcpp::posix::fstat(fd);
   check(fd_info.inode_number == info.inode_number &&
             fd_info.size_in_bytes == info.size_in_bytes,
@@ -281,7 +281,7 @@ void test_file_metadata() {
   const std::string link_path = workspace_path("metadata_link");
   if (::symlink(path.c_str(), link_path.c_str()) == 0) {
     const auto link_info = fkcpp::posix::stat(link_path);
-    check(link_info.type == fkcpp::posix::file_type::regular_file &&
+    check(link_info.type == fkcpp::posix::file_type::REGULAR_FILE &&
               link_info.inode_number == info.inode_number,
           "stat follows the symbolic link to its target");
   }
@@ -306,35 +306,35 @@ void test_access_checks() {
   const std::string rw_path = workspace_path("access_rw.txt");
   fkcpp::posix::save_file(rw_path, "content");
 
-  check(fkcpp::posix::accessible(rw_path, access_mode::existence),
+  check(fkcpp::posix::accessible(rw_path, access_mode::EXISTENCE),
         "existing file: existence granted");
-  check(fkcpp::posix::accessible(rw_path, access_mode::read),
+  check(fkcpp::posix::accessible(rw_path, access_mode::READ),
         "existing file: read granted");
   check(
-      fkcpp::posix::accessible(rw_path, access_mode::read | access_mode::write),
+      fkcpp::posix::accessible(rw_path, access_mode::READ | access_mode::WRITE),
       "combined modes: all granted -> true");
 
   // Read-only file: write denied, read still granted.
   ::chmod(rw_path.c_str(), 0444);
-  check(!fkcpp::posix::accessible(rw_path, access_mode::write),
+  check(!fkcpp::posix::accessible(rw_path, access_mode::WRITE),
         "read-only file: write denied");
-  check(fkcpp::posix::accessible(rw_path, access_mode::read),
+  check(fkcpp::posix::accessible(rw_path, access_mode::READ),
         "read-only file: read still granted");
 
   // Execute bit semantics (file without +x).
-  check(!fkcpp::posix::accessible(rw_path, access_mode::execute),
+  check(!fkcpp::posix::accessible(rw_path, access_mode::EXECUTE),
         "non-executable file: execute denied");
   ::chmod(rw_path.c_str(), 0755);
-  check(fkcpp::posix::accessible(rw_path, access_mode::execute),
+  check(fkcpp::posix::accessible(rw_path, access_mode::EXECUTE),
         "+x file: execute granted");
 
   // Directory search permission.
-  check(fkcpp::posix::accessible(workspace_directory, access_mode::execute),
+  check(fkcpp::posix::accessible(workspace_directory, access_mode::EXECUTE),
         "searchable directory: execute granted");
 
   // Missing path: the negative answer, no throw (file_exists precedent).
   check(!fkcpp::posix::accessible(workspace_directory + "/no_such_file",
-                                  access_mode::existence),
+                                  access_mode::EXISTENCE),
         "missing path: existence denied without throwing");
 }
 
@@ -392,7 +392,7 @@ void test_filesystem_operations() {
   // itself so the workspace stays tidy).
   const std::string new_dir = workspace_directory + "/fs_ops_dir";
   fkcpp::posix::mkdir(new_dir, 0755);
-  check(fkcpp::posix::stat(new_dir).type == fkcpp::posix::file_type::directory,
+  check(fkcpp::posix::stat(new_dir).type == fkcpp::posix::file_type::DIRECTORY,
         "mkdir creates a directory");
 
   bool threw = false;
@@ -439,7 +439,7 @@ void test_filesystem_operations() {
   // mkfifo creates a named pipe.
   const std::string fifo = workspace_path("test_fifo");
   fkcpp::posix::mkfifo(fifo, 0644);
-  check(fkcpp::posix::stat(fifo).type == fkcpp::posix::file_type::named_pipe,
+  check(fkcpp::posix::stat(fifo).type == fkcpp::posix::file_type::NAMED_PIPE,
         "mkfifo creates a named pipe");
 
   // chmod changes the permission bits.
@@ -474,26 +474,26 @@ void test_locking() {
   fkcpp::posix::save_file(path, "locked content");
 
   const file_descriptor first =
-      fkcpp::posix::open(path, fkcpp::posix::open_option::read_only);
+      fkcpp::posix::open(path, fkcpp::posix::open_option::READ_ONLY);
   const file_descriptor second =
-      fkcpp::posix::open(path, fkcpp::posix::open_option::read_only);
+      fkcpp::posix::open(path, fkcpp::posix::open_option::READ_ONLY);
 
-  fkcpp::posix::lock(first, lock_mode::exclusive);
-  check(!fkcpp::posix::try_lock(second, lock_mode::exclusive),
+  fkcpp::posix::lock(first, lock_mode::EXCLUSIVE);
+  check(!fkcpp::posix::try_lock(second, lock_mode::EXCLUSIVE),
         "try_lock exclusive fails while another fd holds it");
-  check(!fkcpp::posix::try_lock(second, lock_mode::shared),
+  check(!fkcpp::posix::try_lock(second, lock_mode::SHARED),
         "try_lock shared fails while an exclusive lock is held");
 
   fkcpp::posix::unlock(first);
-  check(fkcpp::posix::try_lock(second, lock_mode::exclusive),
+  check(fkcpp::posix::try_lock(second, lock_mode::EXCLUSIVE),
         "try_lock succeeds after the holder unlocked");
   fkcpp::posix::unlock(second);
 
   // Shared locks coexist across descriptors.
   const file_descriptor third =
-      fkcpp::posix::open(path, fkcpp::posix::open_option::read_only);
-  fkcpp::posix::lock(second, lock_mode::shared);
-  fkcpp::posix::lock(third, lock_mode::shared);
+      fkcpp::posix::open(path, fkcpp::posix::open_option::READ_ONLY);
+  fkcpp::posix::lock(second, lock_mode::SHARED);
+  fkcpp::posix::lock(third, lock_mode::SHARED);
   check(true, "two shared locks on different fds coexist");
   fkcpp::posix::unlock(second);
   fkcpp::posix::unlock(third);

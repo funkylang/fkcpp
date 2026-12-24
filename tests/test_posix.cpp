@@ -43,10 +43,10 @@ void test_file_descriptor() {
   check(fd == other, "equal fds compare equal");
   check(fd != different, "different fds compare unequal");
 
-  check(!fkcpp::posix::invalid_fd.valid(), "invalid_fd is not valid");
-  check(fkcpp::posix::stdin_fd.raw() == 0, "stdin_fd is fd 0");
-  check(fkcpp::posix::stdout_fd.raw() == 1, "stdout_fd is fd 1");
-  check(fkcpp::posix::stderr_fd.raw() == 2, "stderr_fd is fd 2");
+  check(!fkcpp::posix::INVALID_FD.valid(), "INVALID_FD is not valid");
+  check(fkcpp::posix::STDIN_FD.raw() == 0, "STDIN_FD is fd 0");
+  check(fkcpp::posix::STDOUT_FD.raw() == 1, "STDOUT_FD is fd 1");
+  check(fkcpp::posix::STDERR_FD.raw() == 2, "STDERR_FD is fd 2");
 }
 
 // ---------------------------------------------------------------------------
@@ -184,10 +184,10 @@ void test_terminal_attributes() {
     std::cout << "skip terminal device round-trip (stdin is not a TTY)\n";
     return;
   }
-  auto attrs = fkcpp::posix::terminal_attributes::get(fkcpp::posix::stdin_fd);
+  auto attrs = fkcpp::posix::terminal_attributes::get(fkcpp::posix::STDIN_FD);
   bool threw = false;
   try {
-    attrs.set(fkcpp::posix::stdin_fd);
+    attrs.set(fkcpp::posix::STDIN_FD);
   } catch (const fkcpp::posix::posix_error &) {
     threw = true;
   }
@@ -204,7 +204,7 @@ void test_terminal_size() {
   int h = 0;
   bool threw = false;
   try {
-    fkcpp::posix::get_terminal_size(fkcpp::posix::stdin_fd, &w, &h);
+    fkcpp::posix::get_terminal_size(fkcpp::posix::STDIN_FD, &w, &h);
   } catch (const fkcpp::posix::posix_error &) {
     threw = true;
   }
@@ -215,9 +215,9 @@ void test_terminal_size() {
 void test_seek_fsync_umask() {
   const std::string path = "/tmp/fkcpp_test_posix_seek.txt";
   const auto write_fd =
-      fkcpp::posix::open(path, fkcpp::posix::open_option::write_only |
-                                   fkcpp::posix::open_option::create |
-                                   fkcpp::posix::open_option::truncate);
+      fkcpp::posix::open(path, fkcpp::posix::open_option::WRITE_ONLY |
+                                   fkcpp::posix::open_option::CREATE |
+                                   fkcpp::posix::open_option::TRUNCATE);
   const std::size_t written = fkcpp::posix::write(write_fd, "0123456789", 10);
   check(written == 10, "fixture file written");
 
@@ -231,23 +231,23 @@ void test_seek_fsync_umask() {
   fkcpp::posix::close(write_fd);
 
   const auto read_fd =
-      fkcpp::posix::open(path, fkcpp::posix::open_option::read_only);
-  check(fkcpp::posix::lseek(read_fd, 4, fkcpp::posix::seek_origin::set) == 4,
+      fkcpp::posix::open(path, fkcpp::posix::open_option::READ_ONLY);
+  check(fkcpp::posix::lseek(read_fd, 4, fkcpp::posix::seek_origin::SET) == 4,
         "lseek SEEK_SET returns the new offset");
   char character = '?';
   const std::size_t read_count = fkcpp::posix::read(read_fd, &character, 1);
   check(read_count == 1 && character == '4',
         "reads start at the sought offset");
   check(
-      fkcpp::posix::lseek(read_fd, 2, fkcpp::posix::seek_origin::current) == 7,
+      fkcpp::posix::lseek(read_fd, 2, fkcpp::posix::seek_origin::CURRENT) == 7,
       "lseek SEEK_CUR advances from the current offset");
-  check(fkcpp::posix::lseek(read_fd, -1, fkcpp::posix::seek_origin::end) == 9,
+  check(fkcpp::posix::lseek(read_fd, -1, fkcpp::posix::seek_origin::END) == 9,
         "lseek SEEK_END measures from the end");
   fkcpp::posix::close(read_fd);
 
   bool threw_with_bad_fd = false;
   try {
-    fkcpp::posix::lseek(file_descriptor(-1), 0, fkcpp::posix::seek_origin::set);
+    fkcpp::posix::lseek(file_descriptor(-1), 0, fkcpp::posix::seek_origin::SET);
   } catch (const fkcpp::posix::posix_error &e) {
     threw_with_bad_fd = e.error_code() == EBADF;
   }

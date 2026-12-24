@@ -71,7 +71,7 @@ void layout_leaf_bands(const PaneRect& leaf_rect, std::vector<Window*>& bands,
   // Funky's, ready for those branches to attach.
   int maximizing_index = -1;
   for (std::size_t i = 0; i < bands.size(); ++i) {
-    if (bands[i]->size_state == window_size_state::maximized) {
+    if (bands[i]->size_state == window_size_state::MAXIMIZED) {
       maximizing_index = static_cast<int>(i);
       break;
     }
@@ -89,7 +89,7 @@ void layout_leaf_bands(const PaneRect& leaf_rect, std::vector<Window*>& bands,
     }
     const bool minimized_title_only =
         maximizing_index >= 0 ||
-        (window.size_state == window_size_state::minimized &&
+        (window.size_state == window_size_state::MINIMIZED &&
          bands[i] != focused_window);
     if (!minimized_title_only) {
       distributing.push_back(static_cast<int>(i));

@@ -40,18 +40,18 @@ void test_canvas_drawing_state() {
   fkcpp::term::Canvas canvas(10, 2);
 
   const uint16_t bold_italic =
-      static_cast<uint16_t>(text_attribute::bold | text_attribute::italic);
-  canvas.set_text_attributes(text_attribute::bold | text_attribute::italic);
+      static_cast<uint16_t>(text_attribute::BOLD | text_attribute::ITALIC);
+  canvas.set_text_attributes(text_attribute::BOLD | text_attribute::ITALIC);
   canvas.draw_text(0, 0, U"Hi");
   check(canvas.get_cell(0, 0).text_attributes == bold_italic &&
             canvas.get_cell(1, 0).text_attributes == bold_italic,
         "drawn cells carry the current attribute drawing state");
   check(canvas.get_cell(5, 0).text_attributes == 0, "undrawn cells stay plain");
 
-  canvas.add_text_attributes(text_attribute::underline);
+  canvas.add_text_attributes(text_attribute::UNDERLINE);
   canvas.draw_text(0, 1, U"U");
   check(canvas.get_cell(0, 1).text_attributes ==
-            (bold_italic | static_cast<uint16_t>(text_attribute::underline)),
+            (bold_italic | static_cast<uint16_t>(text_attribute::UNDERLINE)),
         "add_text_attributes ORs into the mask");
 
   canvas.clear_text_attributes();
@@ -63,7 +63,7 @@ void test_canvas_drawing_state() {
   // Terminal::update() diffs on.
   fkcpp::term::Cell plain_cell(U'A', 0x000000, 0xFFFFFF);
   fkcpp::term::Cell styled_cell = plain_cell;
-  styled_cell.text_attributes = static_cast<uint16_t>(text_attribute::bold);
+  styled_cell.text_attributes = static_cast<uint16_t>(text_attribute::BOLD);
   check(!(plain_cell == styled_cell),
         "operator== distinguishes an attribute-only difference");
 }
@@ -77,7 +77,7 @@ void test_attribute_emission_toggle_pairs() {
   // First emission: tracking is undefined (a fresh Terminal starts with the
   // sentinels initialize() would set), so only the on-codes go out — and
   // colours come first, attribute codes after (Funky's order).
-  terminal.set_text_attributes(text_attribute::bold | text_attribute::italic);
+  terminal.set_text_attributes(text_attribute::BOLD | text_attribute::ITALIC);
   terminal.draw_text(0, 0, U"AB");
   const std::string first = terminal.update();
   check(contains(first, "\x1b[1m") && contains(first, "\x1b[3m"),
@@ -94,8 +94,8 @@ void test_attribute_emission_toggle_pairs() {
 
   // Addition: only the new attribute's on-code — never a blanket reset
   // (the colour-inversion lesson).
-  terminal.set_text_attributes(text_attribute::bold | text_attribute::italic |
-                               text_attribute::underline);
+  terminal.set_text_attributes(text_attribute::BOLD | text_attribute::ITALIC |
+                               text_attribute::UNDERLINE);
   terminal.draw_text(0, 0, U"AB");
   const std::string added = terminal.update();
   check(contains(added, "\x1b[4m") && !contains(added, "\x1b[0m"),
@@ -118,7 +118,7 @@ void test_reverse_swaps_colours() {
 
   terminal.set_fg_color(fkcpp::term::RED);   // 0xFF0000
   terminal.set_bg_color(fkcpp::term::BLUE);  // 0x0000FF
-  terminal.set_text_attributes(text_attribute::reverse);
+  terminal.set_text_attributes(text_attribute::REVERSE);
   terminal.draw_text(0, 0, U"R");
   const std::string output = terminal.update();
 
@@ -160,7 +160,7 @@ void test_mouse_decoding() {
         static_cast<const fkcpp::term::MouseEvent *>(events[0].get());
     check(mouse->x == 5 && mouse->y == 7,
           "coordinates are the 1-based wire values");
-    check(mouse->button == mouse_button::left, "button code 0 is left");
+    check(mouse->button == mouse_button::LEFT, "button code 0 is left");
     check(!mouse->released, "'M' final byte means press");
   }
 
@@ -175,24 +175,24 @@ void test_mouse_decoding() {
   events = parse("\x1b[<1;2;3M");
   check(events.size() == 1 &&
             static_cast<const fkcpp::term::MouseEvent *>(events[0].get())
-                    ->button == mouse_button::middle,
+                    ->button == mouse_button::MIDDLE,
         "button code 1 is middle");
   events = parse("\x1b[<2;2;3M");
   check(events.size() == 1 &&
             static_cast<const fkcpp::term::MouseEvent *>(events[0].get())
-                    ->button == mouse_button::right,
+                    ->button == mouse_button::RIGHT,
         "button code 2 is right");
 
   // Wheel codes 64/65 (Funky convention) decode to wheel buttons.
   events = parse("\x1b[<64;3;2M");
   check(events.size() == 1 &&
             static_cast<const fkcpp::term::MouseEvent *>(events[0].get())
-                    ->button == mouse_button::wheel_up,
+                    ->button == mouse_button::WHEEL_UP,
         "button code 64 is wheel up");
   events = parse("\x1b[<65;3;2M");
   check(events.size() == 1 &&
             static_cast<const fkcpp::term::MouseEvent *>(events[0].get())
-                    ->button == mouse_button::wheel_down,
+                    ->button == mouse_button::WHEEL_DOWN,
         "button code 65 is wheel down");
 
   // SGR modifier bits ride on the button number (shift=*** alt=8,
@@ -200,12 +200,12 @@ void test_mouse_decoding() {
   events = parse("\x1b[<4;1;1M");
   check(events.size() == 1 &&
             static_cast<const fkcpp::term::MouseEvent *>(events[0].get())
-                    ->button == mouse_button::left,
+                    ->button == mouse_button::LEFT,
         "shift modifier bit is masked (raw 4 decodes left)");
   events = parse("\x1b[<9;1;1M");
   check(events.size() == 1 &&
             static_cast<const fkcpp::term::MouseEvent *>(events[0].get())
-                    ->button == mouse_button::middle,
+                    ->button == mouse_button::MIDDLE,
         "alt modifier bit is masked (raw 9 decodes middle)");
 
   // Mixed chunk: keys AND mouse in stream order (single-pass parity).
@@ -251,7 +251,7 @@ void test_mouse_decoding() {
 void test_wheel_promotion_in_handler() {
   const auto handle = [](const std::string &bytes) {
     fkcpp::io::read_event read;
-    read.fd = fkcpp::posix::stdin_fd;
+    read.fd = fkcpp::posix::STDIN_FD;
     read.data = bytes;
     return fkcpp::term::create_key_events(read);
   };
