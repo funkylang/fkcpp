@@ -147,7 +147,7 @@ std::vector<std::pair<int, std::u32string>> EditWindow::layout() const {
 
 void EditWindow::render() {
   // Pure Canvas painting: this widget writes desired-state cells and the
-  // cursor position ONLY — it never touches io or flushes (design doc §12).
+  // cursor position ONLY — it never touches io or flushes.
   // The application decides when to emit: terminal.update() produces the
   // diff string and the app writes it through its own io-object.
   auto visible_rows = layout();
@@ -228,7 +228,7 @@ int EditWindow::cursor_col() const {
   // width the hardware cursor therefore addresses a column past the end
   // of the chunk's screen row and the terminal clamps it — pyterm has
   // the same behaviour; a chunk-relative column would be a deliberate
-  // divergence and is NOT done here (flagged to Michael).
+  // divergence and is NOT done here (flagged for ruling).
   return editor_document.cursor_column + 1;
 }
 

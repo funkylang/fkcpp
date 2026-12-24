@@ -1,8 +1,8 @@
 #pragma once
 
-#include <chrono>  // steady_clock — message expiry (R6)
+#include <chrono>  // steady_clock — message expiry
 #include <cstdint>
-#include <deque>  // queued_dialogs — the FIFO wait (Michael's queue rule)
+#include <deque>  // queued_dialogs — the FIFO wait (the queue rule)
 #include <memory>
 #include <optional>  // defined-or-clear state (default_message, status)
 #include <string>
@@ -21,14 +21,14 @@
 namespace fkcpp::wm {
 
 // WindowManager — the application's single entry point into the widget
-// toolkit (concept doc fkcpp-wm §C.4). A regular object like io::IoObject:
+// toolkit. A regular object like io::IoObject:
 // it owns windows and panes as real objects with stable identity, mutated
-// directly with dirty flags — never threaded through return values (§C.3,
+// directly with dirty flags — never threaded through return values,
 // the anti-straitjacket principle). Applications conventionally name their
 // instance `wm` — Funky's convention (window_manager.fky passes &wm
-// through every operation), Michael's ruling 2026-12-23.
+// through every operation; settled 2026-12-23.
 //
-// Governance (§12 rulings, carried over in concept §C.2): this class holds
+// Governance (settled rulings): this class holds
 // NO io reference. It paints windows into the Terminal's Canvas; update()
 // returns the pure escape-diff string that the APPLICATION writes through
 // its own io queue. Device transitions remain the Terminal's business
@@ -39,7 +39,7 @@ class WindowManager {
   // like EditWindow's Terminal* — the manager must not outlive it.
   explicit WindowManager(term::Terminal& terminal) : terminal(terminal) {}
 
-  // Non-copyable, non-movable (windows and panes are identity-based, §C.4).
+  // Non-copyable, non-movable (windows and panes are identity-based).
   WindowManager(const WindowManager&) = delete;
   WindowManager& operator=(const WindowManager&) = delete;
   WindowManager(WindowManager&&) = delete;
@@ -48,11 +48,11 @@ class WindowManager {
   ~WindowManager() = default;
 
   // Create a window owned by this manager; the new window joins the root
-  // leaf's band stack (C3c: the pane tree lays every window out — Funky's
-  // flat stack is the degenerate single-leaf tree, concept §C.5) and takes
+  // leaf's band stack (the pane tree lays every window out — Funky's
+  // flat stack is the degenerate single-leaf tree) and takes
   // focus. The reference stays valid for the manager's lifetime or until
   // close_window() (Window* identity is stamped at construction and nothing
-  // about a window is ever copied, §C.4).
+  // about a window is ever copied).
   Window& create_window(const std::string& title);
 
   // Create a window inside a SPECIFIC leaf pane (the handle must resolve
@@ -70,8 +70,8 @@ class WindowManager {
   // manager; identity comparison guards against foreign pointers.
   void close_window(Window& window);
 
-  // Size-state operations (R3; Funky's shrink/enlarge, window_manager.fky:
-  // 1775-1816, adapted to the tree — see the concept doc §4 C3d block).
+  // Size-state operations (Funky's shrink/enlarge, window_manager.fky:
+  // 1775-1816, adapted to the tree).
   // shrink minimizes: the band collapses to its title line and the freed
   // rows flow to its pane siblings. Enlarging a minimized window restores
   // it to normal; enlarging any other window maximizes it — the window
@@ -85,7 +85,7 @@ class WindowManager {
   void shrink(Window& window);
   void enlarge(Window& window);
 
-  // Pane operations (R2 — concept §C.5's sketch surface, routed through
+  // Pane operations (routed through
   // the manager; the tree does the structural maths, the WM owns the
   // layout pass and the window-membership invariants).
   //
@@ -124,7 +124,7 @@ class WindowManager {
   // the tree splices it. Eager relayout.
   void close_pane(const PaneHandle& pane);
 
-  // Message line + status (R6 — concept §6.5; Funky's set_status /
+  // Message line + status (Funky's set_status /
   // set_default_message / show_message / remove_message ported to the
   // tree). The message line is the BOTTOM band: shown messages stack
   // top-to-bottom inside it (Funky's draw_messages walk), or — when none
@@ -134,9 +134,9 @@ class WindowManager {
   // their heights sum; else the default's height; else nothing. The status
   // is the TOP band's right-aligned text (BLACK on VERY_LIGHT_GREY, Funky's
   // draw_status); its row exists exactly when a status is set (the menu
-  // bar joins this condition in C4b). An EMPTY string clears a message or
-  // status — defined-vs-empty collapses to one rule. Message expiry uses
-  // the steady clock inside update() (Funky pulls time from io per event
+  // bar joins this condition with the menu work). An EMPTY string clears a
+  // message or status — defined-vs-empty collapses to one rule. Message expiry
+  // uses the steady clock inside update() (Funky pulls time from io per event
   // batch; the WM holds no io — flagged mechanism deviation, the semantics
   // "expires timeout seconds after showing" preserved and strengthened:
   // expiry no longer depends on events arriving).
@@ -145,7 +145,7 @@ class WindowManager {
   void remove_message(int id);
   void set_status(const std::string& status);
 
-  // Menu bar (R6 — concept §6.4; Funky's create_menu ported). add_menu
+  // Menu bar (Funky's create_menu ported). add_menu
   // assigns each item its shortcut letter automatically (first unique
   // word-start letter of the label, else the first unused letter — the
   // transcription of create_menu's scan keeps entries collision-free
@@ -154,12 +154,12 @@ class WindowManager {
   // and joins the status in the first_y inset condition: the top band
   // exists when menus OR status exist.
   //
-  // Activation (v1: keyboard — mouse clicks join with C6, the same
-  // deferral as the title-bar buttons): ALT + the menu title's first letter
-  // opens (or switches to) that menu's popup; with a popup open, ESC closes
-  // it and a printable key equal to an item's shortcut letter fires the
+  // Activation (v1: keyboard — mouse clicks join with the title-bar work, the
+  // same deferral as the title-bar buttons): ALT + the menu title's first
+  // letter opens (or switches to) that menu's popup; with a popup open, ESC
+  // closes it and a printable key equal to an item's shortcut letter fires the
   // item's callback and closes. Arrow-key navigation through the popup and
-  // per-item action keys ride with the widget machinery (C8) — Funky routes
+  // per-item action keys ride with the widget work — Funky routes
   // them through its in-menu rectangles, which fkcpp windows don't have yet.
   //
   // remove_menu(index) splices a menu out; indices shift, so re-take them
@@ -178,7 +178,7 @@ class WindowManager {
   // throws (a selection that silently did nothing would let the app's UI
   // state drift from what is painted); cycle_colour_scheme advances with
   // wrap-around, TEDI's $change_colour_set walk. The current scheme styles
-  // the dialogs (C5b) and, from C8 on, widget content — the title bar and
+  // the dialogs and, once widgets exist, widget content — the title bar and
   // status band keep their Funky-parity tints (settled fidelity bases, not
   // scheme-driven).
   std::vector<colour_scheme> colour_schemes = {
@@ -194,22 +194,22 @@ class WindowManager {
     return colour_schemes[static_cast<std::size_t>(colour_scheme_index)];
   }
 
-  // Modal dialog (§6.8, R4 — Funky's dialog_of SINGLE slot, extended with
-  // Michael's queue rule 2026-12-21): ONE dialog displays at a time and
+  // Modal dialog (Funky's dialog_of SINGLE slot, extended with
+  // the queue rule, settled 2026-12-21): ONE dialog displays at a time and
   // every key press routes to it (the modal grab). An open_dialog while
   // another is displayed does NOT replace it — it QUEUES (FIFO), the case
   // being an app reporting a completed job while the user faces a dialog;
   // closing the current one (ESC or close_dialog) immediately displays the
   // next queued dialog. A queued dialog receives no input before its turn.
   // The dialog floats above everything, painted from the CURRENT COLOUR
-  // SCHEME (§6.8's ruling: ESC closes); while one is open every other key
+  // SCHEME (settled ruling: ESC closes); while one is open every other key
   // and mouse event is swallowed as dialog business, navigation and menus
   // stay inert underneath. close_dialog() advances the queue; with none
   // open and none queued it is inert (Funky's guard shape).
   //
-  // C5c adds the first interactive widgets: radio-choice groups whose
-  // options are individually focusable (Funky's radio_button model). TAB /
-  // SHIFT_TABULATOR cycle the focus through all options, wrapping at both
+  // The dialog widgets add the first interactive controls: radio-choice groups
+  // whose options are individually focusable (Funky's radio_button model). TAB
+  // / SHIFT_TABULATOR cycle the focus through all options, wrapping at both
   // ends; SPACE selects the focused option — the choice writes into the
   // group IMMEDIATELY (Funky's field write). Focus initializes to the
   // first option when a dialog displays (Funky: create_dialog focuses the
@@ -222,7 +222,7 @@ class WindowManager {
   // may inspect the wait; rare enough that no accessor ceremony is owed).
   std::deque<Dialog> queued_dialogs;
 
-  // The DISPLAYED dialog, or nullptr when none (C5c): the live content
+  // The DISPLAYED dialog, or nullptr when none: the live content
   // vessel — apps read widget state (radio selections, the focus) from it
   // while a dialog is open. Queued dialogs are not visible here until
   // their turn displays.
@@ -230,36 +230,36 @@ class WindowManager {
     return dialog.has_value() ? &*dialog : nullptr;
   }
 
-  // Focus cycling (§C.4: exactly one focused window). With no windows, all
+  // Focus cycling (exactly one focused window). With no windows, all
   // focus calls are inert and focused_window() returns nullptr.
   void focus_next_window();
   void focus_previous_window();
   void focus_window(Window& window);
   Window* focused_window();
 
-  // Event routing (concept §C.6, Funky's handle_window_event parity):
+  // Event routing (Funky's handle_window_event parity):
   // navigation keys move the FOCUSED window — cursor keys scroll or move
   // its cursor, page keys jump by a band, HOME/END and CTRL_HOME/CTRL_END
-  // go to the edges; a mouse click focuses the window under it (R5, button
-  // hit-tests arrive with C6). Returns true when the event was consumed;
-  // false means pass-through — the app handles it itself (the C.X3 ruling:
-  // consumption is visible at the call site, not in a query accessor).
+  // go to the edges; a mouse click focuses the window under it (button
+  // hit-tests arrived with the title-bar work). Returns true when the event was
+  // consumed; false means pass-through — the app handles it itself (the C.X3
+  // ruling: consumption is visible at the call site, not in a query accessor).
   // Wheel events need no special case here: the term layer already
   // promotes them to CURSOR_UP/CURSOR_DOWN keys (B.2), so scrolling with
   // the wheel IS key routing — Funky's single-stream model.
   bool handle_event(const io::event& event);
 
-  // Pure render pass (§12 ruling 2): first detect a terminal resize and
-  // relayout when the bounds changed (C3c); then — when a mutation left
+  // Pure render pass: first detect a terminal resize and
+  // relayout when the bounds changed; then — when a mutation left
   // the manager not up to date — run the scroll-follow check
   // (check_contents, Funky parity) over every window; then restore the
   // footprints of overlays that went away or moved (v1's content cells
   // have no repaint source — the clean-slate clear is what restoration
   // can be); then paint each window's title bar into the Canvas in tree
   // order (leaf by leaf, bands top-to-bottom — disjoint geometry since
-  // C3c, so windows no longer paint over each other) and return the
-  // Terminal's escape diff. An empty string means nothing changed — the
-  // app skips the write.
+  // With the pane tree, so windows no longer paint over each other) and return
+  // the Terminal's escape diff. An empty string means nothing changed — the app
+  // skips the write.
   std::string update();
 
  private:
@@ -286,7 +286,7 @@ class WindowManager {
   // reabsorption target.
   PaneNode& first_leaf_of(PaneNode& node);
 
-  // R6 chrome helpers (§6.5). message_height is calc_message_height's
+  // Chrome helpers. message_height is calc_message_height's
   // accounting: shown messages' heights sum; else the default's; else 0.
   // message_line_count splits on line feeds (defined text >= 1 line).
   // remove_outdated_messages drops expired entries (steady clock) and
@@ -297,7 +297,7 @@ class WindowManager {
   void paint_messages() const;
   void paint_message_lines(const std::string& text, int first_row) const;
 
-  // The top band (R6, C4b): row 0 carries the menu labels left-aligned and
+  // The top band: row 0 carries the menu labels left-aligned and
   // the status right-aligned (BLACK on VERY_LIGHT_GREY, Funky's
   // draw_status/draw_menus); the row is cleared ONCE when either exists —
   // one clear per band, Funky's $draw_menus_and_status shape. The open
@@ -324,7 +324,7 @@ class WindowManager {
   void paint_dialog() const;
   PaneRect dialog_rect(const Dialog& dialog_content) const;
 
-  // The C5c widget key machinery (Funky's dialog branch of
+  // The dialog widget key machinery (Funky's dialog branch of
   // window_manager.fky handle_key_press): TAB/SHIFT_TABULATOR move the
   // focus through every focusable widget in content order (radio options
   // AND button-row buttons — both are individually focusable in Funky),
@@ -339,7 +339,7 @@ class WindowManager {
   void activate_focused_dialog_widget();
   void activate_dialog_button_by_shortcut(int key_code);
 
-  // The C5c mouse routing (Funky's handle_mouse_click dialog branch): a
+  // The dialog mouse routing (Funky's handle_mouse_click dialog branch): a
   // press inside the box hit-tests the content rows; a hit on a radio
   // option focuses it AND selects it (Funky sets the focused rectangle to
   // the clicked widget, then runs its click handler — the radio's is the
@@ -367,12 +367,12 @@ class WindowManager {
   // replaces). Public API mutates it through open/close_dialog.
   std::optional<Dialog> dialog;
 
-  // The footprints the last update() painted an overlay into (C5c-2):
+  // The footprints the last update() painted an overlay into:
   // when the popup or dialog goes away or moves, its old cells have no
   // repaint source in v1 (window content belongs to whoever wrote it —
   // the clean-slate-at-creation contract, pinned by the minimized-band
   // test), so update() clears a departed footprint back to the Canvas
-  // defaults. From C8 on, widgets repaint window content every pass and
+  // defaults. Once widgets exist they repaint window content every pass and
   // the residue self-heals; until then this is what keeps closed menus
   // and dialogs from leaving garbage over the bands beneath.
   std::optional<PaneRect> last_popup_footprint;
@@ -444,7 +444,7 @@ class WindowManager {
   std::optional<std::string> status;
 
   // Derive every pane rectangle from the current terminal bounds and lay
-  // out each leaf's window bands (C3c — the tree replaces the C1a'
+  // out each leaf's window bands (the pane tree replaces the old
   // full-screen placeholder). Called after every structural change so
   // geometry is never stale between passes, and from update() when the
   // terminal was resized underneath (Funky's update_size parity: a resize
@@ -452,13 +452,13 @@ class WindowManager {
   // proportional across the new bounds).
   void relayout();
 
-  // Paint one window: focus-tinted title bar (R3 — always present, even
+  // Paint one window: focus-tinted title bar (always present, even
   // minimized) + content band. Title-bar colours follow Funky's
   // $update_everything (window_manager.fky:600-680): focused
   // TITLE_BAR_FOCUSED_COLOUR, unfocused TITLE_BAR_UNFOCUSED_COLOUR, black
   // text, attributes cleared, title left-aligned at the window's x.
   //
-  // Title-bar buttons (C6 — Funky's do_show_mouse_ui): when mouse reporting
+  // Title-bar buttons (Funky's do_show_mouse_ui): when mouse reporting
   // is enabled, the window's button set (derived from its size state) draws
   // right-aligned on the title row, each glyph separated by a blank column.
   void paint_window(Window& window) const;
@@ -469,7 +469,7 @@ class WindowManager {
   // stored — the size state is the single source of truth.
   static std::vector<window_button> title_bar_buttons_for(const Window& window);
 
-  // The C6 button hit-test (Funky's handle_windows title-row branch): a
+  // The button hit-test (Funky's handle_windows title-row branch): a
   // press on the title row scans the right-aligned button slots (one glyph
   // + one separator column each, Funky's 3-column stride adapted to the
   // narrow-glyph geometry) and runs the hit button's action — enlarge /
@@ -512,7 +512,7 @@ class WindowManager {
   std::vector<std::unique_ptr<Window>> windows;
   Window* focused = nullptr;
 
-  // The split layout tree (concept §C.5). Windows live in leaf band
+  // The split layout tree. Windows live in leaf band
   // stacks: create_window joins the root leaf, create_window_in_pane places
   // them explicitly, close_window scrubs, and the pane operations re-flow
   // whole band lists (Funky's flat stack IS the degenerate single-leaf

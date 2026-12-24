@@ -50,12 +50,12 @@ struct dialog_push_button {
 // One content item: a text line, a radio group, or a push-button row.
 // Funky's dialog content is a widget tree laid out into rectangles; fkcpp's
 // dialogs paint lines, so the tree flattens to this ordered list — widgets
-// join the CONTENT, never raw WM fields (the vessel-growth rule from C5b).
+// join the CONTENT, never raw WM fields (the vessel-growth rule).
 using dialog_item = std::variant<std::string, radio_choice_group,
                                  std::vector<dialog_push_button>>;
 
-// The modal dialog's content (concept §6.8, R4; Funky's dialog_of object —
-// a SINGLE display slot plus Michael's FIFO queue, 2026-12-21 ruling).
+// The modal dialog's content (Funky's dialog_of object —
+// a SINGLE display slot plus the FIFO queue (settled 2026-12-21).
 struct Dialog {
   // Drawn centred on the top border row, over the border itself (Funky's
   // commented-out clear line kept: the title overwrites border cells, no
@@ -76,7 +76,7 @@ struct Dialog {
   // displays (Funky: create_dialog focuses the first focusable widget)
   // and moves it with TAB/SHIFT-TAB; apps read it through the manager's
   // displayed_dialog() while one is open. Queued dialogs carry -1 until
-  // their turn displays. (The field kept its C5c name when buttons joined
+  // their turn displays. (The field kept its name when buttons joined
   // the cycle — the index space is widgets, options included.)
   int focused_option = -1;
 };

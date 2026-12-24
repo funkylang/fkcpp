@@ -58,7 +58,7 @@ void test_write_flush() {
 
 // ---------------------------------------------------------------------------
 // Raw mode on a real terminal: initialize enters it, finalize restores the
-// original device state (design doc §12.2 public surface — enter/exit_raw_mode
+// original device state (public surface — enter/exit_raw_mode
 // are private implementation details now).
 void test_raw_mode_round_trip() {
   if (!fkcpp::term::is_tty()) {

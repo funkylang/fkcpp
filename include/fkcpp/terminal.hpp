@@ -33,7 +33,7 @@ struct TerminalSize {
 std::optional<TerminalSize> query_terminal_size(const file_descriptor& fd);
 
 // Mouse reporting modes (Funky parity: DISABLED/CLICKS/DRAG/MOVE —
-// constants upper case, Michael's ruling 2026-12-23).
+// constants upper case — settled 2026-12-23).
 // CLICKS = press and release only; DRAG adds motion-with-button pressed;
 // MOVE adds all motion. The reporting sequences decoded by the input parser
 // (MouseEvent) are the same family these modes switch on.
@@ -41,16 +41,16 @@ enum class mouse_reporting_mode { DISABLED, CLICKS, DRAG, MOVE };
 
 // Terminal: canvas-based terminal model + device-state management.
 //
-// Design doc §12-13 (fkcpp-terminal-design.md): the application is in full
-// control of io — the Terminal holds NO io-object reference. Content flows
+// The application is in full control of io — the Terminal holds NO
+// io-object reference. Content flows
 // through pure state (draw on the Canvas; update() returns the diff as a
 // string the app writes through io), while device transitions happen in
 // initialize()/finalize(): raw mode via posix termios, setup/teardown escapes
 // via DIRECT io (immediate posix writes) on the fds given at initialize. The
 // terminal registers itself with io as a resource so the exit protocol
-// finalizes it (design doc §13).
+// finalizes it.
 //
-// Usage pattern (design doc §12.2):
+// Usage pattern:
 //   io::IoObject io;              // app owns io — event loop + content writes
 //   term::Terminal terminal;      // pure state: no size, no buffers yet
 //   terminal.initialize(io);      // self size-query, raw mode, setup escapes;
@@ -65,7 +65,7 @@ class Terminal : public Canvas, public io::resource {
 
   // RAII safety net for early-return/unwinding paths: finalizes the device
   // if still initialized. On the normal exit path the process terminates via
-  // attempt_exit (design doc §13) and this may never run — "no tragedy".
+  // attempt_exit and this may never run — "no tragedy".
   ~Terminal();
 
   // Non-copyable, non-movable (owns terminal state)
@@ -74,7 +74,7 @@ class Terminal : public Canvas, public io::resource {
   Terminal(Terminal&&) = delete;
   Terminal& operator=(Terminal&&) = delete;
 
-  // Initialize the terminal (design doc §12.2): store the fds, register
+  // Initialize the terminal: store the fds, register
   // with io as a resource (transient reference — never stored), query the
   // size via posix on input_fd, allocate the canvas + tracking buffers,
   // enter raw mode (saving the original termios), and write the setup
@@ -91,7 +91,7 @@ class Terminal : public Canvas, public io::resource {
   // Restore the physical terminal: termios (posix) + teardown escapes
   // (direct io). The object SURVIVES and may be initialized again.
   // Idempotent. Does NOT unregister from io — io owns registry removal
-  // (design doc §13); finalize is called at most once per initialize by
+  // Finalize is called at most once per initialize by
   // the exit protocol, and the ~Terminal net re-runs it harmlessly only
   // when never finalized through io.
   void finalize() override;
@@ -99,7 +99,7 @@ class Terminal : public Canvas, public io::resource {
   // Update: diff the Canvas desired state against the current_buffer
   // tracking and RETURN the escape stream as a string. Pure state — the
   // content path touches no io; the app writes the returned string through
-  // its own io-object (queued, never direct — design doc §12). An empty
+  // its own io-object (queued, never direct). An empty
   // string means nothing changed: skip the write.
   std::string update();
 
@@ -140,7 +140,7 @@ class Terminal : public Canvas, public io::resource {
   int hw_cursor_row = -1;
   uint32_t hw_draw_colour = 0xFFFFFFFF;  // INVALID_COLOUR sentinel
   uint32_t hw_clear_colour = 0xFFFFFFFF;
-  // Text-attribute mask last emitted (design doc fkcpp-wm B.1). -1 =
+  // Text-attribute mask last emitted. -1 =
   // undefined: initialize's SGR reset means nothing is known set, so the
   // first emission sends on-codes only — Funky's INVALID_COLOUR branch
   // (terminal.fky:1131-1145).
@@ -159,7 +159,7 @@ class Terminal : public Canvas, public io::resource {
   bool raw_mode_active = false;
   bool initialized = false;
 
-  // Direct io channel (design doc §13.2): immediate posix write on
+  // Direct io channel: immediate posix write on
   // output_fd. Used ONLY by initialize/finalize for device-transition
   // escapes — content output is queued through the app's io-object and
   // never touches this path.
@@ -185,8 +185,7 @@ class Terminal : public Canvas, public io::resource {
   // into exactly this state: default colours/attributes, cursor visible.
   // Without it, a RE-initialized Terminal would skip emitting colours and
   // attributes that happen to match the previous session's tracking while
-  // the physical terminal shows defaults (the clean-slate contract, design
-  // doc fkcpp-wm §B.1).
+  // the physical terminal shows defaults (the clean-slate contract).
   void reset_hardware_tracking() noexcept {
     hw_cursor_column = -1;  // -1 = undefined (forces absolute positioning)
     hw_cursor_row = -1;

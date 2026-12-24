@@ -13,7 +13,7 @@
 // apps bind it with `register_handlers &io STDIN_FILENO READ = ...`.)
 //
 // STATELESS BY DESIGN: the handler is a pure function of each read chunk —
-// no scanner object, no per-fd state, no lifetime contract (Michael's ruling
+// no scanner object, no per-fd state, no lifetime contract (settled
 // 2026-12-19; Funky extract_keys parity). Escape sequences split across two
 // reads are dropped rather than held — the same accepted class as UTF-8
 // splits at chunk boundaries; terminals reliably send a key's bytes in one

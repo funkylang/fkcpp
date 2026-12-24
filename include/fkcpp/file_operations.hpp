@@ -159,7 +159,7 @@ std::string realpath(const std::string &path);
 void mkdir(const std::string &path, unsigned int mode = 0777);
 
 // Remove an EMPTY directory. An addition beyond Funky (its template has no
-// rmdir; authorized by Michael's ruling "feel free to add missing
+// rmdir; authorized by ruling "feel free to add missing
 // functionality"). Throws posix_error on failure (ENOENT, ENOTEMPTY, ...).
 void rmdir(const std::string &path);
 

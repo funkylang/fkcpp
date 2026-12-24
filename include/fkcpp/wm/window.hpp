@@ -11,11 +11,11 @@ namespace fkcpp::wm {
 
 // Window size states — Funky's window state machine (window_manager.fky:
 // DEFAULT / MINIMIZED; the maximize state follows the same shape). A
-// minimized window shrinks to its title line (R3); a maximized window fills
+// minimized window shrinks to its title line; a maximized window fills
 // its pane (C.5 — pane-level, open question C.X2).
 enum class window_size_state { NORMAL, MINIMIZED, MAXIMIZED };
 
-// Title-bar buttons (C6 — Funky's SHRINK/ENLARGE/CLOSE, window_manager.fky:
+// Title-bar buttons (Funky's SHRINK/ENLARGE/CLOSE, window_manager.fky:
 // 98-100 + the $update_windows button sets). The set is DERIVED from the
 // size state, never stored: normal windows offer all three, minimized ones
 // enlarge+close, maximized ones shrink+close. GLYPHS are flagged narrow
@@ -26,20 +26,20 @@ enum class window_size_state { NORMAL, MINIMIZED, MAXIMIZED };
 enum class window_button { ENLARGE, SHRINK, CLOSE };
 
 // Window — one titled region of the Terminal Canvas, owned by its
-// WindowManager (concept doc fkcpp-wm §C.4). A regular object with pointer
+// WindowManager. A regular object with pointer
 // identity like io::job: the WM stamps a unique id at construction, nothing
 // about it is ever copied, and applications may hold Window* for the WM's
 // lifetime (the list-backed-stable-pointer lesson from io_object.hpp).
 //
-// The window is DESIRED STATE ONLY (§C.3): geometry fields are assigned by
+// The window is DESIRED STATE ONLY: geometry fields are assigned by
 // the WM's layout pass, the title bar and content are painted by the WM into
 // the shared Canvas, and the Window itself performs no I/O and holds no
-// back-references. Widgets plug into the content band in a later step (C8+);
+// back-references. Widgets plug into the content band in a later step;
 // v1 windows carry an empty content region.
 class Window {
  public:
   // Non-copyable, non-movable: identity survives nothing being copied
-  // because nothing is copied (§C.4).
+  // because nothing is copied.
   Window(const Window&) = delete;
   Window& operator=(const Window&) = delete;
   Window(Window&&) = delete;
@@ -81,14 +81,14 @@ class Window {
 
   // The window's content extent in rows/columns — Funky derives these from
   // the content buffer (height_of(content_of(window))); fkcpp windows have
-  // no buffer of their own yet (widgets arrive in C8), so the extent is
+  // no buffer of their own yet (widgets arrive later), so the extent is
   // public data its owner sets. All move_* bounds and check_contents'
   // margins read these. Default 0 = empty content (navigation is inert,
   // matching a window with no content).
   int content_width = 0;
   int content_height = 0;
 
-  // Closure notification (C6 follow-up): close_window fires this AFTER the
+  // Closure notification: close_window fires this AFTER the
   // window is scrubbed, erased and relaid out — by then the Window object
   // is gone and any pointer to it dangles, so the callback carries nothing:
   // its job is to tell an app holding a Window* that its reference died.

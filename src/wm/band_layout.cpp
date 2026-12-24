@@ -45,12 +45,12 @@ std::vector<int> distribute_heights(int count, int amount) {
 void layout_leaf_bands(const PaneRect& leaf_rect, std::vector<Window*>& bands,
                        Window* focused_window) {
   // Stack order = band order, top to bottom (Funky's for_each walk).
-  // Every window keeps its title row — R3: even a minimized window's
+  // Every window keeps its title row: even a minimized window's
   // first row is the title bar. Funky's branch 1: minimized AND not the
   // focused/parent window collapses to the title line; the minimized
   // FOCUSED window is spared the collapse (Funky's exclusion condition,
   // kept verbatim — it guards the window being operated on; parent_id
-  // arrives with dialogs in C5).
+  // arrives with the dialog work).
   //
   // The MAXIMIZED branch transcribes Funky's compute_maximized_layout
   // (window_manager.fky:1028-1063): the maximized band takes ALL content
@@ -65,7 +65,7 @@ void layout_leaf_bands(const PaneRect& leaf_rect, std::vector<Window*>& bands,
   //
   // Funky's fixed-size branch (size_of defined) and the do_shrink natural-
   // height pre-pass have no input in fkcpp yet: windows carry no content
-  // buffer until widgets land (C8), so every non-minimized window is
+  // buffer until widgets land, so every non-minimized window is
   // variable-sized and shares the remaining rows evenly. The accounting
   // skeleton — title rows first, distribution over the rest — is exactly
   // Funky's, ready for those branches to attach.
@@ -106,7 +106,7 @@ void layout_leaf_bands(const PaneRect& leaf_rect, std::vector<Window*>& bands,
   if (maximizing_index >= 0) {
     // Every title row is already off the count: the remainder IS the
     // maximizer's content (Funky's 1 + available_height - length_of).
-    // Floored at zero by R3's identity floor — when titles alone exceed
+    // Floored at zero by the identity-floor rule — when titles alone exceed
     // the leaf, no band goes below its title line (the stack overflows
     // the pane exactly as Funky's does; negative heights are meaningless).
     share_per_band[static_cast<std::size_t>(maximizing_index)] =

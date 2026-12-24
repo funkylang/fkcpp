@@ -98,7 +98,7 @@ PaneHandle PaneTree::split_pane(const PaneHandle& pane,
   first->window_bands = std::move(node.window_bands);
 
   node.direction = direction;
-  node.first_child_share_pero_mille = 500;  // equal halves by default (§C.5)
+  node.first_child_share_pero_mille = 500;  // equal halves by default
   node.first_child = std::move(first);
   node.second_child = std::move(second);
 

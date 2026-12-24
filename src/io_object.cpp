@@ -33,7 +33,7 @@ using fkcpp::posix::STDOUT_FD;
 IoObject::IoObject() : timeout{} {}
 
 IoObject::~IoObject() {
-  // Shutdown order (agreed protocol, design doc sections 11 and 13):
+  // Shutdown order (agreed protocol):
   // 1) deliver all pending writes (while device state still applies),
   // 2) finalize the registered resources — their finalize() may do direct
   //    io (device restore) or queue more output while the io object is
@@ -203,11 +203,11 @@ void IoObject::set_timeout(std::chrono::system_clock::time_point deadline) {
 }
 
 // ============================================================================
-// Exit handling (design doc section 13)
+// Exit handling
 // ============================================================================
 
 void IoObject::exit(int status, std::string_view error) {
-  // POST ONLY (Michael's ruling 2026-12-19): record the request — no I/O at
+  // POST ONLY (settled 2026-12-19): record the request — no I/O at
   // call time. attempt_exit logs the announcement at fire time and terminates.
   exit_requested = true;
   exit_code = status;
@@ -228,7 +228,7 @@ void IoObject::attempt_exit() {
     return;
   }
 
-  // Drain-first gate (design doc section 13.2): resource finalization does
+  // Drain-first gate: resource finalization does
   // DIRECT io that bypasses every queue, so nothing may be finalized while
   // content is still queued — teardown would land before undelivered content.
   // Keep pumping instead; the next pass retries.

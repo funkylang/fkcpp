@@ -256,7 +256,7 @@ enum class mouse_button { LEFT, MIDDLE, RIGHT, WHEEL_UP, WHEEL_DOWN };
 // them — applications convert to their own geometry. SGR 1006 modifier bits
 // (shift/alt/ctrl) ride in the raw button field; v1 decodes the button
 // itself and ignores the modifiers (additive extension when a consumer
-// needs shift-clicks). The concept doc's dragged/moved flags are deferred
+// needs shift-clicks). The dragged/moved flags are deferred
 // until the PTY probe pins how motion events actually arrive per mode.
 struct MouseEvent : io::event {
   int x = 0;  // 1-based cell column
@@ -271,7 +271,7 @@ struct MouseEvent : io::event {
 // Pure chunk parser: raw terminal bytes (UTF-8) -> symbolic keys and
 // printable characters. Follows Funky's production-proven model (keys.fky
 // extract_keys): each chunk is processed independently — NO persistent escape
-// state anywhere (Michael's ruling 2026-12-19: the scanner state was the
+// state anywhere (settled 2026-12-19: the scanner state was the
 // cause of the ESCAPE-detection failures; Funky's extract_keys is a pure
 // function of its input) — every consumed character advances the scan
 // position, a complete-but-unknown sequence is dropped whole, an incomplete

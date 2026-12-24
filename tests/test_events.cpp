@@ -49,7 +49,7 @@ class test_job : public fkcpp::io::job {
 };
 
 // A recording resource: counts finalize() calls (the shutdown hook of
-// design doc section 13).
+// the exit protocol).
 class recording_resource : public fkcpp::io::resource {
  public:
   int finalize_calls = 0;

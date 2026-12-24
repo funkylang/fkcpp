@@ -22,7 +22,7 @@
 namespace fkcpp::term {
 
 // Default drawing colours of a clean canvas. The clean-slate contract
-// (Michael's ruling 2026-12-19: "the initialize call should imply clear"):
+// (settled 2026-12-19: "the initialize call should imply clear"):
 // Terminal::initialize leaves cells AND settings in this default state, so
 // applications never need an explicit clear() after initialize.
 inline constexpr uint32_t DEFAULT_FG_COLOR = 0x000000;
@@ -33,8 +33,8 @@ inline constexpr uint32_t DEFAULT_BG_COLOR = 0xFFFFFF;
 // EMPTY convention (ported from Funky's terminal.fky): a cell holding
 // U' ' is "empty". Empty cells are not emitted as characters; trailing
 // empties of a row are cleared with CSI K (clear-to-end-of-line) instead,
-// so the screen never accumulates trailing spaces (design doc Rule 2 —
-// terminals copy trailing spaces into mouse selections).
+// so the screen never accumulates trailing spaces (terminals copy
+// trailing spaces into mouse selections).
 struct Cell {
   char32_t character = U' ';
   uint32_t fg_color = DEFAULT_FG_COLOR;  // RGB
@@ -63,7 +63,7 @@ struct Cell {
 class Canvas {
  public:
   // Default-constructed canvas is EMPTY (0x0, no cells) until resized —
-  // the Terminal's uninitialized state lives here (design doc §12:
+  // the Terminal's uninitialized state lives here:
   // "At this point the terminal has no size or buffers").
   Canvas() noexcept : width(0), height(0) {}
 

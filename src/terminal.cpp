@@ -1,6 +1,6 @@
 //
 //  fkcpp::term::Terminal — canvas-based terminal model + device-state
-//  management (design doc §12-13).
+//  management.
 //
 //  The application is in full control of io: the Terminal holds no io-object
 //  reference. Content flows through pure state (Canvas + render diff); device
@@ -52,8 +52,8 @@ void resolve_size(const file_descriptor &fd, int &width_out, int &height_out) {
 }
 
 // SGR on/off code pairs for every text attribute — Funky's toggle-pair
-// emission (terminal.fky:1137-1190) extended to the full attribute set
-// (design doc fkcpp-wm §B.1). dim shares its off-code with bold: SGR 22
+// emission (terminal.fky:1137-1190) extended to the full attribute set.
+// dim shares its off-code with bold: SGR 22
 // means "normal intensity" on xterm-family terminals, a terminal quirk we
 // document rather than paper over.
 struct sgr_attribute_pair {
@@ -88,12 +88,12 @@ std::optional<TerminalSize> query_terminal_size(const file_descriptor &fd) {
 }
 
 // ============================================================================
-// Terminal (canvas model + device-state management; design doc §12-13)
+// Terminal (canvas model + device-state management)
 // ============================================================================
 
 Terminal::~Terminal() {
   // RAII safety net for early-return/unwinding paths. On the normal exit
-  // path the process terminates via attempt_exit (design doc §13) and this
+  // path the process terminates via attempt_exit and this
   // destructor may never run — finalize is idempotent, so the overlap is
   // harmless either way.
   finalize();
@@ -121,7 +121,7 @@ void Terminal::initialize(io::IoObject &io, const file_descriptor &new_input_fd,
   resize(size->width, size->height);
   init_current_buffer();
 
-  // Clean-slate contract (Michael's ruling 2026-12-19: "the initialize call
+  // Clean-slate contract (settled 2026-12-19: "the initialize call
   // should imply clear"): cells are empty via resize/init_buffer; reset the
   // drawing settings too so a RE-initialized Terminal never leaks colours or
   // cursor state from a previous session. Applications never need an
@@ -130,7 +130,7 @@ void Terminal::initialize(io::IoObject &io, const file_descriptor &new_input_fd,
   show_cursor();
 
   // Enter raw mode — throws when stdin is not a terminal (all errors are
-  // exceptions, design doc §12 ruling 6).
+  // exceptions).
   enter_raw_mode();
 
   // Everything below can STILL throw — the setup escapes go through DIRECT
@@ -144,7 +144,7 @@ void Terminal::initialize(io::IoObject &io, const file_descriptor &new_input_fd,
   // no device state" semantics. The registry stays register-LAST:
   // "registered ⇒ fully initialized" still holds.
   try {
-    // Setup escapes via DIRECT io (design doc §13.2): immediate posix writes,
+    // Setup escapes via DIRECT io: immediate posix writes,
     // never the app's queued channel. Start from a known state: clear screen,
     // home cursor, reset colors — previous programs (or crashes) may have left
     // the terminal in an arbitrary state. Then store the cursor position and
@@ -178,11 +178,11 @@ void Terminal::initialize(io::IoObject &io, const file_descriptor &new_input_fd,
     reset_hardware_tracking();
 
     // Register LAST: the transient io reference is used only for this call and
-    // never stored (no object holds an io reference; design doc §12 ruling 1).
+    // never stored (no object holds an io reference).
     // Doing it after every throwing step guarantees "registered ⇒ fully
     // initialized" — a failure above leaves us out of the registry, so neither
     // attempt_exit nor ~IoObject can ever reach a half-built terminal. The
-    // exit protocol finalizes us through the resource registry (§13).
+    // exit protocol finalizes us through the resource registry.
     io.register_resource(this);
   } catch (...) {
     exit_raw_mode();
@@ -236,8 +236,8 @@ void Terminal::finalize() {
 }
 
 void Terminal::write_direct(const std::string &data) {
-  // Immediate posix write on output_fd — the DIRECT channel (design doc
-  // §13.2). Used ONLY by initialize/finalize for device-transition escapes;
+  // Immediate posix write on output_fd — the DIRECT channel.
+  // Used ONLY by initialize/finalize for device-transition escapes;
   // content flows through the app's queued channel (update() returns the
   // diff string, the app writes it via its io-object).
   try {

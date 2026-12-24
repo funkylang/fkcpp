@@ -107,9 +107,9 @@ class PaneNode {
 };
 
 // The pane tree: owns the root node, hands out stamped handles, and
-// performs the structural operations of concept §C.5 (split/resize/close)
+// performs the structural operations (split/resize/close)
 // plus the rectangle derivation every layout pass starts from. Window-band
-// LAYOUT inside leaves lives in the WM (C3b) — this class knows geometry
+// LAYOUT inside leaves lives in the WM — this class knows geometry
 // and structure, not windows.
 //
 // Split semantics: splitting a leaf turns IT into the internal node; the

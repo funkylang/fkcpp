@@ -11,7 +11,7 @@ namespace fkcpp::wm {
 // values; user-defined sets append through the manager's API. The blue
 // scheme is a reminiscence to Borland (white on the classic console blue)
 // — dark for today's youth, light for the Mac generation, blue for the
-// veterans (Michael, 2026-12-21).
+// veterans (settled 2026-12-21).
 //
 // TEDI's sets also carry an attributes_table hook (per-set attribute
 // overrides); it stays out of fkcpp v1 until a consumer needs it — the

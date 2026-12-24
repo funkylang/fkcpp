@@ -7,7 +7,6 @@
 //  per program, named `io`). All I/O operations are methods on this object.
 //  The destructor handles cleanup automatically via RAII.
 //
-//  Design reference: concepts/io-object-as-regular-object.md
 //  Events follow Funky's io_events.fky (class hierarchy, event-specific
 //  data); jobs follow the TEDI pattern (real objects that are the event
 //  ids, opaque to the IO system).
@@ -91,7 +90,7 @@ class job {
 // A resource is opaque to the IO system: it is registered for the duration
 // of the program (or until released). At shutdown the io object calls
 // finalize() on every still-registered resource — in ~IoObject as the safety
-// net for early-return/unwinding paths, and (per design doc section 13) in
+// net for early-return/unwinding paths, and in
 // attempt_exit inside get_events, where queued writes are drained BEFORE
 // finalization and the process terminates only once every resource has been
 // finalized.
@@ -102,7 +101,7 @@ class job {
 //
 // This is the C++ replacement for Funky's register_resource / finalize!
 // protocol in io_events.fky: the io object knows nothing about WHAT a
-// resource is; a terminal is just "any" resource (design doc sections 11, 13).
+// resource is; a terminal is just "any" resource.
 // ============================================================================
 
 class resource {
@@ -276,10 +275,10 @@ class IoObject {
   }
 
   // ------------------------------------------------------------------------
-  // Exit handling (design doc section 13)
+  // Exit handling
   // ------------------------------------------------------------------------
 
-  // Request termination — POST ONLY (Michael's ruling 2026-12-19: "io.exit
+  // Request termination — POST ONLY (settled 2026-12-19: "io.exit
   // should only post an exit request", like io.write posts a write request).
   // Recorded here, acted on by attempt_exit inside get_events(): it delivers
   // all queued writes, finalizes the registered resources once drained, logs
@@ -400,7 +399,7 @@ class IoObject {
   // handler remain unchanged. If no handlers apply, the vector is left
   // untouched.
   //
-  // MUST NOT THROW (house rule, Michael 2026-12-19): a handler that throws
+  // MUST NOT THROW (house rule, settled 2026-12-19): a handler that throws
   // is caught here, logged to stderr ("ERROR: event handler failed: ..."),
   // and its event consumed — dispatch continues with the next event. The
   // library absorbs its own failures; the application's per-pass try/catch
@@ -417,7 +416,7 @@ class IoObject {
   void queue_job_failed(job *job, const std::string &error);
   void flush_queue();
 
-  // Exit handling per design doc section 13: called at BOTH ends of every
+  // Exit handling: called at BOTH ends of every
   // get_events() pass (Funky's two call sites in io/get_events). Active only
   // when exit was requested; gates finalization on the queued channel being
   // drained, then finalizes all registered resources, delivers whatever they
@@ -484,7 +483,7 @@ class IoObject {
   // indefinitely).
   std::chrono::system_clock::time_point timeout;
 
-  // Exit state (design doc section 13): set by exit() (POST ONLY), consumed
+  // Exit state: set by exit() (POST ONLY), consumed
   // by attempt_exit inside get_events(). exit_error carries the error text
   // until the announcement is logged at fire time.
   bool exit_requested = false;

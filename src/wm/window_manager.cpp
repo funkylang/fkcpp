@@ -2,7 +2,7 @@
 
 #include <algorithm>  // std::find_if / std::any_of / std::min / std::max / std::count
 #include <cctype>     // std::tolower (menu shortcut assignment)
-#include <chrono>     // steady_clock — message expiry (R6)
+#include <chrono>     // steady_clock — message expiry
 #include <cstddef>    // std::size_t
 #include <iterator>   // std::next / std::prev / std::distance
 #include <stdexcept>  // std::invalid_argument
@@ -51,7 +51,8 @@ Window& WindowManager::create_window_in_pane(const PaneHandle& pane,
   // necessarily covered by the new one (a shrunk stack or a closed window
   // would otherwise leak stale rows). Later updates do NOT re-clear — the
   // Canvas holds the desired state between passes (the Terminal two-buffer
-  // contract), and from C8 on each band belongs to its window's widget.
+  // contract), and once the widget work lands each band belongs to its window's
+  // widget.
   terminal.set_fg_color(term::DEFAULT_FG_COLOR);
   terminal.set_bg_color(term::DEFAULT_BG_COLOR);
   terminal.clear_text_attributes();
@@ -73,7 +74,7 @@ void WindowManager::close_window(Window& window) {
       static_cast<std::size_t>(std::distance(windows.begin(), window_it));
   if (focused == &window) {
     // Focus moves to the successor, wrapping to the first window; closing
-    // the last window leaves no focus (§C.4: exactly one focused window
+    // the last window leaves no focus (exactly one focused window
     // WHILE windows exist).
     if (windows.size() == 1) {
       focused = nullptr;
@@ -84,7 +85,7 @@ void WindowManager::close_window(Window& window) {
     }
   }
   // Scrub the closed window from every leaf's band stack (the panes hold
-  // non-owning Window* — governance §C.4) BEFORE erasing, then relayout so
+  // non-owning Window*) BEFORE erasing, then relayout so
   // the surviving bands re-stack over the freed rows. Structural change:
   // eager like create_window's.
   std::vector<PaneNode*> leaves;
@@ -156,7 +157,7 @@ void WindowManager::focus_window(Window& window) {
 Window* WindowManager::focused_window() { return focused; }
 
 // ============================================================================
-// Size-state operations (R3 — Funky shrink/enlarge, adapted to the tree)
+// Size-state operations (Funky shrink/enlarge, adapted to the tree)
 // ============================================================================
 
 void WindowManager::shrink(Window& window) {
@@ -173,7 +174,7 @@ void WindowManager::enlarge(Window& window) {
   if (window.size_state == window_size_state::MINIMIZED) {
     // Funky's un-minimize branch: restore normal sharing. Funky also
     // clears the WM-level maximized_of here — no fkcpp counterpart: in
-    // the tree model maximization is per-pane window state (§C.5
+    // the tree model maximization is per-pane window state
     // generalization), so there is no manager-wide flag to clear.
     window.size_state = window_size_state::NORMAL;
   } else {
@@ -223,7 +224,7 @@ PaneNode& WindowManager::leaf_containing(const Window& window) {
 }
 
 // ============================================================================
-// Pane operations (R2 — concept §C.5's sketch surface, WM-routed)
+// Pane operations (WM-routed over the tree's structure)
 // ============================================================================
 
 PaneHandle WindowManager::root_handle() const {
@@ -313,7 +314,7 @@ PaneNode& WindowManager::first_leaf_of(PaneNode& node) {
 }
 
 // ============================================================================
-// Message line + status (R6 — concept §6.5; Funky's accounting ported)
+// Message line + status (Funky's accounting ported)
 // ============================================================================
 
 void WindowManager::set_default_message(const std::string& text) {
@@ -455,7 +456,7 @@ void WindowManager::paint_top_band() const {
   // the status right-aligns (draw_status: NORMAL BLACK) and the menu labels
   // run left-aligned (draw_menus: BOLD throughout, first letter RED). With
   // no chrome there is no clear — row 0 keeps its cells (the band simply
-  // isn't painted; C4a's rows-keep-cells semantics).
+  // isn't painted; the rows-keep-cells semantics).
   if (menus.empty() && !status.has_value()) {
     return;
   }
@@ -480,7 +481,7 @@ void WindowManager::paint_top_band() const {
     // The first letter draws RED — v1 reads it as the ASCII byte it is:
     // non-ASCII titles keep the whole label BLACK (the Alt activation key
     // only exists for a-z anyway; proper first-CODEPOINT painting rides
-    // with C8's width/decode work, same simplification class as the
+    // until the widget work's width/decode, same simplification class as the
     // status's byte-width right-align).
     const bool first_letter_ascii =
         static_cast<unsigned char>(menu.title[0]) < 0x80;
@@ -498,7 +499,8 @@ void WindowManager::paint_top_band() const {
     x += static_cast<int>(menu.title.size()) + 1;
   }
   // update()'s clean-slate tail restores NORMAL attributes after the pass —
-  // the band's BOLD state never leaks into later drawers (C1a' precedent).
+  // the band's BOLD state never leaks into later drawers (the window-core
+  // precedent).
 }
 
 void WindowManager::paint_open_menu_popup() const {
@@ -580,8 +582,8 @@ std::vector<MenuShortcut> WindowManager::assign_menu_shortcuts(
   // and the scan continues — a later word start still outranks it. An item
   // whose every letter is taken gets '\0' (Funky's '@nul;' entry). v1:
   // ASCII letters are the only candidates; UTF-8 continuation bytes and
-  // non-letter ASCII never are (documented limitation, C8 revisits with
-  // proper code-point walking).
+  // non-letter ASCII never are (documented limitation; the widget work revisits
+  // with proper code-point walking).
   std::vector<MenuShortcut> shortcuts(items.size());
   std::string
       assigned_letters;  // this menu's taken letters (Funky's `shortcuts`)
@@ -678,7 +680,7 @@ void WindowManager::cycle_colour_scheme() {
 }
 
 // ============================================================================
-// Modal dialog (§6.8 — Funky's dialog_of single slot, scheme-painted)
+// Modal dialog (Funky's dialog_of single slot, scheme-painted)
 // ============================================================================
 
 namespace {
@@ -733,7 +735,7 @@ int button_row_width(const std::vector<dialog_push_button>& buttons) {
 }  // namespace
 
 void WindowManager::open_dialog(Dialog new_dialog) {
-  // Michael's queue rule (2026-12-21): ONE dialog displays at a time — an
+  // The queue rule (settled 2026-12-21): ONE dialog displays at a time — an
   // open_dialog while another is displayed does not replace it (Funky's
   // overwrite would lose the displayed one mid-interaction); it QUEUES,
   // FIFO. The motivating case: an app reporting a completed job while the
@@ -966,7 +968,7 @@ void WindowManager::paint_box_border(const PaneRect& box) const {
   // The edges draw CELL BY CELL, one row per call: draw_text paints a
   // string HORIZONTALLY (one cell per code point), so a repeated-┃ string
   // would run sideways along one row instead of down the column — the
-  // defect Michael's screen caught (┃┃┃ inside the box, bare rows below).
+  // defect caught on a real screen (┃┃┃ inside the box, bare rows below).
   const int inner_width = std::max(0, box.width - 2);
   const int inner_height = std::max(0, box.height - 2);
   for (int column = box.x + 1; column < box.x + 1 + inner_width; ++column) {
@@ -981,7 +983,7 @@ void WindowManager::paint_box_border(const PaneRect& box) const {
   terminal.draw_text(box.x + box.width - 1, box.y, std::u32string(1, U'┓'));
   // The heavy bottom-left (┗ U+2517), NOT the light └ (U+2514): the edges
   // are heavy (━ ┃), so every corner must carry the heavy weight — a light
-  // corner on a heavy box is visibly too thin (Michael's screen caught it).
+  // corner on a heavy box is visibly too thin (caught on a real screen).
   terminal.draw_text(box.x, box.y + box.height - 1, std::u32string(1, U'┗'));
   terminal.draw_text(box.x + box.width - 1, box.y + box.height - 1,
                      std::u32string(1, U'┛'));
@@ -993,7 +995,8 @@ void WindowManager::clear_stale_overlay_footprint(
   // cells back to the Canvas defaults — exactly what a fresh canvas holds
   // there (the clean-slate contract). App-written content under a closed
   // overlay is lost with it; v1 windows own empty content bands, and from
-  // C8 on widgets repaint every pass so the residue self-heals anyway.
+  // once widgets exist they repaint every pass so the residue self-heals
+  // anyway.
   terminal.set_fg_color(term::DEFAULT_FG_COLOR);
   terminal.set_bg_color(term::DEFAULT_BG_COLOR);
   terminal.clear_text_attributes();
@@ -1167,9 +1170,9 @@ bool WindowManager::handle_menu_key(const term::KeyEvent& key) {
     }
   }
   // Any other key with a popup open: Funky routes it to the menu's
-  // rectangles (arrows, action keys — widget machinery, C8). v1 swallows
+  // rectangles (arrows, action keys — widget machinery). v1 swallows
   // it as menu business rather than leaking navigation under an open
-  // popup; the popup is modal-lite until C8.
+  // popup; the popup is modal-lite until the widget work lands.
   return true;
 }
 
@@ -1251,11 +1254,11 @@ int WindowManager::bar_column_of_menu(int index) const {
 }
 
 // ============================================================================
-// Event routing (concept §C.6 — Funky handle_window_event parity)
+// Event routing (Funky handle_window_event parity)
 // ============================================================================
 
 bool WindowManager::handle_event(const io::event& event) {
-  // The modal dialog grabs FIRST (§6.8, Funky parity — handle_event routes
+  // The modal dialog grabs FIRST (Funky parity — handle_event routes
   // the dialog ahead of menus AND windows): while one is open, ESC closes
   // it and every key and mouse event is swallowed as dialog business —
   // navigation and menus stay inert underneath until it closes.
@@ -1263,15 +1266,15 @@ bool WindowManager::handle_event(const io::event& event) {
     if (event.type == io::key_event_type) {
       const auto* key = static_cast<const term::KeyEvent*>(&event);
       if (key->code == term::KC::ESCAPE) {
-        close_dialog();  // §6.8's ruling (Funky closes via widget actions,
+        close_dialog();  // the settled ruling (Funky closes via widget actions,
                          // which arrive with the dialog widget set)
         return true;
       }
-      // C5c widget keys (Funky's dialog branch of handle_key_press): TAB /
-      // SHIFT_TABULATOR cycle the focus through every focusable widget,
-      // SPACE or ENTER activates the focused one, and a printable letter
-      // equal to a displayed button's shortcut fires that button regardless
-      // of focus. Everything else stays swallowed — the modal grab below.
+      // The dialog widget keys (Funky's dialog branch of handle_key_press): TAB
+      // / SHIFT_TABULATOR cycle the focus through every focusable widget, SPACE
+      // or ENTER activates the focused one, and a printable letter equal to a
+      // displayed button's shortcut fires that button regardless of focus.
+      // Everything else stays swallowed — the modal grab below.
       if (key->code == term::KC::TABULATOR) {
         move_dialog_focus(+1);
         return true;
@@ -1362,11 +1365,12 @@ bool WindowManager::handle_event(const io::event& event) {
     if (handle_menu_mouse_click(*mouse)) {
       return true;
     }
-    // Click-to-focus (R5, Funky handle_windows' hit-test): a press inside a
+    // Click-to-focus (Funky handle_windows' hit-test): a press inside a
     // window's rectangle focuses it. Coordinates arrive 1-based from the
     // wire; window geometry is 0-based canvas space, so the comparison
     // converts once here. Button hit-tests (ENLARGE/SHRINK/CLOSE) and
-    // scrollbars belong to C6/C7 — for now every in-rect press focuses.
+    // scrollbars and title-bar buttons own this row — for now every in-rect
+    // press focuses.
     if (mouse->released || windows.empty()) {
       return false;  // releases carry no focus change; nothing to hit
     }
@@ -1376,11 +1380,11 @@ bool WindowManager::handle_event(const io::event& event) {
       Window& candidate = *owned_window;
       if (column >= candidate.x && column < candidate.x + candidate.width &&
           row >= candidate.y && row < candidate.y + candidate.height) {
-        // C6 (Funky's handle_windows title-row branch): a press on the
-        // title row routes to the button hit-test when mouse reporting is
-        // enabled — the same gate as the paint, so what is seen is what
-        // is clickable. Content presses focus as before (scrollbar drags
-        // stay deferred with C7).
+        // The title-row routing (Funky's handle_windows title-row branch): a
+        // press on the title row routes to the button hit-test when mouse
+        // reporting is enabled — the same gate as the paint, so what is seen is
+        // what is clickable. Content presses focus as before (scrollbar drags
+        // stay deferred with the scrollbar work).
         if (row == candidate.y &&
             terminal.mouse_reporting != term::mouse_reporting_mode::DISABLED) {
           return handle_title_bar_button_click(*mouse, candidate);
@@ -1404,7 +1408,7 @@ bool WindowManager::handle_event(const io::event& event) {
 // band (first_visible_row/column). Coordinates are Funky's 1-based logical
 // content space (Window's field docs); mutations clear up_to_date so the
 // next update() re-runs scroll-follow. The band size is the canvas height
-// minus the title row (R3: content starts at y+1).
+// minus the title row (content starts at y+1).
 
 namespace {
 
@@ -1438,7 +1442,7 @@ void WindowManager::move_right(Window& window) {
     // `max(content_width inbounds_width)+10`) — typing room at line ends.
     // DEVIATION (flagged): Funky's second term is the window's dedicated
     // inbounds_width_of field (default 80, set from content); fkcpp has no
-    // inbounds field until content widgets land (C8), so the band width
+    // inbounds field until content widgets land, so the band width
     // stands in for it here. Revisit when TextWidget defines real extents.
     const int max_x = std::max(window.content_width, window.width) + 10;
     if (*window.cursor_column < max_x) {
@@ -1532,7 +1536,7 @@ void WindowManager::move_home(Window& window) {
 void WindowManager::move_end(Window& window) {
   if (window.cursor_column.has_value()) {
     // Funky's text-content branch: the cursor goes to the end of its line.
-    // With no content buffer yet (widgets arrive in C8) there are no line
+    // With no content buffer yet (widgets arrive later) there are no line
     // lengths to read — the faithful stand-in is the content extent's end.
     window.cursor_column = std::max(1, window.content_width);
     up_to_date = false;
@@ -1607,7 +1611,7 @@ void WindowManager::check_contents() {
         if (*window.cursor_column > right_x && right_x > 0) {
           // Funky bounds this at inbounds_width_of(window); the same
           // stand-in as move_right's DEVIATION note applies until content
-          // widgets (C8) define real extents.
+          // widgets define real extents.
           const int last_x = std::max(window.content_width, window.width);
           const int last_visible_column =
               std::max(std::min(*window.cursor_column + margin, last_x),
@@ -1621,10 +1625,10 @@ void WindowManager::check_contents() {
 }
 
 std::string WindowManager::update() {
-  // Message expiry runs FIRST (R6): expired entries change the bottom
+  // Message expiry runs FIRST: expired entries change the bottom
   // band's height, so a removal re-derives the layout before anything
   // else. Funky pulls the clock from io per event batch (handle_events'
-  // set_time); the WM holds no io (§C.2), so the steady clock decides —
+  // set_time); the WM holds no io, so the steady clock decides —
   // flagged mechanism deviation, semantics preserved and strengthened
   // (expiry no longer waits for events).
   if (remove_outdated_messages()) {
@@ -1653,7 +1657,7 @@ std::string WindowManager::update() {
     up_to_date = true;
   }
 
-  // Overlay footprint restoration (C5c-2): a popup or dialog that went
+  // Overlay footprint restoration: a popup or dialog that went
   // away or moved since the last pass leaves cells v1 has no repaint
   // source for (window content belongs to whoever wrote it — the
   // clean-slate contract), so a departed footprint clears back to the
@@ -1684,8 +1688,8 @@ std::string WindowManager::update() {
 
   // Paint order = tree order: leaf by leaf (first child before second —
   // collect_leaves' reading order), bands top-to-bottom inside each leaf.
-  // Since C3c the rectangles are disjoint, so windows no longer paint over
-  // each other. The Terminal's two-buffer diff turns the repaint into a
+  // With the pane tree the rectangles are disjoint, so windows no longer paint
+  // over each other. The Terminal's two-buffer diff turns the repaint into a
   // minimal escape stream — unchanged cells emit nothing.
   std::vector<PaneNode*> leaves;
   pane_tree.collect_leaves(leaves);
@@ -1695,7 +1699,7 @@ std::string WindowManager::update() {
     }
   }
 
-  // R6 chrome last: the bands are disjoint from the windows by the layout
+  // Chrome last: the bands are disjoint from the windows by the layout
   // insets, so order is cosmetic — Funky draws messages and menus/status
   // after the windows too ($update_everything's tail). The open popup and
   // then the modal dialog paint over EVERYTHING (overlays, never clipped —
@@ -1709,7 +1713,7 @@ std::string WindowManager::update() {
   // used transient colours (BLACK on tint), and widgets like EditWindow
   // render with WHATEVER state is current — leaking the tint into a later
   // app or widget draw would repaint their text on grey-teal. Same
-  // philosophy as initialize-implies-clean (§12 ruling), applied to the
+  // philosophy as initialize-implies-clean, applied to the
   // paint pass: after update() the surface is ready for the next drawer.
   terminal.set_fg_color(term::DEFAULT_FG_COLOR);
   terminal.set_bg_color(term::DEFAULT_BG_COLOR);
@@ -1720,14 +1724,14 @@ std::string WindowManager::update() {
 
 void WindowManager::relayout() {
   // Derive every rectangle from the live terminal bounds, then lay out each
-  // leaf's band stack (C3b's accounting: title rows first, remaining rows
+  // leaf's band stack (the layout accounting: title rows first, remaining rows
   // distributed evenly, minimized non-focused bands collapsed). root_bounds
   // records the TERMINAL bounds we laid out for — update()'s resize check
   // compares against them. Eager on every structural change, so geometry is
   // never stale between passes.
   root_bounds = PaneRect{0, 0, terminal.width, terminal.height};
 
-  // The R6 bands carve the window region out of the terminal: the top row
+  // The chrome bands carve the window region out of the terminal: the top row
   // belongs to the chrome band when menus OR status exist (Funky's first_y
   // = 2 condition, $update_everything's own computation — layout_windows'
   // menus-only check is an inconsistency this unifies), the bottom rows to
@@ -1787,11 +1791,11 @@ std::vector<window_button> WindowManager::title_bar_buttons_for(
 
 bool WindowManager::handle_title_bar_button_click(const term::MouseEvent& mouse,
                                                   Window& window) {
-  // The C6 hit-test (Funky's handle_windows title-row branch): glyphs run
-  // right-aligned from the band's last column with a separator column
-  // between them (Funky's icons joined with " " — no trailing separator);
-  // a glyph-cell hit runs the action (button hits do NOT change focus —
-  // Funky parity), a miss focuses the window like any other title-row
+  // The title-bar button hit-test (Funky's handle_windows title-row branch):
+  // glyphs run right-aligned from the band's last column with a separator
+  // column between them (Funky's icons joined with " " — no trailing
+  // separator); a glyph-cell hit runs the action (button hits do NOT change
+  // focus — Funky parity), a miss focuses the window like any other title-row
   // press. CLOSE closes directly (flagged deviation — see the header
   // comment); shrink/enlarge call the pinned WM operations.
   const std::vector<window_button> buttons = title_bar_buttons_for(window);
@@ -1820,7 +1824,7 @@ bool WindowManager::handle_title_bar_button_click(const term::MouseEvent& mouse,
 
 void WindowManager::paint_window(Window& window) const {
   // The title bar is the window's top row and ALWAYS present — even
-  // minimized (R3: a minimized window shrinks to its title line; Funky's
+  // minimized (a minimized window shrinks to its title line; Funky's
   // layout keeps the title row for every window). Content starts at y+1
   // ("skip title bar", window_manager.fky:600-680).
   const uint32_t title_bar_colour = focused == &window
@@ -1829,7 +1833,7 @@ void WindowManager::paint_window(Window& window) const {
 
   // Clear the whole band first so a short title does not leave stale cells
   // from an earlier, longer one (the +2 scrollbar columns of Funky's clear
-  // are absent here — v1 has no scrollbars; C7 adds them).
+  // are absent here — v1 has no scrollbars; the scrollbar work adds them).
   terminal.set_fg_color(term::BLACK);
   terminal.set_bg_color(title_bar_colour);
   terminal.clear_text_attributes();  // NORMAL attributes (Funky parity)
@@ -1840,13 +1844,13 @@ void WindowManager::paint_window(Window& window) const {
   // icons over).
   terminal.draw_text(window.x, window.y, window.title);
 
-  // Title-bar buttons (C6 — Funky's do_show_mouse_ui): right-aligned on
+  // Title-bar buttons (Funky's do_show_mouse_ui): right-aligned on
   // the title row when mouse reporting is enabled, glyphs at a 2-column
   // stride (glyph + separator; the band was cleared above, so the
   // separators stay blank). Narrow ASCII glyphs per the flagged deviation
   // in window.hpp — one cell each, paint and click geometry agree. Funky's
-  // +2 scrollbar reservation stays deferred with C7 (v1 has no scrollbars,
-  // so the last glyph sits at the band's final column).
+  // +2 scrollbar reservation stays deferred with the scrollbar work (v1 has no
+  // scrollbars, so the last glyph sits at the band's final column).
   if (terminal.mouse_reporting != term::mouse_reporting_mode::DISABLED) {
     const std::vector<window_button> buttons = title_bar_buttons_for(window);
     const int last_glyph_column = window.x + window.width - 1;
@@ -1860,8 +1864,8 @@ void WindowManager::paint_window(Window& window) const {
   }
 
   // The content band is NOT touched here: it was cleared at creation (clean
-  // slate), and from C8 on the window's widget paints it. A minimized
-  // window's layout collapses its band to the title line (R3, C3b's
+  // slate); once the widget work lands, the window's widget repaints it. A
+  // minimized window's layout collapses its band to the title line and the
   // accounting) and the freed rows flow to siblings — but the collapsed
   // band's cells are simply left as they are: clearing them would erase
   // widget content the moment a window shrinks.

@@ -196,7 +196,7 @@ bool is_combining_code_point(char32_t code_point) {
 // NOT part of the public API: applications use extract_keys() directly or
 // register the create_key_events() io handler (key_scan.hpp). There is no
 // state across feed() calls by design (Funky keys.fky extract_keys parity;
-// Michael's ruling 2026-12-19 — scanner state caused the ESCAPE-detection
+// Settled 2026-12-19 — scanner state caused the ESCAPE-detection
 // failures); backspace_character is configuration, not parse state.
 class KeyScanner {
  public:

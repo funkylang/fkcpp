@@ -1,12 +1,12 @@
 // Interactive test editor built on fkcpp's Terminal + EditWindow widgets.
 //
-// Usage pattern per design doc §12.2/§13 (fkcpp-terminal-design.md): the
+// Usage pattern per the exit protocol: the
 // application owns io and NEVER leaves the event loop — exit is REQUESTED via
 // io.exit(), and get_events() terminates the process once all queued content
 // has drained and the terminal has been finalized through the resource
 // registry. Key handling registers the library-exported complete handler
 // (create_key_events) on the input fd — the app stays in CONTROL, the
-// parsing WORK stays library-side (design doc §12 ruling 7 as refined
+// parsing WORK stays library-side (as refined
 // 2026-12-19; Funky parity: events.fky create_terminal_events).
 //
 // Key bindings (handled inside WordWrapEditor via handle_key):
@@ -32,7 +32,7 @@ int main() {
   // Create IoObject instance (convention: named "io") — the app owns io.
   io::IoObject io;
 
-  // Terminal: pure state until initialize (design doc §12). initialize
+  // Terminal: pure state until initialize. initialize
   // queries the size, enters raw mode, writes the setup escapes via direct
   // io, and registers itself with io as a resource (transient reference —
   // never stored). Throws on any failure.
@@ -54,7 +54,7 @@ int main() {
   term::EditWindow editor(&terminal, terminal.height, terminal.height - 1,
                           term::EditWindow::GrowDirection::DOWN);
 
-  // Content emission is the APP's job (design doc §12): update() returns the
+  // Content emission is the APP's job: update() returns the
   // diff string — empty when nothing changed — and the app writes it through
   // its own io-object (queued, never direct).
   auto flush = [&]() {
@@ -69,7 +69,7 @@ int main() {
   editor.focus();
   flush();
 
-  // The event loop is NEVER left (design doc §13): exit is requested through
+  // The event loop is NEVER left: exit is requested through
   // io, and get_events() terminates the process from inside once the queues
   // drained and the terminal finalized as a resource.
   for (;;) {
@@ -84,7 +84,7 @@ int main() {
             if (key_event->code == term::KC::ESCAPE ||
                 key_event->code == term::KC::CTRL_Q) {
               // Exit sequence: hide the cursor and emit it, queue the summary
-              // through io (drained BEFORE finalization — design doc §13.2),
+              // through io (drained BEFORE finalization),
               // then request exit. The loop keeps pumping; termination happens
               // inside a later get_events().
               editor.blur();

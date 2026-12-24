@@ -1,5 +1,5 @@
 //
-//  Tests for fkcpp::wm — window core (concept doc fkcpp-wm C1a').
+//  Tests for fkcpp::wm — window core.
 //  WindowManager owns Windows with stamped identity, cycles focus, and
 //  paints focus-tinted title bars into the Terminal's Canvas; update()
 //  returns the pure diff string. No io, no PTY needed — cell-level
@@ -9,17 +9,17 @@
 #include <fkcpp/wm/window.hpp>
 #include <fkcpp/wm/window_manager.hpp>
 
-#include <fkcpp/keys.hpp>  // KeyEvent / MouseEvent / KC (C2 routing tests)
+#include <fkcpp/keys.hpp>  // KeyEvent / MouseEvent / KC (routing tests)
 #include <fkcpp/terminal.hpp>
-#include <fkcpp/wm/band_layout.hpp>  // C3b distribution ground truth
-#include <fkcpp/wm/pane_tree.hpp>    // C3a pane-tree structure tests
+#include <fkcpp/wm/band_layout.hpp>  // band-layout distribution ground truth
+#include <fkcpp/wm/pane_tree.hpp>    // pane-tree structure tests
 
 #include <algorithm>  // std::min / std::max (distribution invariant sweep)
 #include <cstdint>
 #include <iostream>
 #include <stdexcept>  // std::invalid_argument (ownership-guard checks)
 #include <string>
-#include <variant>  // std::get (radio group readback in C5c tests)
+#include <variant>  // std::get (radio group readback in the dialog tests)
 #include <vector>
 
 namespace {
@@ -149,7 +149,7 @@ void test_band_geometry() {
   fkcpp::wm::WindowManager wm(terminal);
 
   // A single window fills the root leaf — the degenerate tree IS Funky's
-  // flat stack (concept §C.5), so the geometry matches C1a' exactly.
+  // flat stack, so the geometry matches exactly.
   fkcpp::wm::Window &window = wm.create_window("Geo");
   check(window.x == 0 && window.y == 0 && window.width == 24 &&
             window.height == 8,
@@ -159,7 +159,7 @@ void test_band_geometry() {
         " (unset stays unset)");
 
   // Two windows stack as bands: titles take two of ten rows, the rest
-  // distributes evenly — no more full-screen overlap (C3c).
+  // distributes evenly — no more full-screen overlap.
   fkcpp::term::Terminal stacked_terminal;
   stacked_terminal.resize(20, 10);
   fkcpp::wm::WindowManager stacked(stacked_terminal);
@@ -221,7 +221,7 @@ void test_focus_tint_switching() {
   terminal.resize(20, 5);
   fkcpp::wm::WindowManager wm(terminal);
 
-  // Two stacked bands (C3c): three content rows over two titles leave
+  // Two stacked bands: three content rows over two titles leave
   // shares 1+2, so "First" owns rows 0-1 and "Second" (created last,
   // focused) rows 2-4 — the geometry is disjoint, nothing paints over.
   fkcpp::wm::Window &first = wm.create_window("First");
@@ -259,7 +259,7 @@ void test_minimized_shows_title_bar_only() {
   check(terminal.get_cell(0, 2).character == U'c',
         "app content lives in the window's band");
 
-  // Minimize (R3): the layout collapses a minimized NON-focused band to
+  // Minimize: the layout collapses a minimized NON-focused band to
   // its title line and flows the freed rows to siblings — but only when
   // the change is armed. Direct field writes do not arm a relayout (the
   // shrink/enlarge WM operations that will, are a later step), so this
@@ -277,7 +277,7 @@ void test_minimized_shows_title_bar_only() {
   check(wm.update().empty(),
         "a second minimized pass emits nothing (diff model)");
 
-  // The collapse itself is C3b's accounting, verified directly in
+  // The collapse itself is the layout accounting, verified directly in
   // test_layout_leaf_bands (title-line collapse + sibling absorption).
 }
 
@@ -292,7 +292,7 @@ void test_shrink_enlarge() {
   check(first.height == 5 && second.y == 5 && second.height == 5,
         "the baseline stack: two even bands");
 
-  // shrink minimizes an UNFOCUSED window (R3): the band collapses to its
+  // shrink minimizes an UNFOCUSED window: the band collapses to its
   // title line and the freed rows flow to its sibling — eagerly, without
   // an update() call.
   wm.shrink(first);
@@ -377,7 +377,7 @@ void test_closed_window_stops_being_painted() {
         "the window's title bar is on the canvas");
 
   // Close it and create a replacement: the closed window is scrubbed from
-  // the root leaf's band stack (C3c) and the new one re-lays-out over the
+  // the root leaf's band stack and the new one re-lays-out over the
   // freed rows — with a single band left, it fills the whole canvas again.
   wm.close_window(*wm.focused_window());
   fkcpp::wm::Window &replacement = wm.create_window("New");
@@ -389,7 +389,7 @@ void test_closed_window_stops_being_painted() {
 }
 
 // ---------------------------------------------------------------------------
-// C2 — scrolling, scroll-follow and event routing
+// Scrolling, scroll-follow and event routing
 // ---------------------------------------------------------------------------
 
 // Feed one navigation key through the WM's routing; returns consumed-or-not.
@@ -643,7 +643,7 @@ void test_click_to_focus() {
   fkcpp::wm::Window &first = wm.create_window("First");
   fkcpp::wm::Window &second = wm.create_window("Second");
 
-  // Real pane geometry (C3c): the two bands stack — "First" owns rows
+  // Real pane geometry: the two bands stack — "First" owns rows
   // 0-4 (title + four content rows), "Second" rows 5-9. The hit-test
   // below reads exactly these rectangles; no hand-assigned geometry.
   check(
@@ -686,7 +686,7 @@ void test_click_to_focus() {
 }
 
 // ---------------------------------------------------------------------------
-// C3a — the pane tree: structure and rectangle maths (concept §C.5)
+// The pane tree: structure and rectangle maths
 // ---------------------------------------------------------------------------
 
 void test_pane_tree_split_geometry() {
@@ -708,7 +708,7 @@ void test_pane_tree_split_geometry() {
   // them across both halves on its next layout pass). Seeded here, before
   // any split, so the check needs no extra handles. Sentinel value: the
   // tree never dereferences bands — only the WM touches them, and emptiness
-  // is all C3a asserts.
+  // is all the structure tests assert.
   std::vector<fkcpp::wm::Window *> sentinel_band{nullptr};
   root.window_bands = sentinel_band;
 
@@ -894,7 +894,7 @@ void test_pane_tree_close() {
 }
 
 // ---------------------------------------------------------------------------
-// C3b — band layout: the Bresenham height distribution, pinned against
+// Band layout: the Bresenham height distribution, pinned against
 // Funky's OWN test outputs (fkyrun test_suite/bresenham_delta.fky, run
 // 2026-12-21) — the distribution is a transcription, so the reference's
 // numbers are the spec.
@@ -959,8 +959,8 @@ void test_distribute_heights_ground_truth() {
 }
 
 // ---------------------------------------------------------------------------
-// C3b — band layout inside a leaf pane: Funky's $layout_variable_sized_
-// windows accounting (titles first, even distribution over the rest, R3
+// Band layout inside a leaf pane: Funky's $layout_variable_sized_
+// windows accounting (titles first, even distribution over the rest —
 // minimize collapsing non-focused bands to their title line).
 // ---------------------------------------------------------------------------
 
@@ -979,10 +979,10 @@ void test_layout_leaf_bands() {
   using fkcpp::wm::PaneRect;
 
   // Each phase mints its bands through a FRESH throwaway manager: since
-  // C3c, create_window joins the root leaf and relayouts eagerly, so a
-  // shared manager would stomp earlier phases' geometry with every later
-  // window creation (the direct layout_leaf_bands calls below own their
-  // bands exclusively — nothing else may rewrite them).
+  // With the pane tree, create_window joins the root leaf and relayouts
+  // eagerly, so a shared manager would stomp earlier phases' geometry with
+  // every later window creation (the direct layout_leaf_bands calls below own
+  // their bands exclusively — nothing else may rewrite them).
 
   fkcpp::term::Terminal terminal;
   terminal.resize(20, 10);
@@ -1016,7 +1016,7 @@ void test_layout_leaf_bands() {
   check(three[0]->y == 0 && three[1]->y == 4 && three[2]->y == 7,
         "the y-walk stacks bands contiguously from the leaf origin");
 
-  // R3: a minimized NON-focused band keeps only its title line; the freed
+  // A minimized NON-focused band keeps only its title line; the freed
   // rows go to its sibling.
   three[0]->size_state = fkcpp::wm::window_size_state::MINIMIZED;
   fkcpp::wm::layout_leaf_bands(PaneRect{0, 0, 20, 11}, three, nullptr);
@@ -1118,7 +1118,7 @@ void test_maximized_band_layout() {
   }
 
   // Degenerate: titles alone exceed the leaf — the maximizer floors at its
-  // title line (R3 identity floor); no band goes below one row. The stack
+  // title line (identity floor); no band goes below one row. The stack
   // overflows the pane exactly as Funky's does.
   {
     fkcpp::term::Terminal terminal;
@@ -1135,7 +1135,7 @@ void test_maximized_band_layout() {
 }
 
 // ---------------------------------------------------------------------------
-// C3d — the WM-routed pane operations: split/place, resize both halves,
+// The WM-routed pane operations: split/place, resize both halves,
 // close WITHOUT losing windows (reabsorption), permanent root, stale guards.
 // ---------------------------------------------------------------------------
 void test_pane_operations() {
@@ -1272,7 +1272,7 @@ void test_pane_operations() {
 }
 
 // ---------------------------------------------------------------------------
-// C4a — the R6 chrome bands: message line (bottom) + status (top row).
+// The chrome bands: message line (bottom) + status (top row).
 // Geometry insets, painting, stacking, id semantics, deterministic expiry.
 // ---------------------------------------------------------------------------
 void test_message_line_and_status() {
@@ -1363,7 +1363,8 @@ void test_message_line_and_status() {
   // Rows keep their cells from the LAST painted pass: the 'o' here is
   // msg1's text, painted at the band's bottom by an earlier update — the
   // WM never clears rows that left a band (Funky draws what exists). From
-  // C8 the widget overwrites its band; v1 windows own empty canvas.
+  // once widgets exist the widget overwrites its band; v1 windows own empty
+  // canvas.
   check(terminal.get_cell(0, 9).character == U'o',
         "rows freed by expiry keep their cells until something paints them");
 
@@ -1389,7 +1390,7 @@ void test_message_line_and_status() {
 }
 
 // ---------------------------------------------------------------------------
-// C4b — the menu bar: shortcut assignment (create_menu transcription),
+// The menu bar: shortcut assignment (create_menu transcription),
 // top-band painting, popup geometry, keyboard activation, removal.
 // ---------------------------------------------------------------------------
 void test_menu_bar() {
@@ -1576,7 +1577,7 @@ void test_menu_bar() {
 }
 
 // ---------------------------------------------------------------------------
-// C5a — colour schemes (TEDI's model): the three predefined sets with exact
+// Colour schemes (TEDI's model): the three predefined sets with exact
 // values, selection, wrap-around cycling, user-defined additions, the
 // out-of-range guard.
 // ---------------------------------------------------------------------------
@@ -1650,7 +1651,7 @@ void test_colour_schemes() {
 }
 
 // ---------------------------------------------------------------------------
-// C5b — the modal dialog: Funky's single-slot dialog_of, centred
+// The modal dialog: Funky's single-slot dialog_of, centred
 // content+6 × content+4 box painted from the current colour scheme, modal
 // input grab, ESC close.
 // ---------------------------------------------------------------------------
@@ -1675,12 +1676,12 @@ void test_modal_dialog() {
   check(terminal.get_cell(5, 2).character == U'┏' &&
             terminal.get_cell(13, 7).character == U'┛',
         "the box centres with Funky's layout_dialog arithmetic");
-  // All four corners, heavy weights (the light-└ defect Michael caught was
-  // a bottom-left mismatch — corner-only-pairs checks missed it):
+  // All four corners, heavy weights (the light-└ defect caught on a real screen
+  // was a bottom-left mismatch — corner-only-pairs checks missed it):
   check(terminal.get_cell(13, 2).character == U'┓' &&
             terminal.get_cell(5, 7).character == U'┗',
         "the top-right and bottom-left corners carry the heavy weight too");
-  // The vertical-edge regression pin (Michael's screen caught the defect:
+  // The vertical-edge regression pin (a real-screen review caught the defect:
   // draw_text paints a repeated-┃ string SIDEWAYS, so the old code left a
   // ┃┃┃┃┃ run on the first inner row and bare sides below): mid-height
   // cells on BOTH sides carry the border, and the interior stays clean.
@@ -1723,7 +1724,7 @@ void test_modal_dialog() {
   check(wm.handle_event(click), "clicks are consumed under the dialog");
   check(wm.focused_window() == &window, "focus did not move");
 
-  // ESC closes (§6.8's ruling); after it, navigation works again.
+  // ESC closes (settled ruling); after it, navigation works again.
   check(wm.handle_event(fkcpp::term::KeyEvent(term::KC::ESCAPE)),
         "ESC with the dialog open is consumed");
   check(!wm.dialog_open(), "ESC closed the dialog");
@@ -1731,7 +1732,7 @@ void test_modal_dialog() {
   check(window.first_visible_row == 4,
         "navigation resumes once the dialog is gone");
 
-  // Michael's queue rule: an open while one displays QUEUES instead of
+  // The queue rule: an open while one displays QUEUES instead of
   // replacing — the displayed dialog stays the first, closing displays the
   // waiter. Both boxes ({"a"} / {"b"}): longest 1 → 7 wide, 5 tall, x=6,
   // y=2; title "First" (5 chars) centres at column 7, "Second" (6) at 6;
@@ -1806,7 +1807,7 @@ void test_modal_dialog() {
 }
 
 // ---------------------------------------------------------------------------
-// C5c-1 — the first interactive widgets: radio-choice groups (Funky's
+// The first interactive widgets: radio-choice groups (Funky's
 // radio_button model). Options are individually focusable; TAB /
 // SHIFT_TABULATOR cycle the focus wrapping at both ends; SPACE selects the
 // focused option with an immediate write (Funky's field write); the
@@ -1941,7 +1942,7 @@ void test_dialog_radio_widgets() {
         "TAB and SPACE are inert on an option-less dialog");
   wm.close_dialog();
 
-  // Departure restoration (C5c-2): a closed dialog's cells clear back to
+  // Departure restoration: a closed dialog's cells clear back to
   // the canvas defaults — no residue over the bands beneath. The "Plain"
   // box (longest "just text" = 9 → 15 wide, 5 tall) sits at x=7, y=4; its
   // content row 6 carried 'j' while open.
@@ -1956,7 +1957,7 @@ void test_dialog_radio_widgets() {
 }
 
 // ---------------------------------------------------------------------------
-// C5c-2 — dialog mouse routing (Funky's handle_mouse_click dialog branch):
+// Dialog mouse routing (Funky's handle_mouse_click dialog branch):
 // a press on an option row focuses AND selects it (the click IS the SPACE
 // handler); text rows, labels, box chrome, outside-box clicks and releases
 // do nothing — every mouse event stays consumed by the modal grab.
@@ -2062,7 +2063,7 @@ void test_dialog_mouse_clicks() {
 }
 
 // ---------------------------------------------------------------------------
-// C5c-2 — menu mouse routing (Funky's handle_mouse_click menu branch):
+// Menu mouse routing (Funky's handle_mouse_click menu branch):
 // bar-row title clicks open/toggle/switch popups (gaps consume), item-row
 // clicks close + fire, inside-but-off-item consumes with the popup open,
 // outside-popup clicks close AND fall through to the window hit-test,
@@ -2088,7 +2089,7 @@ void test_menu_mouse_clicks() {
   fkcpp::wm::Window &first = wm.create_window("First");
   fkcpp::wm::Window &second = wm.create_window("Second");
 
-  // Real geometry (C3c bands, no hand-assigned values): "File" sits at
+  // Real geometry (band-stack layout, no hand-assigned values): "File" sits at
   // bar column 0, "Edit" after its width + the separating blank (5). The
   // File popup spans columns 0-8 (widest label "Alpha" + 4), rows 1-4,
   // with Alpha on row 2 and Beta on row 3; the Edit popup starts at
@@ -2184,7 +2185,7 @@ void test_menu_mouse_clicks() {
 }
 
 // ---------------------------------------------------------------------------
-// C6 — title-bar buttons (Funky's SHRINK/ENLARGE/CLOSE): painted right-
+// Title-bar buttons (Funky's SHRINK/ENLARGE/CLOSE): painted right-
 // aligned on the title row only with mouse reporting enabled (do_show_mouse_ui
 // parity), the set derived from the size state, clicks run the actions
 // without changing focus, a title-row miss focuses, CLOSE closes directly.
@@ -2264,7 +2265,8 @@ void test_title_bar_buttons() {
   wm.handle_event(press);
   check(wm.focused_window() == &first, "a title-row miss focuses the window");
 
-  // A content press still focuses (the pre-C6 behaviour with reporting on).
+  // A content press still focuses (the behaviour with reporting on, before the
+  // button routing).
   press.x = 6;  // column 5
   press.y = 8;  // row 7 → Second's band
   wm.handle_event(press);
@@ -2290,7 +2292,7 @@ void test_title_bar_buttons() {
 }
 
 // ---------------------------------------------------------------------------
-// C6 follow-up — window closure: the dying band clears (no title residue
+// Window closure: the dying band clears (no title residue
 // when nothing covers it) and the app's on_close notification fires after
 // the erase, once pointers dangle by design.
 // ---------------------------------------------------------------------------
@@ -2327,7 +2329,7 @@ void test_window_close_notification() {
 }
 
 // ---------------------------------------------------------------------------
-// C5c-3 — push buttons in dialog content (Funky's push_button): the centred
+// Push buttons in dialog content (Funky's push_button): the centred
 // " label " row, focusable widgets inside the TAB cycle, activation by
 // SPACE/ENTER/shortcut closing the dialog and firing the callback (close
 // BEFORE the callback — the menu path's rule).

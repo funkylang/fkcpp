@@ -1,7 +1,7 @@
 //
 //  Tests for fkcpp::term rendering and input decoding — text attributes
 //  (Cell state, Canvas drawing-state API, Terminal::update() toggle-pair
-//  SGR emission; design doc fkcpp-wm §B.1) and mouse decoding (§B.2: the
+//  SGR emission) and mouse decoding (the
 //  mixed chunk parser + the handler's wheel promotion). update() and the
 //  parsers are PURE (no io, no PTY): a resized Terminal with drawn cells, or
 //  recorded wire bytes, are the whole fixtures; hardware tracking resumes

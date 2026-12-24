@@ -1,5 +1,5 @@
 //
-//  Tests for the io exit protocol (design doc section 13, step 1.3):
+//  Tests for the io exit protocol:
 //  attempt_exit inside get_events(). The child modes TERMINATE THE PROCESS
 //  from inside get_events() (::exit via attempt_exit), so every scenario is
 //  subprocess-isolated: this binary re-executes itself (via /proc/self/exe)
@@ -50,7 +50,7 @@ void check(bool condition, const char *what) {
 // ---------------------------------------------------------------------------
 
 // A resource whose finalize() writes a marker DIRECTLY to stdout via posix —
-// the shape of Terminal's teardown escapes (design doc section 13.2).
+// the shape of Terminal's teardown escapes.
 class direct_write_resource : public fkcpp::io::resource {
  public:
   std::string marker;
