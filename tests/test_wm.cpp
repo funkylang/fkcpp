@@ -2665,6 +2665,110 @@ void test_scrollbar_painting() {
   wm.close_window(mini);
 }
 
+// ---------------------------------------------------------------------------
+void test_scrollbar_click_to_scroll() {
+  // Click-to-scroll on the bars (Funky's handle_windows cond arms,
+  // window_manager.fky:2352-2434): a press on a bar's strip jumps the
+  // scroll proportionally — plain windows set first_visible, cursor
+  // windows move the CURSOR. Wire coordinates are 1-based; the handler
+  // converts once (the title-button test's pattern). Expectations are
+  // hand-computed from Funky's verbatim formulas:
+  //   offset = round(rel * (extent - track) / (track - 1)) + 1
+  //   cursor = round(rel * extent / (track - 1)) + 1
+  fkcpp::term::Terminal terminal;
+  terminal.resize(40, 12);
+  fkcpp::wm::WindowManager wm(terminal);
+
+  // Vertical bar only: 50-row content, 30 columns fit → track = the
+  // strip's 11 rows (window.height - 1, no horizontal bar).
+  fkcpp::wm::Window &vertical = wm.create_window("vertical");
+  vertical.content_width = 30;
+  vertical.content_height = 50;
+  wm.update();  // arms the bar
+  check(vertical.needs_a_vertical_scrollbar &&
+            !vertical.needs_a_horizontal_scrollbar,
+        "the scenario arms the vertical bar only");
+
+  // Top of the track (canvas row 1 → wire y 2, strip column 38 → wire x
+  // 39): rel 0 → fvr = round(0*39/10)+1 = 1.
+  fkcpp::term::MouseEvent top_click;
+  top_click.x = 39;
+  top_click.y = 2;
+  check(wm.handle_event(top_click), "a bar-strip press is consumed");
+  check(vertical.first_visible_row == 1, "the track top scrolls to row 1");
+
+  // Mid track (canvas row 6 → rel 5): round(5*39/10)+1 = round(19.5)+1
+  // = 21 (C round — away from zero, the runtime's semantics).
+  fkcpp::term::MouseEvent mid_click;
+  mid_click.x = 39;
+  mid_click.y = 7;
+  wm.handle_event(mid_click);
+  check(vertical.first_visible_row == 21,
+        "the track middle jumps proportionally (round-half-up)");
+
+  // Bottom of the track (canvas row 11 → rel 10): round(10*39/10)+1 = 40
+  // = the last full band position (50-11+1).
+  fkcpp::term::MouseEvent bottom_click;
+  bottom_click.x = 39;  // canvas column 38 — the strip's first column
+  bottom_click.y = 12;
+  wm.handle_event(bottom_click);
+  check(vertical.first_visible_row == 40,
+        "the track bottom reaches the last full band position");
+
+  // A press off the strip (content area) focuses without scrolling.
+  vertical.first_visible_row = 5;
+  fkcpp::term::MouseEvent content_click;
+  content_click.x = 6;
+  content_click.y = 6;
+  check(wm.handle_event(content_click), "a content press is consumed");
+  check(vertical.first_visible_row == 5, "off-strip presses do not scroll");
+  wm.close_window(vertical);
+
+  // Horizontal bar only: 60-column content, 10-row band → track = the
+  // window width (40; no vertical bar). The strip EXCLUDES the last two
+  // columns unconditionally (Funky's quirk): column 37 (rel 37) reaches
+  // round(37*20/39)+1 = 20, while the painted-but-dead corner columns
+  // 38-39 leave the offset untouched.
+  fkcpp::wm::Window &horizontal = wm.create_window("horizontal");
+  horizontal.content_width = 60;
+  horizontal.content_height = 10;
+  wm.update();
+  check(horizontal.needs_a_horizontal_scrollbar &&
+            !horizontal.needs_a_vertical_scrollbar,
+        "the scenario arms the horizontal bar only");
+
+  fkcpp::term::MouseEvent h_click;
+  h_click.x = 38;  // canvas column 37 → rel 37
+  h_click.y = 12;  // canvas row 11 = the bar's row
+  wm.handle_event(h_click);
+  check(horizontal.first_visible_column == 20,
+        "the horizontal track jumps proportionally");
+
+  fkcpp::term::MouseEvent corner_click;
+  corner_click.x = 39;  // canvas column 38 — Funky's dead corner
+  corner_click.y = 12;
+  wm.handle_event(corner_click);
+  check(horizontal.first_visible_column == 20,
+        "Funky quirk kept: the excluded corner columns do not scroll");
+  wm.close_window(horizontal);
+
+  // Cursor-bearing window: the click moves the CURSOR, not the offset —
+  // canvas row 6 (rel 5) → cursor_row = round(5*50/10)+1 = 26.
+  fkcpp::wm::Window &cursored = wm.create_window("cursored");
+  cursored.content_width = 30;
+  cursored.content_height = 50;
+  cursored.cursor_row = 1;
+  cursored.cursor_column = 1;
+  wm.update();
+  fkcpp::term::MouseEvent cursor_click;
+  cursor_click.x = 39;
+  cursor_click.y = 7;
+  wm.handle_event(cursor_click);
+  check(cursored.cursor_row == 26 && cursored.first_visible_row == 1,
+        "a cursor window moves the cursor, the band stays");
+  wm.close_window(cursored);
+}
+
 }  // namespace
 
 int main() {
@@ -2702,6 +2806,7 @@ int main() {
   test_dialog_push_buttons();
   test_scrollbar_necessity();
   test_scrollbar_painting();
+  test_scrollbar_click_to_scroll();
 
   if (failures == 0) {
     std::cout << "\nall wm window-core tests passed\n";

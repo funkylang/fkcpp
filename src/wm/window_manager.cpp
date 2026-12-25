@@ -1384,13 +1384,15 @@ bool WindowManager::handle_event(const io::event& event) {
         // The title-row routing (Funky's handle_windows title-row branch): a
         // press on the title row routes to the button hit-test when mouse
         // reporting is enabled — the same gate as the paint, so what is seen is
-        // what is clickable. Content presses focus as before (scrollbar drags
-        // stay deferred with the scrollbar work).
+        // what is clickable. Content presses focus, then the scrollbar
+        // cond runs (Funky's order: focus_window ahead of the arms — a bar
+        // hit scrolls the focused window; a miss stays plain focus business).
         if (row == candidate.y &&
             terminal.mouse_reporting != term::mouse_reporting_mode::DISABLED) {
           return handle_title_bar_button_click(*mouse, candidate);
         }
         focus_window(candidate);
+        handle_scrollbar_click(*mouse, candidate);
         return true;
       }
     }
@@ -2077,6 +2079,83 @@ bool WindowManager::handle_title_bar_button_click(const term::MouseEvent& mouse,
   }
   focus_window(window);  // title-row press off every button: focus (parity)
   return true;
+}
+
+bool WindowManager::handle_scrollbar_click(const term::MouseEvent& mouse,
+                                           Window& window) {
+  // Funky's handle_windows scrollbar cond (window_manager.fky:2352-2434),
+  // transcribed arm for arm. Coordinates arrive 1-based from the wire and
+  // convert to canvas space once here — the title-button test's pattern.
+  const int column = mouse.x - 1;
+  const int row = mouse.y - 1;
+
+  // The vertical arm: the strip is the window's last two columns (where
+  // C7b paints the bar), the rows run from the content top through the
+  // band — Funky's literal bounds, equivalent under the caller's rect
+  // test. The proportional maps are Funky's verbatim: cursor windows
+  // place the cursor at relative_y*extent/(track-1); plain windows set
+  // the offset to relative_y*(extent-track)/(track-1) — the scrollable
+  // range over the track. Round-to-nearest (C round, away from zero —
+  // the runtime's real/round) then +1 for Funky's 1-based offsets.
+  if (window.needs_a_vertical_scrollbar &&
+      column >= window.x + window.width - 2 &&
+      column < window.x + window.width && row >= window.y + 1 &&
+      row < window.y + 1 + window.height) {
+    const int relative_y = row - (window.y + 1);
+    // Funky's scrollbar_height: the drawn track's row count — the window
+    // height less the title row, and less one more when the horizontal
+    // bar reserves a row.
+    const int scrollbar_height = window.needs_a_horizontal_scrollbar
+                                     ? window.height - 2
+                                     : window.height - 1;
+    if (scrollbar_height > 1) {  // the degenerate-track guard class
+      const double divider = static_cast<double>(scrollbar_height - 1);
+      if (window.cursor_row.has_value()) {
+        window.cursor_row = static_cast<int>(std::round(
+                                relative_y * window.content_height / divider)) +
+                            1;
+      } else {
+        window.first_visible_row =
+            static_cast<int>(std::round(
+                relative_y * (window.content_height - scrollbar_height) /
+                divider)) +
+            1;
+      }
+    }
+    up_to_date = false;
+    return true;
+  }
+
+  // The horizontal arm: the bar's row is the window's bottom row, and
+  // the strip stops two columns short of the right edge — Funky excludes
+  // that corner UNCONDITIONALLY, even when no vertical bar paints there
+  // (quirk kept: a lone horizontal bar's last two cells are painted but
+  // not clickable).
+  if (window.needs_a_horizontal_scrollbar && column >= window.x &&
+      column < window.x + window.width - 2 &&
+      row == window.y + window.height - 1) {
+    const int relative_x = column - window.x;
+    const int scrollbar_width =
+        window.needs_a_vertical_scrollbar ? window.width - 2 : window.width;
+    if (scrollbar_width > 1) {  // the degenerate-track guard class
+      const double divider = static_cast<double>(scrollbar_width - 1);
+      if (window.cursor_column.has_value()) {
+        window.cursor_column =
+            static_cast<int>(
+                std::round(relative_x * window.content_width / divider)) +
+            1;
+      } else {
+        window.first_visible_column =
+            static_cast<int>(std::round(
+                relative_x * (window.content_width - scrollbar_width) /
+                divider)) +
+            1;
+      }
+    }
+    up_to_date = false;
+    return true;
+  }
+  return false;  // neither strip: the press stays plain focus business
 }
 
 void WindowManager::paint_window(Window& window) const {

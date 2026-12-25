@@ -494,6 +494,19 @@ class WindowManager {
   bool handle_title_bar_button_click(const term::MouseEvent& mouse,
                                      Window& window);
 
+  // The scrollbar click-to-scroll (Funky's handle_windows cond arms,
+  // window_manager.fky:2352-2434): a press on a bar's strip jumps the
+  // scroll position proportionally to where on the track it landed — no
+  // dragging in Funky either (single-press arms; the knob indicates).
+  // Cursor-bearing windows move the CURSOR to the clicked proportion
+  // instead (Funky's sub-branch); cursor-less windows set the offset.
+  // Both formulas round-to-nearest then +1 (Funky's 1-based offsets).
+  // Degenerate tracks (divider <= 0) leave the state untouched — Funky
+  // errors on its divide-by-zero there; the C7b guard class. Returns
+  // whether a bar's strip took the press (the caller's focus stands
+  // either way — Funky focuses before the cond).
+  bool handle_scrollbar_click(const term::MouseEvent& mouse, Window& window);
+
   // The ten move operations (Funky window_manager.fky:1240-1545, one
   // function per key). Every mutation clears up_to_date so the next
   // update() re-runs scroll-follow. Cursor-bearing windows move the
