@@ -52,7 +52,8 @@ build/include/fkcpp/io/%.h: include/fkcpp/io/%.h.template | build
 	./generate_type_id.sh $< $@ $*
 GENERATED_TYPE_IDS = $(patsubst include/fkcpp/io/%.h.template,build/include/fkcpp/io/%.h,$(TYPE_ID_TEMPLATES))
 
-.PHONY: type_ids
+.PHONY: all type_ids
+all: libfkcpp-io libfkcpp-term libfkcpp-wm libfkcpp-lsp
 type_ids: $(GENERATED_TYPE_IDS)
 
 IO_SRC = \
@@ -84,26 +85,17 @@ WM_OBJ = $(patsubst src/%.cpp,build/%.o,$(WM_SRC))
 LSP_OBJ = $(patsubst src/%.cpp,build/%.o,$(LSP_SRC))
 
 
-.PHONY: all
-all: libfkcpp-io libfkcpp-term libfkcpp-wm libfkcpp-lsp
-
-.PHONY: libfkcpp-io
+.PHONY: libfkcpp-io libfkcpp-term libfkcpp-wm libfkcpp-lsp
 libfkcpp-io: build/libfkcpp-io.so
-
-.PHONY: libfkcpp-term
 libfkcpp-term: build/libfkcpp-term.so
-
-.PHONY: libfkcpp-wm
 libfkcpp-wm: build/libfkcpp-wm.so
-
-.PHONY: libfkcpp-lsp
 libfkcpp-lsp: build/libfkcpp-lsp.so
 
 build/%.o: src/%.cpp | build $(GENERATED_TYPE_IDS)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 build:
-	mkdir -p build build/wm
+	mkdir -p build build/wm build/lsp
 
 build/libfkcpp-io.so: $(IO_OBJ)
 	$(CXX) $(DLL_LINK_OPTIONS) -o $@ $(IO_OBJ) $(LDFLAGS) $(LIBS)
@@ -252,9 +244,12 @@ install: all
 	cp build/libfkcpp-io.so "$(DESTDIR)/usr/local/lib/"
 	cp build/libfkcpp-term.so "$(DESTDIR)/usr/local/lib/"
 	cp build/libfkcpp-wm.so "$(DESTDIR)/usr/local/lib/"
+	cp build/libfkcpp-lsp.so "$(DESTDIR)/usr/local/lib/"
 	cp include/fkcpp/*.hpp "$(DESTDIR)/usr/local/include/fkcpp/"
 	mkdir -p -- "$(DESTDIR)/usr/local/include/fkcpp/wm/"
 	cp include/fkcpp/wm/*.hpp "$(DESTDIR)/usr/local/include/fkcpp/wm/"
+	mkdir -p -- "$(DESTDIR)/usr/local/include/fkcpp/lsp/"
+	cp include/fkcpp/lsp/*.hpp "$(DESTDIR)/usr/local/include/fkcpp/lsp/"
 	@echo '+++ It might be necessary to run ldconfig! +++'
 
 .PHONY: uninstall
