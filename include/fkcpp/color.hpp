@@ -29,6 +29,12 @@ constexpr uint32_t DARK_BLUE = 0x00008B;
 constexpr uint32_t LIGHT_GREY = 0xD3D3D3;
 constexpr uint32_t DARK_GREY = 0xA9A9A9;
 
+// Funky's palette entries the chrome layers share (basic/io/colours.fky):
+// VERY_LIGHT_GREY tints the status band and the slider tracks. Promoted
+// from the WM's private STATUS_BAND_COLOUR when the slider work became its
+// second consumer (the promotion the constant's own comment anticipated).
+constexpr uint32_t VERY_LIGHT_GREY = 0xE0E0E0;
+
 /**
  * @brief Create a color from RGB components
  *

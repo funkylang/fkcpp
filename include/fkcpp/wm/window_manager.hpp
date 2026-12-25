@@ -463,6 +463,15 @@ class WindowManager {
   // right-aligned on the title row, each glyph separated by a blank column.
   void paint_window(Window& window) const;
 
+  // The window's scrollbars (Funky's $draw_scrollbars, window_manager.
+  // fky:745-773): the vertical bar in the 2 reserved columns right of the
+  // content viewport, the horizontal bar in the reserved row below it,
+  // both painted by the slider primitives (transcriptions of Funky's
+  // draw_vertical_slider / draw_horizontal_slider). The corner where both
+  // meet clears WHITE (Funky parity). Minimized windows have no viewport —
+  // paint_window skips them.
+  void paint_window_scrollbars(Window& window) const;
+
   // The button set for a window's current size state (Funky's
   // $update_windows, window_manager.fky:369-385): normal → all three,
   // minimized → enlarge+close, maximized → shrink+close. Derived, never
@@ -539,10 +548,10 @@ class WindowManager {
   static constexpr uint32_t TITLE_BAR_UNFOCUSED_COLOUR = 0x70A0A0;
 
   // Status-band background — Funky parity (basic/io/colours.fky:65,
-  // VERY_LIGHT_GREY '@0xe0e0e0;'). WM-private until a second consumer
-  // appears (the title-bar colours' precedent); promote to term's palette
-  // then.
-  static constexpr uint32_t STATUS_BAND_COLOUR = 0xE0E0E0;
+  // VERY_LIGHT_GREY '@0xe0e0e0;'). The value now lives in term's palette
+  // (the slider tracks share it — the promotion this comment anticipated);
+  // the role name stays for the band's paint sites.
+  static constexpr uint32_t STATUS_BAND_COLOUR = term::VERY_LIGHT_GREY;
 };
 
 }  // namespace fkcpp::wm

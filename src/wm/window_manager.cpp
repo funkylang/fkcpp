@@ -3,6 +3,7 @@
 #include <algorithm>  // std::find_if / std::any_of / std::min / std::max / std::count
 #include <cctype>     // std::tolower (menu shortcut assignment)
 #include <chrono>     // steady_clock — message expiry
+#include <cmath>      // std::round (the slider knob position — Funky's round)
 #include <cstddef>    // std::size_t
 #include <iterator>   // std::next / std::prev / std::distance
 #include <stdexcept>  // std::invalid_argument
@@ -1412,6 +1413,22 @@ bool WindowManager::handle_event(const io::event& event) {
 
 namespace {
 
+// Slider chrome constants (C7b) — Funky keeps them file-level too
+// ($BUTTON_COLOUR and the partial-block lists, window_manager.fky:228,
+// 1130-1131). The knob is BUTTON_COLOUR '@0xb0b0b0;'; the track is
+// term::VERY_LIGHT_GREY (the status band's palette entry — the promotion
+// its own comment anticipated). The glyph tables are indexed by the knob
+// edge's sub-cell remainder (1..7; 0 = cell-aligned, no partial row) —
+// Funky's lists are 1-BASED (ground-truth fkyrun probe: blocks(0) ->
+// INVALID INDEX, blocks(1) -> first element), so C++ access is
+// table[remainder - 1]. Horizontal: left-anchored eighths; vertical:
+// bottom-anchored eighths (the top edge's knob portion reads as the
+// matching bottom-anchored glyph — Funky's pairing, transcribed). One
+// code point each; fkcpp's Canvas places one cell per code point.
+constexpr uint32_t SLIDER_KNOB_COLOUR = 0xB0B0B0;
+constexpr std::u32string_view HORIZONTAL_PARTIAL_BLOCKS = U"▏▎▍▌▋▊▉";
+constexpr std::u32string_view VERTICAL_PARTIAL_BLOCKS = U"▇▆▅▄▃▂▁";
+
 // The content viewport: the band minus what the scrollbars reserve. Funky's
 // move functions and check_contents read content_height_of /
 // content_width_of — the fields $maybe_add_scrollbars stores after its
@@ -1484,6 +1501,159 @@ void compute_scrollbar_needs(Window& window) {
   window.first_visible_row =
       std::min(window.first_visible_row,
                std::max(1, max_y - band_height_of(window) + 1));
+}
+
+// ---------------------------------------------------------------------------
+// Slider primitives (C7b) — Funky's terminal methods draw_vertical_slider /
+// draw_horizontal_slider (window_manager.fky:1133-1232) transcribed. The
+// value space is Funky's: sub-cell eighths, total = the content extent,
+// current = the viewport size, pos = the 1-based scroll offset. Rounding
+// semantics verified against the runtime: `.div.` on non-negative integers
+// truncates (C++ `/` agrees), `round(...).to_integer` is C round() (away
+// from zero) followed by floor — for the non-negative operands here that
+// is plain round-to-nearest. Free functions for now: scrollbars are the WM
+// chrome's consumers; a SliderWidget (C8) promotes them if it needs them
+// (the status colour's second-consumer precedent).
+// ---------------------------------------------------------------------------
+
+// The knob's span in sub-cell units [top, bottom): Funky's top/bottom
+// computation including both edge clamps (t==0 but pos!=1 → 1; t==m but
+// pos-1 != n → m-1 — the knob never rests exactly at an edge while the
+// offset says it is not there). Degenerate inputs (total <= 0, total <=
+// current) have no defined knob — Funky's arithmetic errors on them; fkcpp
+// returns false and the caller skips the bar.
+bool slider_knob_span(int total, int current, int pos, int track_cells,
+                      int& top_out, int& bottom_out) {
+  if (total <= 0 || total <= current) {
+    return false;
+  }
+  const int bar_size = 8 * track_cells;
+  const int slider_size =
+      std::max(8, (8 * track_cells * current) / total);  // Funky's .div.
+  if (total == current) {
+    top_out = 0;
+    bottom_out = slider_size;
+    return true;
+  }
+  const int n = total - current;  // the scrollable range
+  const int m = bar_size - slider_size;
+  int t = static_cast<int>(
+      std::round(static_cast<double>((pos - 1) * m) / n));  // Funky: round
+  if (t == 0 && pos != 1) {
+    t = 1;
+  }
+  if (t == m && pos - 1 != n) {
+    t = m - 1;
+  }
+  top_out = t;
+  bottom_out = t + slider_size;
+  return true;
+}
+
+// One repeated-glyph row across the slider's width (Funky's dup(... to_string
+// width) idiom): the same code point `width` times, drawn at the current
+// colours.
+void draw_glyph_row(term::Terminal& surface, int column, int row,
+                    char32_t glyph, int width) {
+  surface.draw_text(column, row,
+                    std::u32string(static_cast<std::size_t>(width), glyph));
+}
+
+void draw_vertical_slider(term::Terminal& surface, int x, int y, int width,
+                          int height, int total, int current, int pos) {
+  int top = 0;
+  int bottom = 0;
+  if (!slider_knob_span(total, current, pos, height, top, bottom)) {
+    return;  // degenerate extent — Funky errors here, fkcpp draws nothing
+  }
+
+  // The track: empty cells in VERY_LIGHT_GREY (Funky's clear under the
+  // track colour).
+  surface.set_fg_color(SLIDER_KNOB_COLOUR);
+  surface.set_bg_color(term::VERY_LIGHT_GREY);
+  surface.clear_text_attributes();
+  surface.clear_region(x, y, width, height);
+
+  // The knob's top partial row (skipped when cell-aligned — Funky's
+  // top.mod.8 branch): the glyph in KNOB colour on the track, its
+  // bottom-anchored eighths matching the knob portion below the edge.
+  if (top % 8 != 0) {
+    surface.set_fg_color(SLIDER_KNOB_COLOUR);
+    draw_glyph_row(
+        surface, x, y + top / 8,
+        VERTICAL_PARTIAL_BLOCKS[static_cast<std::size_t>(top % 8) - 1], width);
+  }
+
+  // The knob body: empty cells in KNOB colour between the first and last
+  // fully-covered rows (Funky's $draw_middle ceil/floor walk).
+  surface.set_fg_color(SLIDER_KNOB_COLOUR);
+  surface.set_bg_color(SLIDER_KNOB_COLOUR);
+  const int body_top_row = (top + 7) / 8;  // Funky: top+7 .div. 8
+  const int body_bottom_row = bottom / 8;
+  surface.clear_region(x, y + body_top_row, width,
+                       body_bottom_row - body_top_row);
+
+  // The knob's bottom partial row (skipped when cell-aligned): the glyph
+  // in TRACK colour on the knob — the track showing below the edge.
+  if (bottom % 8 != 0) {
+    surface.set_bg_color(SLIDER_KNOB_COLOUR);
+    surface.set_fg_color(term::VERY_LIGHT_GREY);
+    draw_glyph_row(
+        surface, x, y + body_bottom_row,
+        VERTICAL_PARTIAL_BLOCKS[static_cast<std::size_t>(bottom % 8) - 1],
+        width);
+  }
+}
+
+void draw_horizontal_slider(term::Terminal& surface, int x, int y, int width,
+                            int height, int total, int current, int pos) {
+  int left = 0;
+  int right = 0;
+  if (!slider_knob_span(total, current, pos, width, left, right)) {
+    return;
+  }
+
+  // The track (Funky: clear under VERY_LIGHT_GREY).
+  surface.set_fg_color(SLIDER_KNOB_COLOUR);
+  surface.set_bg_color(term::VERY_LIGHT_GREY);
+  surface.clear_text_attributes();
+  surface.clear_region(x, y, width, height);
+
+  // The knob's left partial COLUMN (skipped when cell-aligned): Funky
+  // draws it glyph-by-glyph down the rows (its from_to walk — a vertical
+  // slider's single row has one; a free-standing slider's height wants
+  // all). The glyph is the LEFT-anchored eighth in TRACK colour on the
+  // knob: the track showing left of the edge.
+  if (left % 8 != 0) {
+    surface.set_bg_color(SLIDER_KNOB_COLOUR);
+    surface.set_fg_color(term::VERY_LIGHT_GREY);
+    for (int row = y; row < y + height; ++row) {
+      draw_glyph_row(
+          surface, x + left / 8, row,
+          HORIZONTAL_PARTIAL_BLOCKS[static_cast<std::size_t>(left % 8) - 1], 1);
+    }
+  }
+
+  // The knob body: empty cells in KNOB colour between the columns.
+  surface.set_fg_color(SLIDER_KNOB_COLOUR);
+  surface.set_bg_color(SLIDER_KNOB_COLOUR);
+  const int body_left_column = (left + 7) / 8;
+  const int body_right_column = right / 8;
+  surface.clear_region(x + body_left_column, y,
+                       body_right_column - body_left_column, height);
+
+  // The knob's right partial COLUMN: the glyph in KNOB colour on the
+  // track — the knob showing up to the edge.
+  if (right % 8 != 0) {
+    surface.set_bg_color(term::VERY_LIGHT_GREY);
+    surface.set_fg_color(SLIDER_KNOB_COLOUR);
+    for (int row = y; row < y + height; ++row) {
+      draw_glyph_row(
+          surface, x + body_right_column, row,
+          HORIZONTAL_PARTIAL_BLOCKS[static_cast<std::size_t>(right % 8) - 1],
+          1);
+    }
+  }
 }
 
 }  // namespace
@@ -1919,8 +2089,11 @@ void WindowManager::paint_window(Window& window) const {
                                         : TITLE_BAR_UNFOCUSED_COLOUR;
 
   // Clear the whole band first so a short title does not leave stale cells
-  // from an earlier, longer one (the +2 scrollbar columns of Funky's clear
-  // are absent here — v1 has no scrollbars; the scrollbar work adds them).
+  // from an earlier, longer one. Funky clears width+2 (the +2 covers the
+  // vertical bar's strip when it shows); fkcpp clears exactly the window
+  // geometry — under full-width bands both are identical, and in split
+  // panes Funky's overshoot would eat the neighbour's title cells (flagged
+  // adaptation: same coverage wherever Funky's is reachable).
   terminal.set_fg_color(term::BLACK);
   terminal.set_bg_color(title_bar_colour);
   terminal.clear_text_attributes();  // NORMAL attributes (Funky parity)
@@ -1935,9 +2108,11 @@ void WindowManager::paint_window(Window& window) const {
   // the title row when mouse reporting is enabled, glyphs at a 2-column
   // stride (glyph + separator; the band was cleared above, so the
   // separators stay blank). Narrow ASCII glyphs per the flagged deviation
-  // in window.hpp — one cell each, paint and click geometry agree. Funky's
-  // +2 scrollbar reservation stays deferred with the scrollbar work (v1 has no
-  // scrollbars, so the last glyph sits at the band's final column).
+  // in window.hpp — one cell each, paint and click geometry agree. Funky
+  // right-aligns the icon run at x+viewport_width(+2 with the vertical
+  // bar) — the window's right edge either way, which is what this computes
+  // from the geometry; the bar strip does not shift the buttons (Funky
+  // parity — the title row above the strip stays clear-tinted).
   if (terminal.mouse_reporting != term::mouse_reporting_mode::DISABLED) {
     const std::vector<window_button> buttons = title_bar_buttons_for(window);
     const int last_glyph_column = window.x + window.width - 1;
@@ -1956,6 +2131,53 @@ void WindowManager::paint_window(Window& window) const {
   // accounting) and the freed rows flow to siblings — but the collapsed
   // band's cells are simply left as they are: clearing them would erase
   // widget content the moment a window shrinks.
+
+  // Scrollbars (Funky's $draw_scrollbars, window_manager.fky:745-773):
+  // chrome of the window's EDGES, painted over everything in the band —
+  // the vertical bar occupies the 2 reserved columns right of the content
+  // viewport, the horizontal bar the reserved row below it. A minimized
+  // window has no viewport to bar (its band is the title line), and the
+  // bars only exist at all when the content demands them (the C7a
+  // computation — settled 2026-12-25).
+  if (window.size_state != window_size_state::MINIMIZED) {
+    paint_window_scrollbars(window);
+  }
+}
+
+void WindowManager::paint_window_scrollbars(Window& window) const {
+  // Funky's $draw_scrollbars geometry, in the draw scope's bindings:
+  // x/y = the window origin with y past the title row (Funky's `inc &y`),
+  // width/height = the RESERVED viewport (content_width_of/content_height_of
+  // — band_width_of/band_height_of here), total = the content extent, pos =
+  // the scroll offset. The vertical bar's total is the RAW extent height;
+  // only the horizontal one extends by a cursor standing beyond the
+  // content (Funky lines 766-768 — the asymmetry is Funky's, transcribed;
+  // the necessity computation extends both).
+  const int viewport_width = band_width_of(window);
+  const int viewport_height = band_height_of(window);
+  const int bar_x = window.x + viewport_width;
+  const int bar_y = window.y + 1;  // content top (Funky: skip title bar)
+
+  if (window.needs_a_vertical_scrollbar) {
+    draw_vertical_slider(terminal, bar_x, bar_y, 2, viewport_height,
+                         window.content_height, viewport_height,
+                         window.first_visible_row);
+    if (window.needs_a_horizontal_scrollbar) {
+      // The corner where both bars meet: cleared WHITE so neither bar's
+      // stale cells show through the gap (Funky lines 754-757).
+      terminal.set_bg_color(term::WHITE);
+      terminal.clear_region(bar_x, bar_y + viewport_height, 2, 1);
+    }
+  }
+  if (window.needs_a_horizontal_scrollbar) {
+    int total = window.content_width;
+    if (window.cursor_column.has_value()) {
+      total = std::max(total, *window.cursor_column);
+    }
+    draw_horizontal_slider(terminal, window.x, bar_y + viewport_height,
+                           viewport_width, 1, total, viewport_width,
+                           window.first_visible_column);
+  }
 }
 
 }  // namespace fkcpp::wm

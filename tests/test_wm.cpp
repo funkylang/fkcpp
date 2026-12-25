@@ -2560,6 +2560,111 @@ void test_scrollbar_necessity() {
   wm.close_window(bounded);
 }
 
+// ---------------------------------------------------------------------------
+void test_scrollbar_painting() {
+  // Cell-level pins of the C7b chrome: the bar strips paint in the
+  // reserved edges (Funky's $draw_scrollbars geometry), the knob lands
+  // where the transcribed sub-cell formula puts it, and the both-bars
+  // corner clears WHITE. Expectations are hand-computed from Funky's
+  // arithmetic (window_manager.fky:1133-1232) — the same numbers the
+  // implementation transcribes.
+  fkcpp::term::Terminal terminal;
+  terminal.resize(40, 12);
+  fkcpp::wm::WindowManager wm(terminal);
+
+  constexpr uint32_t KNOB = 0xB0B0B0;   // Funky's BUTTON_COLOUR
+  constexpr uint32_t TRACK = 0xE0E0E0;  // Funky's VERY_LIGHT_GREY
+
+  // Vertical bar only: 50-row content in an 11-row band, 30 columns fit.
+  // Viewport stays 40 wide; the bar takes columns 38-39, rows 1-11.
+  // Knob: slider_size = max(8, 8*11*11/50) = 19 sub-units at pos 1 →
+  // top=0, bottom=19 → body rows 1-2 in KNOB; the partial row 3 carries
+  // blocks(19%8=3) — Funky's 1-based list makes index 3 the BOTTOM-anchored
+  // 5/8 glyph (▅: the track showing below the knob edge), TRACK colour on
+  // KNOB; rows 4+ track.
+  fkcpp::wm::Window &vertical = wm.create_window("vertical");
+  vertical.content_width = 30;
+  vertical.content_height = 50;
+  wm.update();
+  check(vertical.needs_a_vertical_scrollbar &&
+            !vertical.needs_a_horizontal_scrollbar,
+        "the scenario arms the vertical bar only");
+  check(terminal.get_cell(38, 1).bg_color == KNOB &&
+            terminal.get_cell(39, 2).bg_color == KNOB,
+        "the knob body paints in BUTTON_COLOUR at the scroll top");
+  check(terminal.get_cell(38, 3).character == U'\u2585' &&
+            terminal.get_cell(38, 3).fg_color == TRACK &&
+            terminal.get_cell(38, 3).bg_color == KNOB,
+        "the knob's bottom edge is the partial glyph, track-on-knob");
+  check(terminal.get_cell(38, 4).bg_color == TRACK &&
+            terminal.get_cell(39, 11).bg_color == TRACK,
+        "the rest of the bar is the VERY_LIGHT_GREY track");
+  check(terminal.get_cell(37, 5).bg_color != KNOB &&
+            terminal.get_cell(37, 5).bg_color != TRACK,
+        "the bar stays inside its reserved columns (viewport untouched)");
+  wm.close_window(vertical);
+
+  // Horizontal bar only: 60-column content, 10-row band. Knob:
+  // slider_size = max(8, 8*40*40/60) = 213 sub-units at pos 1 →
+  // left=0, right=213 → body columns 0-25 in KNOB, partial column 26
+  // carries the left-anchored 5/8 glyph (▋) in KNOB on TRACK.
+  fkcpp::wm::Window &horizontal = wm.create_window("horizontal");
+  horizontal.content_width = 60;
+  horizontal.content_height = 10;
+  wm.update();
+  check(horizontal.needs_a_horizontal_scrollbar &&
+            !horizontal.needs_a_vertical_scrollbar,
+        "the scenario arms the horizontal bar only");
+  check(terminal.get_cell(0, 11).bg_color == KNOB &&
+            terminal.get_cell(25, 11).bg_color == KNOB,
+        "the knob body paints along the reserved bottom row");
+  check(terminal.get_cell(26, 11).character == U'\u258B' &&
+            terminal.get_cell(26, 11).fg_color == KNOB &&
+            terminal.get_cell(26, 11).bg_color == TRACK,
+        "the knob's right edge is the 5/8 partial glyph, knob-on-track");
+  check(terminal.get_cell(30, 11).bg_color == TRACK,
+        "the rest of the row is track");
+  wm.close_window(horizontal);
+
+  // Both bars: the corner where they meet clears WHITE (Funky's
+  // set_clear_colour WHITE + clear, lines 754-757) — and the knob moves
+  // with the scroll offset. The horizontal bar reserves a row, so the
+  // vertical viewport is 10: slider_size = max(8, 8*10*10/50) = 16;
+  // pos 20 → t = round(19*64/40) = 30 → top=30, bottom=46 → top partial
+  // row at 1+30/8 = 4, body row 5, bottom partial row at 1+46/8 = 6,
+  // track from row 7.
+  fkcpp::wm::Window &both = wm.create_window("both");
+  both.content_width = 60;
+  both.content_height = 50;
+  both.first_visible_row = 20;
+  wm.update();
+  check(both.needs_a_horizontal_scrollbar && both.needs_a_vertical_scrollbar,
+        "the scenario arms both bars");
+  check(terminal.get_cell(38, 4).character == U'\u2582' &&
+            terminal.get_cell(38, 4).fg_color == KNOB,
+        "the knob's top edge is the partial glyph at the scrolled position");
+  check(terminal.get_cell(38, 5).bg_color == KNOB &&
+            terminal.get_cell(38, 5).character == U' ',
+        "the knob body sits one row lower (scroll offset moved it)");
+  check(terminal.get_cell(38, 1).bg_color == TRACK,
+        "above the knob the bar is track");
+  check(terminal.get_cell(38, 11).bg_color == 0xFFFFFF,
+        "the both-bars corner clears WHITE");
+  wm.close_window(both);
+
+  // A minimized window has no viewport — no bars even with overflowing
+  // content (Funky's draw walk skips the collapsed band's contents).
+  fkcpp::wm::Window &mini = wm.create_window("mini");
+  mini.content_width = 60;
+  mini.content_height = 50;
+  wm.shrink(mini);
+  wm.update();
+  check(terminal.get_cell(38, 1).bg_color != KNOB &&
+            terminal.get_cell(38, 1).bg_color != TRACK,
+        "a minimized window paints no scrollbar");
+  wm.close_window(mini);
+}
+
 }  // namespace
 
 int main() {
@@ -2596,6 +2701,7 @@ int main() {
   test_window_close_notification();
   test_dialog_push_buttons();
   test_scrollbar_necessity();
+  test_scrollbar_painting();
 
   if (failures == 0) {
     std::cout << "\nall wm window-core tests passed\n";
