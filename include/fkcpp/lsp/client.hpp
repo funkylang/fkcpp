@@ -13,6 +13,7 @@
 #include <vector>
 #include <map>
 #include <memory>
+#include <fkcpp/lsp/json.hpp>
 
 namespace fkcpp::lsp {
 
@@ -60,6 +61,10 @@ public:
   std::vector<SemanticToken> request_semantic_tokens(
       const std::string& language, const std::string& file_path,
       const std::string& content);
+
+  // Read and parse the next JSON-RPC message from a server.
+  // Returns the parsed JSON value, or throws on error.
+  JsonValue read_message(ServerProcess& server);
 
 private:
   std::map<std::string, std::unique_ptr<ServerProcess>> servers_;

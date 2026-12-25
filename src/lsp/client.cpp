@@ -1,6 +1,7 @@
 // LSP client implementation — semantic intelligence for local-first tools.
 
 #include <fkcpp/lsp/client.hpp>
+#include <fkcpp/lsp/json.hpp>
 #include <cstring>
 #include <sstream>
 #include <unistd.h>
@@ -257,6 +258,43 @@ std::string Client::escape_json(const std::string& str) {
     }
   }
   return result;
+}
+
+JsonValue Client::read_message(ServerProcess& server) {
+  // Read Content-Length header.
+  std::string header_line = server.read_line();
+  if (header_line.empty() || header_line.find("Content-Length:") != 0) {
+    throw std::runtime_error("LSP: expected Content-Length header");
+  }
+
+  size_t colon_pos = header_line.find(':');
+  if (colon_pos == std::string::npos) {
+    throw std::runtime_error("LSP: malformed Content-Length header");
+  }
+
+  std::string length_str = header_line.substr(colon_pos + 1);
+  // Trim whitespace.
+  length_str.erase(0, length_str.find_first_not_of(" \t"));
+  length_str.erase(length_str.find_last_not_of(" \t\r\n") + 1);
+
+  size_t content_length = std::stoul(length_str);
+
+  // Read the blank line separator.
+  server.read_line();
+
+  // Read the JSON body.
+  std::string body;
+  body.reserve(content_length);
+  while (body.size() < content_length) {
+    std::string line = server.read_line();
+    body += line;
+    if (body.size() < content_length) {
+      body += "\n";  // read_line stripped the newline
+    }
+  }
+
+  JsonParser parser(body);
+  return parser.parse();
 }
 
 std::string detect_language(const std::string& file_path) {
