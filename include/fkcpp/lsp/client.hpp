@@ -1,0 +1,78 @@
+// fkcpp-lsp — Language Server Protocol client for local-first tools.
+//
+// The LSP client manages language server processes, handles JSON-RPC
+// communication over stdio, and provides semantic intelligence (highlighting,
+// go-to-definition, hover) to editors and viewers. The "no editing" constraint
+// in consumers like dview means we skip incremental parsing — files are static
+// between reloads, so the lifecycle is simple: didOpen once, request tokens,
+// cache, invalidate on reload.
+
+#pragma once
+
+#include <string>
+#include <vector>
+#include <map>
+#include <memory>
+
+namespace fkcpp::lsp {
+
+// A semantic token from the language server.
+struct SemanticToken {
+  int line;           // 0-based line number
+  int start_char;     // 0-based character offset
+  int length;         // token length in characters
+  int token_type;     // semantic token type (keyword, string, comment, etc.)
+  int token_modifiers; // bitmask of modifiers (declaration, definition, etc.)
+};
+
+// Manages a language server process.
+class ServerProcess {
+public:
+  ServerProcess(const std::string& command, const std::vector<std::string>& args);
+  ~ServerProcess();
+
+  bool start();
+  void stop();
+  bool is_running() const { return running_; }
+
+  bool write(const std::string& data);
+  std::string read_line();
+
+private:
+  std::string command_;
+  std::vector<std::string> args_;
+  pid_t pid_;
+  int stdin_fd_;
+  int stdout_fd_;
+  bool running_;
+};
+
+// LSP client — manages servers and provides semantic intelligence.
+class Client {
+public:
+  Client();
+  ~Client();
+
+  // Ensure a server is running for the given language. Returns true on success.
+  bool ensure_server(const std::string& language);
+
+  // Request semantic tokens for a file. Returns empty vector if no server available.
+  std::vector<SemanticToken> request_semantic_tokens(
+      const std::string& language, const std::string& file_path,
+      const std::string& content);
+
+private:
+  std::map<std::string, std::unique_ptr<ServerProcess>> servers_;
+  int next_request_id_;
+
+  std::pair<std::string, std::vector<std::string>> get_server_command(
+      const std::string& language);
+  bool is_command_available(const std::string& command);
+  bool initialize_server(ServerProcess& server);
+  std::string escape_json(const std::string& str);
+};
+
+// Detect language from file extension.
+std::string detect_language(const std::string& file_path);
+
+}  // namespace fkcpp::lsp

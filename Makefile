@@ -72,15 +72,19 @@ WM_SRC = \
   src/wm/pane_tree.cpp \
   src/wm/band_layout.cpp \
   src/wm/slider.cpp
+LSP_SRC = \
+  src/lsp/client.cpp
 IO_OBJ = $(patsubst src/%.cpp,build/%.o,$(IO_SRC))
 
 TERM_OBJ = $(patsubst src/%.cpp,build/%.o,$(TERM_SRC))
 
 WM_OBJ = $(patsubst src/%.cpp,build/%.o,$(WM_SRC))
 
+LSP_OBJ = $(patsubst src/%.cpp,build/%.o,$(LSP_SRC))
+
 
 .PHONY: all
-all: libfkcpp-io libfkcpp-term libfkcpp-wm
+all: libfkcpp-io libfkcpp-term libfkcpp-wm libfkcpp-lsp
 
 .PHONY: libfkcpp-io
 libfkcpp-io: build/libfkcpp-io.so
@@ -90,6 +94,9 @@ libfkcpp-term: build/libfkcpp-term.so
 
 .PHONY: libfkcpp-wm
 libfkcpp-wm: build/libfkcpp-wm.so
+
+.PHONY: libfkcpp-lsp
+libfkcpp-lsp: build/libfkcpp-lsp.so
 
 build/%.o: src/%.cpp | build $(GENERATED_TYPE_IDS)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
@@ -107,6 +114,10 @@ build/libfkcpp-term.so: $(TERM_OBJ) build/libfkcpp-io.so
 build/libfkcpp-wm.so: $(WM_OBJ) build/libfkcpp-term.so build/libfkcpp-io.so
 	$(CXX) $(DLL_LINK_OPTIONS) -o $@ $(WM_OBJ) \
 	  -Lbuild -lfkcpp-term -lfkcpp-io $(RPATH_OPTIONS) $(LDFLAGS) $(LIBS)
+
+build/libfkcpp-lsp.so: $(LSP_OBJ) build/libfkcpp-io.so
+	$(CXX) $(DLL_LINK_OPTIONS) -o $@ $(LSP_OBJ) \
+	  -Lbuild -lfkcpp-io $(RPATH_OPTIONS) $(LDFLAGS) $(LIBS)
 
 
 .PHONY: test_posix
