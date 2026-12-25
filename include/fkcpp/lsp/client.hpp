@@ -38,6 +38,9 @@ public:
 
   bool write(const std::string& data);
   std::string read_line();
+  
+  // Expose stdout_fd_ for read_message to use directly.
+  int stdout_fd() const { return stdout_fd_; }
 
 private:
   std::string command_;
@@ -45,6 +48,7 @@ private:
   pid_t pid_;
   int stdin_fd_;
   int stdout_fd_;
+  int stderr_fd_;
   bool running_;
 };
 

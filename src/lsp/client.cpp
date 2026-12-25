@@ -23,8 +23,9 @@ ServerProcess::~ServerProcess() { stop(); }
 bool ServerProcess::start() {
   int stdin_pipe[2];
   int stdout_pipe[2];
+  int stderr_pipe[2];
 
-  if (pipe(stdin_pipe) < 0 || pipe(stdout_pipe) < 0) {
+  if (pipe(stdin_pipe) < 0 || pipe(stdout_pipe) < 0 || pipe(stderr_pipe) < 0) {
     return false;
   }
 
@@ -34,6 +35,8 @@ bool ServerProcess::start() {
     close(stdin_pipe[1]);
     close(stdout_pipe[0]);
     close(stdout_pipe[1]);
+    close(stderr_pipe[0]);
+    close(stderr_pipe[1]);
     return false;
   }
 
@@ -41,12 +44,15 @@ bool ServerProcess::start() {
     // Child: become the server process.
     close(stdin_pipe[1]);
     close(stdout_pipe[0]);
+    close(stderr_pipe[1]);
 
     dup2(stdin_pipe[0], STDIN_FILENO);
     dup2(stdout_pipe[1], STDOUT_FILENO);
+    dup2(stderr_pipe[0], STDERR_FILENO);  // Redirect stderr to our pipe
 
     close(stdin_pipe[0]);
     close(stdout_pipe[1]);
+    close(stderr_pipe[0]);
 
     std::vector<char*> argv;
     argv.push_back(const_cast<char*>(command_.c_str()));
@@ -62,9 +68,11 @@ bool ServerProcess::start() {
   // Parent: keep the other ends.
   close(stdin_pipe[0]);
   close(stdout_pipe[1]);
+  close(stderr_pipe[0]);
 
   stdin_fd_ = stdin_pipe[1];
   stdout_fd_ = stdout_pipe[0];
+  stderr_fd_ = stderr_pipe[1];  // We write to this, but don't read from it
   running_ = true;
 
   return true;
@@ -75,6 +83,7 @@ void ServerProcess::stop() {
 
   close(stdin_fd_);
   close(stdout_fd_);
+  close(stderr_fd_);
 
   int status;
   if (waitpid(pid_, &status, WNOHANG) == 0) {
@@ -328,15 +337,15 @@ JsonValue Client::read_message(ServerProcess& server) {
   // Read the blank line separator.
   server.read_line();
 
-  // Read the JSON body.
+  // Read exactly content_length bytes (not line-by-line — JSON may be one long line).
   std::string body;
   body.reserve(content_length);
+  char buffer[4096];
   while (body.size() < content_length) {
-    std::string line = server.read_line();
-    body += line;
-    if (body.size() < content_length) {
-      body += "\n";  // read_line stripped the newline
-    }
+    ssize_t n = ::read(server.stdout_fd(), buffer, 
+                       std::min(sizeof(buffer), content_length - body.size()));
+    if (n <= 0) break;
+    body.append(buffer, n);
   }
 
   JsonParser parser(body);
