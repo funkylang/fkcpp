@@ -34,10 +34,10 @@ std::vector<int> distribute_heights(int count, int amount);
 // while every other band collapses to its title line (Funky's
 // compute_maximized_layout, window_manager.fky:1028-1063 — first
 // maximized band in stack order wins; the WM enforces one per pane).
-// Geometry is assigned in CANVAS cells: x/width span the leaf, y walks
-// down the stack (title + content rows), and content_width/
-// content_height mirror Funky's per-window assignment so the scroll state
-// reads true band sizes immediately.
+// Geometry is assigned in CANVAS cells ONLY: x/width span the leaf, y
+// walks down the stack (title + content rows). The window's content
+// extent fields are NOT assigned here — they are the owner's data (the
+// extent contract; band_layout.cpp carries the full note).
 //
 // Funky's fixed-size branch and the do_shrink natural-height pre-pass
 // have no input in fkcpp until widgets bring content buffers: every
