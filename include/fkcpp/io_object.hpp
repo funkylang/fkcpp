@@ -364,14 +364,35 @@ class IoObject {
   // Utilities
   // ------------------------------------------------------------------------
 
-  // Logging — POST ONLY, like write() and exit(): the formatted message
-  // joins the stderr write queue and is delivered in wire order by
-  // get_events(), ~IoObject or attempt_exit — never at call time. Funky
-  // parity: $std_types::io/log (io_events.fky:434-454) ends with
+  // Logging — POST ONLY, like write() and exit(): the formatted message joins
+  // the stderr write queue and is delivered in wire order by get_events(),
+  // ~IoObject or attempt_exit — never at call time. Funky parity:
+  // $std_types::io/log (io_events.fky:434-454) ends with
   // `write self STDERR_FILENO buf`, and io/write queues into write_jobs_of.
-  // Level filtering (log_level_of, enable_logging) is a later port; every
-  // message emits for now.
+  //
+  // LEVELS ARE APPLICATION-SPECIFIC (settled 2026-12-25: "log level meaning
+  // is app-specific"): the library gates numerically and prints Funky's
+  // "[N] " prefix; what the numbers MEAN is the application's to define. A
+  // message posts only when `level <= log_level` (lower = more important,
+  // Funky's gate). The threshold starts at 0 = SILENT — Funky's proto
+  // default: nothing logs until the app enables a level — so existing
+  // callers must opt in via enable_logging() to keep their messages.
+  //
+  // The single-argument form is level 1 (Funky's signature default).
+  // Formatting is Funky's verbatim: "[N] " on the first line, continuation
+  // lines aligned under it, a trailing newline ensured.
   void log(std::string_view message);
+
+  // The leveled form — see above for the gate and the app-owned meanings.
+  void log(int level, std::string_view message);
+
+  // Set the logging threshold: messages with level <= this post (Funky's
+  // enable_logging, io_events.fky:421-426, its default level 1).
+  void enable_logging(int level = 1);
+
+  // Silence logging — back to the silent default (Funky's disable_logging,
+  // io_events.fky:428-431: threshold 0).
+  void disable_logging();
 
   // ------------------------------------------------------------------------
   // Event handlers (TEDI pattern)
@@ -489,6 +510,12 @@ class IoObject {
   bool exit_requested = false;
   int exit_code = 0;
   std::string exit_error;
+
+  // Logging threshold (Funky's log_level_of): a message posts when its
+  // level <= this. 0 = silent — Funky's proto default until the app calls
+  // enable_logging. The level meanings are the application's (settled
+  // 2026-12-25); the library only gates and prefixes.
+  int log_level = 0;
 };
 
 // ============================================================================

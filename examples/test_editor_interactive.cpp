@@ -31,6 +31,10 @@ using namespace fkcpp;
 int main() {
   // Create IoObject instance (convention: named "io") — the app owns io.
   io::IoObject io;
+  // Log levels are application-specific (settled 2026-12-25): this example
+  // uses 1 for its initialize-failure report; logging is silent until a
+  // level is enabled, so the report needs the opt-in.
+  io.enable_logging(1);
 
   // Terminal: pure state until initialize. initialize
   // queries the size, enters raw mode, writes the setup escapes via direct

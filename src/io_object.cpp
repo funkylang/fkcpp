@@ -514,21 +514,62 @@ void IoObject::unregister_resource(resource *resource) {
 // Utilities
 // ============================================================================
 
-void IoObject::log(std::string_view message) {
-  // POST ONLY — like write() and exit(), log posts; delivery happens in
-  // get_events(), ~IoObject or attempt_exit, never at call time. Funky
-  // parity: $std_types::io/log (io_events.fky:434-454) formats the message
-  // and ends with `write self STDERR_FILENO buf` — io/write queues into
-  // write_jobs_of, so a log message rides the same queue as every other
-  // write and lands in wire order. A direct write here would jump ahead of
-  // queued terminal output (same tty: scrambled screen) and break
-  // attempt_exit's drain-first gate, which exists precisely to keep direct
-  // io from landing before undelivered content. The level system
-  // (log_level_of, enable_logging) is a later port — for now every message
-  // emits, as before.
-  const char *newline = message.empty() || message.back() != '\n' ? "\n" : "";
-  queue_write(STDERR_FD, std::string(message) + newline);
+void IoObject::log(std::string_view message) { log(1, message); }
+
+void IoObject::log(int level, std::string_view message) {
+  // Funky's gate (io_events.fky:438): a message posts only when its level
+  // is at or below the threshold — below it the call is a no-op, nothing
+  // even formats. The threshold starts at 0 = silent until the app enables
+  // a level; the level meanings are the application's (settled
+  // 2026-12-25), the library only gates and prefixes.
+  if (level > log_level) {
+    return;
+  }
+
+  // POST ONLY — delivery happens in get_events(), ~IoObject or attempt_exit,
+  // never at call time (§13.4): a direct write here would jump ahead of
+  // queued terminal output on the shared tty and break attempt_exit's
+  // drain-first gate. The formatted message rides the same stderr queue as
+  // every other write and lands in wire order.
+  //
+  // Funky's formatting, verbatim (io_events.fky:440-452): ensure a trailing
+  // newline, split into lines, "[N] " prefix on the first line, continuation
+  // lines aligned under it. The split elements retain their terminators
+  // (fkyrun-probed 2026-12-25: "a@nl;b@nl;c@nl;" yields length-2 elements),
+  // so concatenating them reproduces the line structure without extra
+  // separators — the trailing newline needs no re-adding either.
+  std::string body(message);
+  if (body.empty() || body.back() != '\n') {
+    body += '\n';
+  }
+  const std::string prefix = "[" + std::to_string(level) + "] ";
+  std::string formatted;
+  std::size_t line_start = 0;
+  // One iteration per line INCLUDING its terminator (Funky's split
+  // elements retain the '@nl;' — probed); the bound stops at the body end,
+  // so a trailing newline never produces an empty extra segment (that one
+  // appended stray alignment spaces — caught by the exact-byte pins).
+  while (line_start < body.size()) {
+    const std::size_t feed = body.find('\n', line_start);
+    if (line_start == 0) {
+      formatted += prefix;
+    } else {
+      formatted.append(prefix.size(), ' ');
+    }
+    formatted.append(
+        body, line_start,
+        feed == std::string::npos ? std::string::npos : feed - line_start + 1);
+    if (feed == std::string::npos) {
+      break;
+    }
+    line_start = feed + 1;
+  }
+  queue_write(STDERR_FD, formatted);
 }
+
+void IoObject::enable_logging(int level) { log_level = level; }
+
+void IoObject::disable_logging() { log_level = 0; }
 
 void IoObject::flush_queue() {
   for (auto &[fd, data] : write_queue) {

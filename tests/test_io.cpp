@@ -11,6 +11,11 @@
 #include <fkcpp/posix.hpp>
 #include <fkcpp/terminal.hpp>
 
+#include <unistd.h>  // dup/dup2/pipe/read/close (the log observation)
+
+#include <chrono>
+#include <cstdlib>  // std::exit (the harness failure path)
+#include <functional>
 #include <iostream>
 #include <string>
 #include <string_view>
@@ -26,6 +31,44 @@ void check(bool condition, const char *what) {
     std::cout << "FAIL " << what << "\n";
     ++failures;
   }
+}
+
+// Run `body` against a fresh IoObject with fd 2 swapped onto a pipe, pump
+// one bounded pass (get_events flushes the queue before it waits), and hand
+// back the captured stderr bytes. The observation mirrors what the exit
+// tests pin through their dup'd shared stream — in-process and cheaper.
+std::string captured_stderr_log(
+    const std::function<void(fkcpp::io::IoObject &)> &body) {
+  const int saved_stderr = ::dup(STDERR_FILENO);
+  int pipe_fds[2];
+  if (::pipe(pipe_fds) != 0) {
+    std::cerr << "pipe setup failed\n";
+    ::close(saved_stderr);
+    std::exit(2);
+  }
+  ::dup2(pipe_fds[1], STDERR_FILENO);
+  ::close(pipe_fds[1]);
+
+  {
+    fkcpp::io::IoObject io;
+    body(io);
+    // The flush happens at the pass start; the bounded timeout keeps the
+    // read wait from blocking with nothing registered.
+    io.set_timeout(std::chrono::milliseconds(50));
+    auto events = io.get_events();
+    (void)events;
+  }
+
+  ::dup2(saved_stderr, STDERR_FILENO);
+  ::close(saved_stderr);
+  char buffer[512];
+  std::string captured;
+  ssize_t bytes_read = 0;
+  while ((bytes_read = ::read(pipe_fds[0], buffer, sizeof(buffer))) > 0) {
+    captured.append(buffer, static_cast<std::size_t>(bytes_read));
+  }
+  ::close(pipe_fds[0]);
+  return captured;
 }
 
 // ---------------------------------------------------------------------------
@@ -94,11 +137,73 @@ void test_raw_mode_round_trip() {
   check(restored.echo_characters() == was_echo, "finalize restores echo flag");
 }
 
+// ---------------------------------------------------------------------------
+// Log levels (settled 2026-12-25: the level MEANINGS are application-
+// specific — the library gates numerically and prints Funky's "[N] "
+// prefix). Pins: the silent default, the gate, the single-arg level, the
+// multi-line continuation alignment, and disable_logging.
+void test_log_levels() {
+  // Silent by default — Funky's proto threshold is 0 until the app enables
+  // a level; without enable_logging nothing posts at all.
+  check(captured_stderr_log([](fkcpp::io::IoObject &io) {
+          io.log("SHOULD-NOT-APPEAR");
+          io.log(5, "ALSO-NOTHING");
+        }).empty(),
+        "logging is silent until the app enables a level");
+
+  // The gate (Funky: level <= log_level_of posts) + the prefix. Threshold 2:
+  // levels 1 and 2 post, 3 stays silent; the single-argument form is level
+  // 1 (Funky's signature default).
+  const std::string gated = captured_stderr_log([](fkcpp::io::IoObject &io) {
+    io.enable_logging(2);
+    io.log(1, "ONE");
+    io.log(2, "TWO");
+    io.log(3, "THREE");
+    io.log("DEFAULT-LEVEL-ONE");
+  });
+  check(gated.find("[1] ONE\n") != std::string::npos,
+        "an enabled level posts with Funky's \"[N] \" prefix");
+  check(gated.find("[2] TWO\n") != std::string::npos,
+        "the threshold level itself posts (level <= log_level)");
+  check(gated.find("THREE") == std::string::npos,
+        "a level above the threshold posts nothing");
+  check(gated.find("[1] DEFAULT-LEVEL-ONE\n") != std::string::npos,
+        "the single-argument form is level 1 (Funky's default)");
+
+  // Multi-line formatting: continuation lines align under the prefix —
+  // "[12] " is five wide, so "b" carries five spaces (Funky's
+  // spaces(length_of(prefix)) walk; split elements retain their newlines,
+  // fkyrun-probed 2026-12-25).
+  const std::string multiline =
+      captured_stderr_log([](fkcpp::io::IoObject &io) {
+        io.enable_logging(99);
+        io.log(12, "a\nb");
+      });
+  check(multiline == "[12] a\n     b\n",
+        "multi-line logs align continuation lines under the prefix");
+
+  // A message that already ends with a newline keeps exactly one.
+  const std::string single = captured_stderr_log([](fkcpp::io::IoObject &io) {
+    io.enable_logging(1);
+    io.log("done\n");
+  });
+  check(single == "[1] done\n", "a trailing newline is not doubled");
+
+  // disable_logging returns to the silent default.
+  check(captured_stderr_log([](fkcpp::io::IoObject &io) {
+          io.enable_logging(3);
+          io.disable_logging();
+          io.log("AFTER-DISABLE");
+        }).empty(),
+        "disable_logging silences again");
+}
+
 }  // namespace
 
 int main() {
   std::cout << "fkcpp::io tests\n";
   test_write_flush();
+  test_log_levels();
   test_raw_mode_round_trip();
 
   if (failures == 0) {

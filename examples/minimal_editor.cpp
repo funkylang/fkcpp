@@ -23,6 +23,10 @@ using namespace fkcpp;
 
 int main() {
   io::IoObject io;
+  // Log levels are application-specific (settled 2026-12-25): this example
+  // uses 1 for its initialize-failure report; logging is silent until a
+  // level is enabled, so the report needs the opt-in.
+  io.enable_logging(1);
 
   // initialize: size query, raw mode, setup escapes via direct io, and
   // registration with io as a resource (registered => fully initialized).
