@@ -70,7 +70,8 @@ TERM_SRC = \
 WM_SRC = \
   src/wm/window_manager.cpp \
   src/wm/pane_tree.cpp \
-  src/wm/band_layout.cpp
+  src/wm/band_layout.cpp \
+  src/wm/slider.cpp
 IO_OBJ = $(patsubst src/%.cpp,build/%.o,$(IO_SRC))
 
 TERM_OBJ = $(patsubst src/%.cpp,build/%.o,$(TERM_SRC))

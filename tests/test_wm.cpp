@@ -13,6 +13,7 @@
 #include <fkcpp/terminal.hpp>
 #include <fkcpp/wm/band_layout.hpp>  // band-layout distribution ground truth
 #include <fkcpp/wm/pane_tree.hpp>    // pane-tree structure tests
+#include <fkcpp/wm/slider.hpp>       // shared slider primitives (knob math)
 
 #include <algorithm>  // std::min / std::max (distribution invariant sweep)
 #include <cstdint>
@@ -2769,6 +2770,73 @@ void test_scrollbar_click_to_scroll() {
   wm.close_window(cursored);
 }
 
+// ---------------------------------------------------------------------------
+void test_slider_knob_span() {
+  // The knob-span computation (Funky's top/bottom, window_manager.fky:
+  // 1144-1156) — public shared widget code since the slider extraction
+  // (settled 2026-12-25: sliders are part of widgets). Pins the formula
+  // and BOTH edge clamps; the drawing pins live in test_scrollbar_
+  // painting above.
+  int top = -1;
+  int bottom = -1;
+
+  // Top of the track: pos=1 → t=round(0)=0, no clamp (pos IS 1).
+  // slider_size = max(8, 8*11*11/50) = 19.
+  check(fkcpp::wm::slider_knob_span(50, 11, 1, 11, top, bottom) && top == 0 &&
+            bottom == 19,
+        "pos 1 parks the knob at the track top");
+
+  // Middle: t = round((20-1)*(88-19)/(50-11)) = round(33.6) = 34.
+  check(fkcpp::wm::slider_knob_span(50, 11, 20, 11, top, bottom) && top == 34 &&
+            bottom == 53,
+        "a mid offset maps proportionally (round-to-nearest)");
+
+  // Last offset (pos = 1+n = 40): t = m = 69 exactly; the end clamp must
+  // NOT fire there (pos-1 == n — the knob legitimately rests at the end).
+  check(fkcpp::wm::slider_knob_span(50, 11, 40, 11, top, bottom) && top == 69 &&
+            bottom == 88,
+        "the last offset parks at the track end without clamping");
+
+  // Clamp 1 (t==0 but pos != 1 → lift to 1): a long scrollable range with
+  // a small knob — total=200, current=190, track=10: slider=76, n=10,
+  // m=4; pos=2 → round(1*4/10) = round(0.4) = 0 → clamped to 1.
+  check(fkcpp::wm::slider_knob_span(200, 190, 2, 10, top, bottom) && top == 1 &&
+            bottom == 77,
+        "an offset short of the first subunit still lifts the knob off "
+        "the edge (Funky's first clamp)");
+
+  // Clamp 2 (t==m but pos-1 != n → pull back to m-1): fires when the
+  // rounding lands exactly on the travel end short of the last offset —
+  // reachable when the scrollable range is at least twice the knob
+  // travel. total=200, current=190, track=10: slider=76, n=10, m=4;
+  // pos=10 → t = round(9*4/10) = round(3.6) = 4 = m, and pos-1 (9) != n
+  // (10) → pulled back to 3. (Offsets past the end do NOT clamp — Funky
+  // tests exact equality; in real operation the necessity computation's
+  // own clamps keep pos within 1+n.)
+  check(fkcpp::wm::slider_knob_span(200, 190, 10, 10, top, bottom) &&
+            top == 3 && bottom == 79,
+        "an offset rounding onto the travel end pulls the knob back "
+        "(Funky's second clamp)");
+
+  // Funky's explicit everything-visible branch (window_manager.fky:
+  // 1146-1149): total == current spans the whole track from the top —
+  // slider_size = max(8, 8*11*10/10) = 88 = 8*track.
+  check(fkcpp::wm::slider_knob_span(10, 10, 1, 11, top, bottom) && top == 0 &&
+            bottom == 88,
+        "total == current spans the whole track (Funky's branch)");
+
+  // Degenerate inputs: no defined knob — false, outputs untouched (reset
+  // the locals first: the successful calls above wrote them).
+  top = -1;
+  bottom = -1;
+  check(!fkcpp::wm::slider_knob_span(0, 0, 1, 11, top, bottom),
+        "zero extent is degenerate");
+  check(!fkcpp::wm::slider_knob_span(5, 10, 1, 11, top, bottom),
+        "extent short of the viewport is degenerate (Funky's arithmetic "
+        "goes negative there)");
+  check(top == -1 && bottom == -1, "degenerate calls leave the outputs alone");
+}
+
 }  // namespace
 
 int main() {
@@ -2807,6 +2875,7 @@ int main() {
   test_scrollbar_necessity();
   test_scrollbar_painting();
   test_scrollbar_click_to_scroll();
+  test_slider_knob_span();
 
   if (failures == 0) {
     std::cout << "\nall wm window-core tests passed\n";
