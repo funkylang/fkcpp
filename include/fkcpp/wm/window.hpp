@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>  // std::max (the viewport floors)
 #include <atomic>
 #include <cstdint>
 #include <functional>  // on_close — the closure-notification callback
@@ -103,6 +104,24 @@ class Window {
   bool has_a_vertical_scrollbar = true;
   bool needs_a_horizontal_scrollbar = false;
   bool needs_a_vertical_scrollbar = false;
+
+  // The RESERVED content viewport: what the window's scrollbars leave for
+  // content — Funky's content_width_of / content_height_of, the fields
+  // $maybe_add_scrollbars stores after its reservations
+  // (window_manager.fky:1097-1098). The reservation geometry is Funky's:
+  // the vertical bar takes 2 columns, the horizontal bar 1 row, and the
+  // title row is never content (the -1). The WM's move bounds, scroll-
+  // follow and clamps read these; apps PAINT their content into them (the
+  // viewer does) — agreeing with the WM's bounds is what keeps the knobs
+  // and the content consistent. Named viewport_* rather than Funky's
+  // content_*_of because fkcpp's content_width/content_height are the
+  // owner-set EXTENT (the extent contract — a different quantity).
+  [[nodiscard]] int viewport_width() const {
+    return std::max(0, width - (needs_a_vertical_scrollbar ? 2 : 0));
+  }
+  [[nodiscard]] int viewport_height() const {
+    return std::max(0, height - 1 - (needs_a_horizontal_scrollbar ? 1 : 0));
+  }
 
   // Closure notification: close_window fires this AFTER the
   // window is scrubbed, erased and relaid out — by then the Window object

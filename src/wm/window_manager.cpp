@@ -1431,23 +1431,10 @@ constexpr uint32_t SLIDER_KNOB_COLOUR = 0xB0B0B0;
 constexpr std::u32string_view HORIZONTAL_PARTIAL_BLOCKS = U"▏▎▍▌▋▊▉";
 constexpr std::u32string_view VERTICAL_PARTIAL_BLOCKS = U"▇▆▅▄▃▂▁";
 
-// The content viewport: the band minus what the scrollbars reserve. Funky's
-// move functions and check_contents read content_height_of /
-// content_width_of — the fields $maybe_add_scrollbars stores after its
-// reservations (window_manager.fky:1085, 1092, 1097-1098); fkcpp derives
-// the same numbers from the computed needs flags instead of storing them
-// (one source of truth, nothing to drift). Vertical overflow reserves no
-// width; the vertical bar reserves 2 columns; the horizontal bar reserves
-// 1 row (Funky's content_height = height-1 minus the row when shown).
-int band_height_of(const Window& window) {
-  const int reserved_rows = window.needs_a_horizontal_scrollbar ? 1 : 0;
-  return std::max(0, window.height - 1 - reserved_rows);
-}
-
-int band_width_of(const Window& window) {
-  const int reserved_columns = window.needs_a_vertical_scrollbar ? 2 : 0;
-  return std::max(0, window.width - reserved_columns);
-}
+// The reserved viewport reads go through Window::viewport_width /
+// viewport_height directly (window.hpp carries the Funky anchors): one
+// source of truth for apps and the WM alike — the viewer paints its
+// content into the same numbers the move bounds enforce.
 
 // Funky's $maybe_add_scrollbars (window_manager.fky:1071-1104), transcribed
 // in its exact order — judge, reserve, re-judge — which is what makes the
@@ -1499,10 +1486,10 @@ void compute_scrollbar_needs(Window& window) {
   window.needs_a_vertical_scrollbar = show_vertical;
   window.first_visible_column =
       std::min(window.first_visible_column,
-               std::max(1, max_x - band_width_of(window) + 1));
+               std::max(1, max_x - window.viewport_width() + 1));
   window.first_visible_row =
       std::min(window.first_visible_row,
-               std::max(1, max_y - band_height_of(window) + 1));
+               std::max(1, max_y - window.viewport_height() + 1));
 }
 
 // ---------------------------------------------------------------------------
@@ -1691,7 +1678,7 @@ void WindowManager::move_right(Window& window) {
     }
     return;
   }
-  if (window.first_visible_column + band_width_of(window) <=
+  if (window.first_visible_column + window.viewport_width() <=
       window.content_width) {
     window.first_visible_column += 1;
     up_to_date = false;
@@ -1722,7 +1709,7 @@ void WindowManager::move_down(Window& window) {
     up_to_date = false;
     return;
   }
-  if (window.first_visible_row + band_height_of(window) <=
+  if (window.first_visible_row + window.viewport_height() <=
       window.content_height) {
     window.first_visible_row += 1;
     up_to_date = false;
@@ -1730,7 +1717,7 @@ void WindowManager::move_down(Window& window) {
 }
 
 void WindowManager::move_page_up(Window& window) {
-  const int band = band_height_of(window);
+  const int band = window.viewport_height();
   if (window.cursor_row.has_value()) {
     if (*window.cursor_row <= 1) {
       return;
@@ -1746,7 +1733,7 @@ void WindowManager::move_page_up(Window& window) {
 }
 
 void WindowManager::move_page_down(Window& window) {
-  const int band = band_height_of(window);
+  const int band = window.viewport_height();
   if (window.cursor_row.has_value()) {
     if (*window.cursor_row >= window.content_height) {
       return;
@@ -1783,7 +1770,7 @@ void WindowManager::move_end(Window& window) {
     return;
   }
   window.first_visible_column =
-      window.content_width - band_width_of(window) + 1;
+      window.content_width - window.viewport_width() + 1;
   // No floor at 1: Funky's move_end transcribes as-is — narrow content can
   // park the offset at or below zero (quirk = spec).
   up_to_date = false;
@@ -1803,7 +1790,8 @@ void WindowManager::move_bottom(Window& window) {
     up_to_date = false;
     return;
   }
-  window.first_visible_row = window.content_height - band_height_of(window) + 1;
+  window.first_visible_row =
+      window.content_height - window.viewport_height() + 1;
   // No floor at 1 — same transcription note as move_end.
   up_to_date = false;
 }
@@ -1815,8 +1803,8 @@ void WindowManager::move_bottom(Window& window) {
 void WindowManager::check_contents() {
   for (auto& owned_window : windows) {
     Window& window = *owned_window;
-    const int band_height = band_height_of(window);
-    const int band_width = band_width_of(window);
+    const int band_height = window.viewport_height();
+    const int band_width = window.viewport_width();
 
     // Vertical: keep cursor_row inside the central (band - 2*margin) zone.
     if (window.cursor_row.has_value()) {
@@ -1893,8 +1881,8 @@ std::string WindowManager::update() {
   // compute_scrollbar_needs), so the flags and the first_visible clamps
   // re-derive from the live extent each pass instead of hooking mutation
   // points. Pure and idempotent given its inputs; check_contents and the
-  // move functions then read the reserved viewport through band_height_of
-  // / band_width_of, exactly Funky's content_height_of / content_width_of
+  // move functions then read the reserved viewport through Window::
+  // viewport_height / viewport_width, exactly Funky's content_height_of /
   // reads.
   for (auto& owned_window : windows) {
     compute_scrollbar_needs(*owned_window);
@@ -2227,13 +2215,13 @@ void WindowManager::paint_window_scrollbars(Window& window) const {
   // Funky's $draw_scrollbars geometry, in the draw scope's bindings:
   // x/y = the window origin with y past the title row (Funky's `inc &y`),
   // width/height = the RESERVED viewport (content_width_of/content_height_of
-  // — band_width_of/band_height_of here), total = the content extent, pos =
-  // the scroll offset. The vertical bar's total is the RAW extent height;
+  // — Window::viewport_width/viewport_height here), total = the content extent,
+  // pos = the scroll offset. The vertical bar's total is the RAW extent height;
   // only the horizontal one extends by a cursor standing beyond the
   // content (Funky lines 766-768 — the asymmetry is Funky's, transcribed;
   // the necessity computation extends both).
-  const int viewport_width = band_width_of(window);
-  const int viewport_height = band_height_of(window);
+  const int viewport_width = window.viewport_width();
+  const int viewport_height = window.viewport_height();
   const int bar_x = window.x + viewport_width;
   const int bar_y = window.y + 1;  // content top (Funky: skip title bar)
 
