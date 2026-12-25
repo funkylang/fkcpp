@@ -73,7 +73,8 @@ WM_SRC = \
   src/wm/band_layout.cpp \
   src/wm/slider.cpp
 LSP_SRC = \
-  src/lsp/client.cpp
+  src/lsp/client.cpp \
+  src/lsp/json.cpp
 IO_OBJ = $(patsubst src/%.cpp,build/%.o,$(IO_SRC))
 
 TERM_OBJ = $(patsubst src/%.cpp,build/%.o,$(TERM_SRC))
