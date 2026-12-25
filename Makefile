@@ -47,13 +47,27 @@ TYPE_ID_TEMPLATES = \
   include/fkcpp/io/write_completed_event.h.template \
   include/fkcpp/io/write_failed_event.h.template \
 
+GENERATED_TYPE_IDS = $(patsubst include/fkcpp/io/%.h.template,build/include/fkcpp/io/%.h,$(TYPE_ID_TEMPLATES))
+
+.PHONY: all
+all: libfkcpp-io libfkcpp-term libfkcpp-wm libfkcpp-lsp
+
+.PHONY: libfkcpp-io
+libfkcpp-io: build/libfkcpp-io.so
+
+.PHONY: libfkcpp-term
+libfkcpp-term: build/libfkcpp-term.so
+
+.PHONY: libfkcpp-wm
+libfkcpp-wm: build/libfkcpp-wm.so
+
+.PHONY: libfkcpp-lsp
+libfkcpp-lsp: build/libfkcpp-lsp.so
+
 # Pattern rule: call generate_type_id.sh for each template
 build/include/fkcpp/io/%.h: include/fkcpp/io/%.h.template | build
 	./generate_type_id.sh $< $@ $*
-GENERATED_TYPE_IDS = $(patsubst include/fkcpp/io/%.h.template,build/include/fkcpp/io/%.h,$(TYPE_ID_TEMPLATES))
-
-.PHONY: all type_ids
-all: libfkcpp-io libfkcpp-term libfkcpp-wm libfkcpp-lsp
+.PHONY: type_ids
 type_ids: $(GENERATED_TYPE_IDS)
 
 IO_SRC = \
@@ -83,13 +97,6 @@ TERM_OBJ = $(patsubst src/%.cpp,build/%.o,$(TERM_SRC))
 WM_OBJ = $(patsubst src/%.cpp,build/%.o,$(WM_SRC))
 
 LSP_OBJ = $(patsubst src/%.cpp,build/%.o,$(LSP_SRC))
-
-
-.PHONY: libfkcpp-io libfkcpp-term libfkcpp-wm libfkcpp-lsp
-libfkcpp-io: build/libfkcpp-io.so
-libfkcpp-term: build/libfkcpp-term.so
-libfkcpp-wm: build/libfkcpp-wm.so
-libfkcpp-lsp: build/libfkcpp-lsp.so
 
 build/%.o: src/%.cpp | build $(GENERATED_TYPE_IDS)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
@@ -257,11 +264,12 @@ uninstall:
 	rm -f "$(DESTDIR)/usr/local/lib/libfkcpp-io.so"
 	rm -f "$(DESTDIR)/usr/local/lib/libfkcpp-term.so"
 	rm -f "$(DESTDIR)/usr/local/lib/libfkcpp-wm.so"
+	rm -f "$(DESTDIR)/usr/local/lib/libfkcpp-lsp.so"
 	rm -rf "$(DESTDIR)/usr/local/include/fkcpp"
 
 .PHONY: format
 format:
-	clang-format -i examples/*.cpp tests/*.cpp src/*.cpp src/wm/*.cpp include/fkcpp/*.hpp include/fkcpp/wm/*.hpp
+	clang-format -i examples/*.cpp tests/*.cpp src/*.cpp src/wm/*.cpp src/lsp/*.cpp include/fkcpp/*.hpp include/fkcpp/wm/*.hpp include/fkcpp/lsp/*.hpp
 
 .PHONY: check-format
 check-format:

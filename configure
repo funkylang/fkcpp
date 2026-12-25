@@ -282,6 +282,34 @@ do
 done
 echo ""
 
+# Make sure the generated headers are available before building
+echo "GENERATED_TYPE_IDS = \$(patsubst include/fkcpp/io/%.h.template,build/include/fkcpp/io/%.h,\$(TYPE_ID_TEMPLATES))"
+echo ""
+
+# ------------------------------------------------------------------ make rules
+# The `all` target is emitted FIRST so a bare `make` builds the libraries —
+# an earlier layout put `type_ids` first and bare `make` silently built
+# nothing but headers ("Nothing to be done for 'type_ids'").
+echo '.PHONY: all'
+echo "all: libfkcpp-io libfkcpp-term libfkcpp-wm libfkcpp-lsp"
+echo
+
+echo '.PHONY: libfkcpp-io'
+echo "libfkcpp-io: build/libfkcpp-io$DLL_EXTENSION"
+echo
+
+echo ".PHONY: libfkcpp-term"
+echo "libfkcpp-term: build/libfkcpp-term$DLL_EXTENSION"
+echo
+
+echo ".PHONY: libfkcpp-wm"
+echo "libfkcpp-wm: build/libfkcpp-wm$DLL_EXTENSION"
+echo
+
+echo ".PHONY: libfkcpp-lsp"
+echo "libfkcpp-lsp: build/libfkcpp-lsp$DLL_EXTENSION"
+echo
+
 # Make rule: generate type ID headers by calling the helper script
 echo '# Pattern rule: call generate_type_id.sh for each template'
 echo 'build/include/fkcpp/io/%.h: include/fkcpp/io/%.h.template | build'
@@ -291,9 +319,6 @@ MKTARGET_AT='$@'
 MKTARGET_STAR='$*'
 echo "${TAB}./generate_type_id.sh ${MKTARGET_LT} ${MKTARGET_AT} ${MKTARGET_STAR}"
 
-# Make sure the generated headers are available before building
-echo "GENERATED_TYPE_IDS = \$(patsubst include/fkcpp/io/%.h.template,build/include/fkcpp/io/%.h,\$(TYPE_ID_TEMPLATES))"
-echo ""
 echo ".PHONY: type_ids"
 echo "type_ids: \$(GENERATED_TYPE_IDS)"
 echo """"
@@ -302,6 +327,7 @@ echo """"
 IO_SRC='src/io_object.cpp src/posix.cpp src/file_operations.cpp'
 TERM_SRC='src/unicode.cpp src/keys.cpp src/editor.cpp src/color.cpp src/canvas.cpp src/terminal.cpp src/edit_window.cpp'
 WM_SRC='src/wm/window_manager.cpp src/wm/pane_tree.cpp src/wm/band_layout.cpp src/wm/slider.cpp'
+LSP_SRC='src/lsp/client.cpp src/lsp/json.cpp'
 
 printf 'IO_SRC ='
 for FILENAME in $IO_SRC
@@ -324,29 +350,20 @@ do
   printf "  $FILENAME"
 done
 echo
+printf 'LSP_SRC ='
+for FILENAME in $LSP_SRC
+do
+  echo ' \\'
+  printf "  $FILENAME"
+done
+echo
 echo "IO_OBJ = \$(patsubst src/%.cpp,build/%.o,\$(IO_SRC))"
 echo
 echo "TERM_OBJ = \$(patsubst src/%.cpp,build/%.o,\$(TERM_SRC))"
 echo
 echo "WM_OBJ = \$(patsubst src/%.cpp,build/%.o,\$(WM_SRC))"
 echo
-
-# ------------------------------------------------------------------ make rules
-echo
-echo '.PHONY: all'
-echo "all: libfkcpp-io libfkcpp-term libfkcpp-wm"
-echo
-
-echo '.PHONY: libfkcpp-io'
-echo "libfkcpp-io: build/libfkcpp-io$DLL_EXTENSION"
-echo
-
-echo ".PHONY: libfkcpp-term"
-echo "libfkcpp-term: build/libfkcpp-term$DLL_EXTENSION"
-echo
-
-echo ".PHONY: libfkcpp-wm"
-echo "libfkcpp-wm: build/libfkcpp-wm$DLL_EXTENSION"
+echo "LSP_OBJ = \$(patsubst src/%.cpp,build/%.o,\$(LSP_SRC))"
 echo
 
 # object rule shared by all libraries; the generated type-ID headers are
@@ -356,7 +373,7 @@ echo "${TAB}\$(CXX) \$(CXXFLAGS) -c \$< -o \$@"
 echo
 
 echo 'build:'
-echo "${TAB}mkdir -p build build/wm"
+echo "${TAB}mkdir -p build build/wm build/lsp"
 echo
 
 # io library
@@ -375,6 +392,13 @@ echo
 echo "build/libfkcpp-wm$DLL_EXTENSION: \$(WM_OBJ) build/libfkcpp-term$DLL_EXTENSION build/libfkcpp-io$DLL_EXTENSION"
 echo "${TAB}\$(CXX) \$(DLL_LINK_OPTIONS) -o \$@ \$(WM_OBJ) \\"
 echo "${TAB}  -Lbuild -lfkcpp-term -lfkcpp-io \$(RPATH_OPTIONS) \$(LDFLAGS) \$(LIBS)"
+echo
+
+# lsp library (links against io only — the LSP client is protocol + process
+# management; it has no terminal or widget dependency)
+echo "build/libfkcpp-lsp$DLL_EXTENSION: \$(LSP_OBJ) build/libfkcpp-io$DLL_EXTENSION"
+echo "${TAB}\$(CXX) \$(DLL_LINK_OPTIONS) -o \$@ \$(LSP_OBJ) \\"
+echo "${TAB}  -Lbuild -lfkcpp-io \$(RPATH_OPTIONS) \$(LDFLAGS) \$(LIBS)"
 echo
 
 # ------------------------------------------------------------- test programs
@@ -447,9 +471,12 @@ echo "${TAB}mkdir -p -- \"\$(DESTDIR)$PREFIX/include/fkcpp/\""
 echo "${TAB}cp build/libfkcpp-io$DLL_EXTENSION \"\$(DESTDIR)$PREFIX/lib/\""
 echo "${TAB}cp build/libfkcpp-term$DLL_EXTENSION \"\$(DESTDIR)$PREFIX/lib/\""
 echo "${TAB}cp build/libfkcpp-wm$DLL_EXTENSION \"\$(DESTDIR)$PREFIX/lib/\""
+echo "${TAB}cp build/libfkcpp-lsp$DLL_EXTENSION \"\$(DESTDIR)$PREFIX/lib/\""
 echo "${TAB}cp include/fkcpp/*.hpp \"\$(DESTDIR)$PREFIX/include/fkcpp/\""
 echo "${TAB}mkdir -p -- \"\$(DESTDIR)$PREFIX/include/fkcpp/wm/\""
 echo "${TAB}cp include/fkcpp/wm/*.hpp \"\$(DESTDIR)$PREFIX/include/fkcpp/wm/\""
+echo "${TAB}mkdir -p -- \"\$(DESTDIR)$PREFIX/include/fkcpp/lsp/\""
+echo "${TAB}cp include/fkcpp/lsp/*.hpp \"\$(DESTDIR)$PREFIX/include/fkcpp/lsp/\""
 if [ $OS = 'linux' ]
 then
   echo "${TAB}@echo '+++ It might be necessary to run ldconfig! +++'"
@@ -461,6 +488,7 @@ echo 'uninstall:'
 echo "${TAB}rm -f \"\$(DESTDIR)$PREFIX/lib/libfkcpp-io$DLL_EXTENSION\""
 echo "${TAB}rm -f \"\$(DESTDIR)$PREFIX/lib/libfkcpp-term$DLL_EXTENSION\""
 echo "${TAB}rm -f \"\$(DESTDIR)$PREFIX/lib/libfkcpp-wm$DLL_EXTENSION\""
+echo "${TAB}rm -f \"\$(DESTDIR)$PREFIX/lib/libfkcpp-lsp$DLL_EXTENSION\""
 echo "${TAB}rm -rf \"\$(DESTDIR)$PREFIX/include/fkcpp\""
 
 # ----------------------------------------------------------------- formatting
@@ -468,7 +496,7 @@ echo "${TAB}rm -rf \"\$(DESTDIR)$PREFIX/include/fkcpp\""
 echo
 echo '.PHONY: format'
 echo "format:"
-echo "${TAB}clang-format -i examples/*.cpp tests/*.cpp src/*.cpp src/wm/*.cpp include/fkcpp/*.hpp include/fkcpp/wm/*.hpp"
+echo "${TAB}clang-format -i examples/*.cpp tests/*.cpp src/*.cpp src/wm/*.cpp src/lsp/*.cpp include/fkcpp/*.hpp include/fkcpp/wm/*.hpp include/fkcpp/lsp/*.hpp"
 echo
 echo '.PHONY: check-format'
 echo "check-format:"
