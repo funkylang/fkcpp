@@ -200,9 +200,16 @@ bool Client::initialize_server(ServerProcess& server) {
   server.write("Content-Length: " + std::to_string(request.size()) + "\r\n\r\n");
   server.write(request);
 
-  // Read response (simplified — real impl parses Content-Length header).
-  std::string response = server.read_line();
-  // For now, assume success if we got any response.
+  // Read and parse the initialize response.
+  try {
+    JsonValue response = read_message(server);
+    if (!response.is_object() || response["result"].is_null()) {
+      return false;
+    }
+    // Server initialized successfully — we could inspect capabilities here.
+  } catch (const std::exception&) {
+    return false;
+  }
 
   // Send initialized notification.
   std::string notification = R"({"jsonrpc":"2.0","method":"initialized","params":{}})";
@@ -231,18 +238,57 @@ std::vector<SemanticToken> Client::request_semantic_tokens(
   server->write(did_open);
 
   // Request semantic tokens.
-  std::string request = R"({"jsonrpc":"2.0","id":)" + std::to_string(next_request_id_++) +
+  int request_id = next_request_id_++;
+  std::string request = R"({"jsonrpc":"2.0","id":)" + std::to_string(request_id) +
                         R"(,"method":"textDocument/semanticTokens/full","params":{"textDocument":{"uri":")" +
                         uri + R"("}}})";
 
   server->write("Content-Length: " + std::to_string(request.size()) + "\r\n\r\n");
   server->write(request);
 
-  // Read response (simplified).
-  std::string response = server->read_line();
-  // Parse JSON, extract data array... for now return empty.
+  // Read and parse the response.
+  std::vector<SemanticToken> tokens;
+  try {
+    JsonValue response = read_message(*server);
+    if (!response.is_object()) {
+      return tokens;
+    }
 
-  return {};
+    const JsonValue& result = response["result"];
+    if (!result.is_object() || !result["data"].is_array()) {
+      return tokens;
+    }
+
+    // Decode the data array: each token is 5 integers
+    // [deltaLine, deltaStartChar, length, tokenType, tokenModifiers]
+    const JsonArray& data = result["data"].as_array();
+    int line = 0;
+    int start_char = 0;
+
+    for (size_t i = 0; i + 4 < data.size(); i += 5) {
+      int delta_line = data[i].as_int();
+      int delta_start_char = data[i + 1].as_int();
+      int length = data[i + 2].as_int();
+      int token_type = data[i + 3].as_int();
+      int token_modifiers = data[i + 4].as_int();
+
+      line += delta_line;
+      start_char = (delta_line == 0) ? (start_char + delta_start_char) : delta_start_char;
+
+      SemanticToken token;
+      token.line = line;
+      token.start_char = start_char;
+      token.length = length;
+      token.token_type = token_type;
+      token.token_modifiers = token_modifiers;
+      tokens.push_back(token);
+    }
+  } catch (const std::exception&) {
+    // Parse error — return empty tokens.
+    return {};
+  }
+
+  return tokens;
 }
 
 std::string Client::escape_json(const std::string& str) {
