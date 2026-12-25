@@ -149,6 +149,47 @@ void test_reverse_swaps_colours() {
 }
 
 // ---------------------------------------------------------------------------
+// The trailing clear (CSI K) must respect MIXED backgrounds — Funky's
+// find_last_non_empty_column counts a trailing space as empty only when it
+// shares the row's LAST cell's clear colour (terminal.fky:1319-1327). The
+// character-only adaptation wiped a scrollbar strip (track/knob bgs) after
+// scheme-coloured content with one white-bg CSI K — the scrollbar defect
+// caught on a real screen ("disturbed" display, scrollbars overwritten).
+// Fixture: one row = text + white-bg empties, then a VERY_LIGHT_GREY-bg
+// strip; the pin is byte-level (mutation-verified: it fails under the old
+// character-only rule, passes with the restored one).
+void test_trailing_clear_respects_mixed_backgrounds() {
+  fkcpp::term::Terminal terminal;
+  terminal.resize(20, 1);
+
+  // Row 0: "AB" at columns 0-1, white-bg empties through column 13, then
+  // the strip: grey-bg empties at columns 14-19 (the row's LAST cell
+  // defines Funky's trailing-colour reference).
+  terminal.set_fg_color(fkcpp::term::BLACK);
+  terminal.set_bg_color(fkcpp::term::WHITE);
+  terminal.draw_text(0, 0, U"AB");
+  terminal.clear_region(2, 0, 12, 1);
+  terminal.set_bg_color(fkcpp::term::VERY_LIGHT_GREY);
+  terminal.clear_region(14, 0, 6, 1);
+
+  const std::string output = terminal.update();
+
+  // Funky's rule puts last_column at 13 (the first trailing cell whose bg
+  // differs from the row's last cell), so the CSI K clears ONLY the strip
+  // — and runs in the STRIP's colour, never the content white.
+  check(contains(output, "\x1b[48;2;224;224;224m\x1b[K"),
+        "the trailing clear runs in the row's last-cell background "
+        "(Funky's colour rule)");
+  check(!contains(output, "\x1b[48;2;255;255;255m\x1b[K"),
+        "no content-bg trailing clear over a mixed-background row — the "
+        "strip keeps its colours");
+
+  // The diff model holds: an unchanged canvas emits nothing.
+  check(terminal.update().empty(),
+        "the second pass emits nothing (diff model intact)");
+}
+
+// ---------------------------------------------------------------------------
 // Mouse decoding (B.2): the mixed chunk parser + the handler's wheel
 // promotion (Funky events.fky:50-57). Sequences are the wire format the
 // reporting modes deliver (`CSI < button;x;y M/m`, 1-based coordinates).
@@ -352,6 +393,7 @@ int main() {
   test_canvas_drawing_state();
   test_attribute_emission_toggle_pairs();
   test_reverse_swaps_colours();
+  test_trailing_clear_respects_mixed_backgrounds();
   test_mouse_decoding();
   test_wheel_promotion_in_handler();
   test_failed_initialize_restores_termios();

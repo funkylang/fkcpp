@@ -400,15 +400,20 @@ std::string Terminal::update() {
   for (int row = 0; row < height; ++row) {
     const std::size_t row_base = static_cast<std::size_t>(row) * width;
 
-    // find_last_non_empty_column (terminal.fky:1319-1327): trailing cells
-    // that are spaces count as empty (Funky additionally requires the row's
-    // trailing clear colour; our Cell carries no per-row trailing colour, so
-    // the character check is the adaptation — a cleared region with a
-    // non-default bg is still visually identical because the CSI K branch
-    // below clears WITH that cell's bg colour).
+    // find_last_non_empty_column (terminal.fky:1319-1327), with Funky's
+    // COLOUR rule restored: a trailing cell counts as empty only when it is
+    // a space AND shares the row's LAST cell's background — Funky's
+    // $clear_colour reference. The earlier character-only adaptation wiped
+    // mixed-background tails with one CSI K (a scrollbar strip after scheme-
+    // coloured content lost its colours to the clear); with the rule, the
+    // strip extends last_column and its cells emit individually, so the
+    // CSI K branch only ever fires where the tail is truly uniform.
     int last_column = -1;
+    const uint32_t trailing_background =
+        cells[row_base + static_cast<std::size_t>(width) - 1].bg_color;
     for (int column = width - 1; column >= 0; --column) {
-      if (!cells[row_base + column].is_empty()) {
+      const Cell &cell = cells[row_base + column];
+      if (!cell.is_empty() || cell.bg_color != trailing_background) {
         last_column = column;
         break;
       }
