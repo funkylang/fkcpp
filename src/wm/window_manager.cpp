@@ -1412,11 +1412,79 @@ bool WindowManager::handle_event(const io::event& event) {
 
 namespace {
 
+// The content viewport: the band minus what the scrollbars reserve. Funky's
+// move functions and check_contents read content_height_of /
+// content_width_of — the fields $maybe_add_scrollbars stores after its
+// reservations (window_manager.fky:1085, 1092, 1097-1098); fkcpp derives
+// the same numbers from the computed needs flags instead of storing them
+// (one source of truth, nothing to drift). Vertical overflow reserves no
+// width; the vertical bar reserves 2 columns; the horizontal bar reserves
+// 1 row (Funky's content_height = height-1 minus the row when shown).
 int band_height_of(const Window& window) {
-  return std::max(0, window.height - 1);
+  const int reserved_rows = window.needs_a_horizontal_scrollbar ? 1 : 0;
+  return std::max(0, window.height - 1 - reserved_rows);
 }
 
-int band_width_of(const Window& window) { return std::max(0, window.width); }
+int band_width_of(const Window& window) {
+  const int reserved_columns = window.needs_a_vertical_scrollbar ? 2 : 0;
+  return std::max(0, window.width - reserved_columns);
+}
+
+// Funky's $maybe_add_scrollbars (window_manager.fky:1071-1104), transcribed
+// in its exact order — judge, reserve, re-judge — which is what makes the
+// bars content-demanded only (settled 2026-12-25): every bar that ends up
+// flagged corresponds to overflow the FINAL viewport really has, and one
+// bar's reservation never summons the other on its own. The extent reads
+// max_x/max_y include a defined cursor standing beyond the content (Funky
+// lines 1079-1082); the trailing clamps keep the scroll offsets from
+// passing the content end (lines 1099-1102) — min() against the current
+// offset, so an intentionally smaller offset survives.
+//
+// Mechanism adaptation (flagged): Funky re-runs this on layout and content
+// changes; fkcpp windows carry their extent as unobservable owner data
+// until widgets bring a content buffer, so the manager recomputes every
+// update() pass instead — pure and idempotent given its inputs, so no
+// behaviour drifts, and the call sites can narrow to Funky's triggers when
+// C8 lands set_content. The plain-text-mode guard on the vertical bar has
+// no fkcpp input yet (TEDI toggles it per window) and joins with the
+// widget work.
+void compute_scrollbar_needs(Window& window) {
+  int width = window.width;
+  int content_height = std::max(0, window.height - 1);  // Funky: -1 title row
+  int max_x = window.content_width;
+  int max_y = window.content_height;
+  if (window.cursor_column.has_value()) {
+    max_x = std::max(max_x, *window.cursor_column);
+  }
+  if (window.cursor_row.has_value()) {
+    max_y = std::max(max_y, *window.cursor_row);
+  }
+
+  bool show_horizontal = window.has_a_horizontal_scrollbar && max_x > width;
+  if (show_horizontal) {
+    content_height -= 1;  // reserve the bar's row
+  }
+  const bool show_vertical =
+      window.has_a_vertical_scrollbar && max_y > content_height;
+  if (show_vertical) {
+    width -= 2;  // reserve the bar's columns
+  }
+  // The recompute (Funky line 1094): with the vertical bar's columns gone,
+  // content that now overflows is overflow the user really sees.
+  if (!show_horizontal && max_x > width) {
+    show_horizontal = true;
+    content_height -= 1;
+  }
+
+  window.needs_a_horizontal_scrollbar = show_horizontal;
+  window.needs_a_vertical_scrollbar = show_vertical;
+  window.first_visible_column =
+      std::min(window.first_visible_column,
+               std::max(1, max_x - band_width_of(window) + 1));
+  window.first_visible_row =
+      std::min(window.first_visible_row,
+               std::max(1, max_y - band_height_of(window) + 1));
+}
 
 }  // namespace
 
@@ -1647,6 +1715,19 @@ std::string WindowManager::update() {
     relayout();
   }
 
+  // Scrollbar necessity + offset clamps run EVERY pass, ahead of
+  // scroll-follow: window extents are unobservable owner data in v1 (no
+  // set_content operation yet — the mechanism adaptation flagged at
+  // compute_scrollbar_needs), so the flags and the first_visible clamps
+  // re-derive from the live extent each pass instead of hooking mutation
+  // points. Pure and idempotent given its inputs; check_contents and the
+  // move functions then read the reserved viewport through band_height_of
+  // / band_width_of, exactly Funky's content_height_of / content_width_of
+  // reads.
+  for (auto& owned_window : windows) {
+    compute_scrollbar_needs(*owned_window);
+  }
+
   // Funky's prepare_update cycle (window_manager.fky:490-518): when a
   // mutation left the manager not up to date, scroll-follow runs BEFORE
   // painting — the cursor stays visible in the band it was moved into.
@@ -1748,6 +1829,12 @@ void WindowManager::relayout() {
   pane_tree.collect_leaves(leaves);
   for (PaneNode* leaf : leaves) {
     layout_leaf_bands(leaf->rectangle, leaf->window_bands, focused);
+    // Scrollbar necessity rides the geometry: every band re-derives its
+    // needs flags + offset clamps the moment its rectangle changes
+    // (Funky's layout_windows calls maybe_add_scrollbars per window).
+    for (Window* window : leaf->window_bands) {
+      compute_scrollbar_needs(*window);
+    }
   }
 }
 

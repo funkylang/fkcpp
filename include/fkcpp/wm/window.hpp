@@ -88,6 +88,22 @@ class Window {
   int content_width = 0;
   int content_height = 0;
 
+  // Scrollbar state — Funky's per-window flags (proto_window,
+  // window_manager.fky:216-219) and its computed necessity
+  // ($maybe_add_scrollbars, window_manager.fky:1071-1104). The has_a_*
+  // pair mirrors create_window's HORIZONTAL_SCROLLBAR / VERTICAL_SCROLLBAR
+  // options (Funky defaults true): an app may opt a window out of either
+  // bar. The needs_a_* pair is COMPUTED by the manager's layout pass from
+  // the extent against the band — public data like the rest, never set by
+  // apps. A bar appears only when the content demands it in the FINAL
+  // viewport (settled 2026-12-25): one bar's reservation must never cause
+  // the other to appear, and no bar persists for overflow the final
+  // viewport does not have.
+  bool has_a_horizontal_scrollbar = true;
+  bool has_a_vertical_scrollbar = true;
+  bool needs_a_horizontal_scrollbar = false;
+  bool needs_a_vertical_scrollbar = false;
+
   // Closure notification: close_window fires this AFTER the
   // window is scrubbed, erased and relaid out — by then the Window object
   // is gone and any pointer to it dangles, so the callback carries nothing:

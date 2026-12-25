@@ -570,6 +570,11 @@ void test_scroll_follow_check_contents() {
   window.cursor_row = 5;
   window.cursor_column = 5;
   wm.update();  // baseline (clean pass: no scroll-follow runs)
+  // The 100x100 extent overflows the 20x10 window in BOTH directions, so
+  // the scrollbar computation arms both bars: the viewport check_contents
+  // and the move bounds read is 18 columns x 8 rows (Funky's
+  // content_width_of/content_height_of — the reserved viewport). The
+  // vertical margin stays 8 >> 2 = 2; the horizontal one becomes 18 >> 2 = 4.
 
   // The dirty flag gates the follow (Funky's prepare_update): direct field
   // writes do NOT re-arm it — only WM mutations do. A cursor parked far
@@ -580,21 +585,21 @@ void test_scroll_follow_check_contents() {
         "clean passes never run scroll-follow (direct writes stay inert)");
 
   // Arming via a WM mutation runs the follow on the next update. Cursor 50
-  // with the band at row 1: bottom_y = 1+9-1-2 = 7, 50 > 7 → last_visible =
-  // min(50+2, 100) = 52 → first = max(52-9+1, 1) = 44. The cursor lands
+  // with the band at row 1: bottom_y = 1+8-1-2 = 6, 50 > 6 → last_visible =
+  // min(50+2, 100) = 52 → first = max(52-8+1, 1) = 45. The cursor lands
   // exactly `margin` above the band bottom — stable on the next pass.
   press_key(wm, fkcpp::term::KC::CURSOR_LEFT);  // any move arms the flag
   wm.update();
-  check(window.first_visible_row == 44,
+  check(window.first_visible_row == 45,
         "a deep cursor scrolls until the margin opens below it");
   wm.update();
-  check(window.first_visible_row == 44 && window.cursor_row == 50,
+  check(window.first_visible_row == 45 && window.cursor_row == 50,
         "the follow is stable and never moves the cursor itself");
 
-  // One more armed pass scrolls again: cursor 46, band at 44 → bottom_y =
-  // 44+9-1-2 = 50; 46 < top_y = 44+2 = 46? No — inside. Move the cursor up
-  // past the TOP margin instead: cursor_row 20, band 44 → top_y = 46,
-  // 20 < 46 → first = max(20-2, 1) = 18.
+  // One more armed pass scrolls again: cursor 46, band at 45 → bottom_y =
+  // 45+8-1-2 = 50; 46 < top_y = 45+2 = 47? No — inside. Move the cursor up
+  // past the TOP margin instead: cursor_row 20, band 45 → top_y = 47,
+  // 20 < 47 → first = max(20-2, 1) = 18.
   window.cursor_row = 20;
   press_key(wm, fkcpp::term::KC::CURSOR_LEFT);
   wm.update();
@@ -609,24 +614,24 @@ void test_scroll_follow_check_contents() {
   check(window.first_visible_row == 1,
         "the upward follow floors at content row 1");
 
-  // Horizontal mirror: margin = 20 >> 2 = 5 columns. Cursor 30 with the
-  // band at column 1 → right_x = 1+20-1-5 = 15; 30 > 15 → last_visible =
-  // min(35, max(content_width, width)=100) = 35 → first = max(35-20+1,1)
-  // = 16.
+  // Horizontal mirror: margin = 18 >> 2 = 4 columns (the vertical bar's
+  // reservation narrowed the viewport). Cursor 30 with the band at column
+  // 1 → right_x = 1+18-1-4 = 14; 30 > 14 → last_visible = min(34,
+  // max(content_width, width)=100) = 34 → first = max(34-18+1,1) = 17.
   window.cursor_row = 5;
   window.first_visible_row = 1;
   window.cursor_column = 30;
   window.first_visible_column = 1;
   press_key(wm, fkcpp::term::KC::CURSOR_UP);
   wm.update();
-  check(window.first_visible_column == 16,
+  check(window.first_visible_column == 17,
         "cursor past the right margin scrolls columns after it");
   wm.update();
-  check(window.first_visible_column == 16,
+  check(window.first_visible_column == 17,
         "the horizontal follow is stable once inside");
 
-  // Left mirror: cursor 2, band at 16 → left_x = 16+5 = 21; 2 < 21 →
-  // first = max(2-5, 1) = 1.
+  // Left mirror: cursor 2, band at 17 → left_x = 17+4 = 21; 2 < 21 →
+  // first = max(2-4, 1) = 1.
   window.cursor_column = 2;
   press_key(wm, fkcpp::term::KC::CURSOR_RIGHT);
   wm.update();
@@ -2410,6 +2415,151 @@ void test_dialog_push_buttons() {
         " and leaves the other untouched");
 }
 
+// ---------------------------------------------------------------------------
+void test_scrollbar_necessity() {
+  // The bars appear only when the content demands them in the FINAL
+  // viewport (settled 2026-12-25) — Funky's $maybe_add_scrollbars order:
+  // judge horizontal at full width, reserve its row, judge vertical against
+  // the reserved height, reserve its columns, re-judge horizontal against
+  // what the vertical bar left (window_manager.fky:1071-1104). Every case
+  // closes its window afterwards: bands SHARE the leaf's rows, so a case
+  // only sees the full 40x12 geometry while it is alone in the stack.
+  fkcpp::term::Terminal terminal;
+  terminal.resize(40, 12);
+  fkcpp::wm::WindowManager wm(terminal);
+
+  // Content fitting the band (39 of 40 columns, 11 of 11 rows): no bars.
+  fkcpp::wm::Window &fits = wm.create_window("fits");
+  fits.content_width = 39;
+  fits.content_height = 11;
+  wm.update();
+  check(!fits.needs_a_horizontal_scrollbar && !fits.needs_a_vertical_scrollbar,
+        "content fitting the band shows no bars");
+  wm.close_window(fits);
+
+  // Vertical overflow only: the vertical bar alone. Its 2 reserved columns
+  // leave a 38-column viewport and the content fits THAT (38) — the
+  // reservation summons nothing (settled 2026-12-25's pin).
+  fkcpp::wm::Window &tall = wm.create_window("tall");
+  tall.content_width = 38;
+  tall.content_height = 30;
+  wm.update();
+  check(!tall.needs_a_horizontal_scrollbar && tall.needs_a_vertical_scrollbar,
+        "vertical overflow shows the vertical bar only — the reservation "
+        "summons nothing");
+  wm.close_window(tall);
+
+  // Horizontal overflow only: the horizontal bar alone. Its reserved row
+  // shrinks the band to 10, so the content height must fit THAT (10 rows)
+  // to keep the vertical bar inert — the two reservations are judged in
+  // Funky's order, each against what the previous one left.
+  fkcpp::wm::Window &wide = wm.create_window("wide");
+  wide.content_width = 60;
+  wide.content_height = 10;
+  wm.update();
+  check(wide.needs_a_horizontal_scrollbar && !wide.needs_a_vertical_scrollbar,
+        "horizontal overflow shows the horizontal bar only");
+  wm.close_window(wide);
+
+  // Both directions overflow: both bars.
+  fkcpp::wm::Window &big = wm.create_window("big");
+  big.content_width = 60;
+  big.content_height = 30;
+  wm.update();
+  check(big.needs_a_horizontal_scrollbar && big.needs_a_vertical_scrollbar,
+        "overflow in both directions shows both bars");
+  wm.close_window(big);
+
+  // The re-judge (Funky line 1094): content exactly as wide as the window
+  // fits at full width, but with the vertical bar's 2 columns gone it
+  // overflows the FINAL viewport — that overflow is real (the last columns
+  // are unreachable without scrolling), so the horizontal bar is
+  // content-demanded and shows. Content in (W-2, W] with a vertical bar
+  // lands here; at or below W-2 it does not (the "tall" case above).
+  fkcpp::wm::Window &edge = wm.create_window("edge");
+  edge.content_width = 40;
+  edge.content_height = 30;
+  wm.update();
+  check(edge.needs_a_horizontal_scrollbar && edge.needs_a_vertical_scrollbar,
+        "overflow appearing only after the vertical reservation is real in "
+        "the final viewport — both bars show");
+  wm.close_window(edge);
+
+  // Opt-out (Funky's create_window options): declining the VERTICAL bar
+  // suppresses it — 30-row content overflows, but the window said no.
+  fkcpp::wm::Window &opted = wm.create_window("opted");
+  opted.content_width = 38;
+  opted.content_height = 30;
+  opted.has_a_vertical_scrollbar = false;
+  wm.update();
+  check(!opted.needs_a_vertical_scrollbar,
+        "has_a_vertical_scrollbar = false opts the bar out");
+  wm.close_window(opted);
+
+  // The horizontal opt-out has a Funky QUIRK, transcribed as-is and
+  // flagged: the line-1094 re-judge does NOT consult the option, so wide
+  // content summons the bar even with has_a_horizontal_scrollbar = false
+  // (the initial judge at line 1084 honours it; the re-judge overrides).
+  fkcpp::wm::Window &opted_wide = wm.create_window("opted_wide");
+  opted_wide.content_width = 60;
+  opted_wide.content_height = 5;
+  opted_wide.has_a_horizontal_scrollbar = false;
+  wm.update();
+  check(opted_wide.needs_a_horizontal_scrollbar,
+        "Funky quirk kept: the re-judge ignores the horizontal opt-out");
+  wm.close_window(opted_wide);
+
+  // The cursor standing beyond the content extends the demanded extent
+  // (Funky lines 1079-1082): fitting content + a cursor past the right
+  // edge demands the horizontal bar.
+  fkcpp::wm::Window &cursor_wide = wm.create_window("cursor_wide");
+  cursor_wide.content_width = 30;
+  cursor_wide.content_height = 5;
+  cursor_wide.cursor_column = 45;
+  wm.update();
+  check(cursor_wide.needs_a_horizontal_scrollbar,
+        "a cursor beyond the content extends the extent — the bar follows");
+  wm.close_window(cursor_wide);
+
+  // Offset clamps (Funky lines 1099-1102): an offset past the content end
+  // is pulled back to the last full band position — computed against the
+  // RESERVED viewport here (both bars show for this extent: 50 > 40 arms
+  // the horizontal, then 25 > 10 the vertical), so the stops are 50-38+1
+  // and 25-10+1. A smaller offset survives untouched (move_end's no-floor
+  // quirk keeps working through the min()).
+  fkcpp::wm::Window &clamped = wm.create_window("clamped");
+  clamped.content_width = 50;
+  clamped.content_height = 25;
+  clamped.first_visible_column = 48;
+  clamped.first_visible_row = 20;
+  wm.update();
+  check(clamped.first_visible_column == 13 && clamped.first_visible_row == 16,
+        "offsets past the content end clamp to the last full band position");
+  wm.close_window(clamped);
+
+  // The reserved viewport drives the move bounds — observed through the
+  // PUBLIC surface (END's stop), not a mirror of an internal reader: with
+  // no vertical bar END stops at 50-40+1; once the extent overflows
+  // vertically and the bar arms, the same END stops at 50-38+1 (Funky
+  // reads content_width_of, the reserved viewport).
+  fkcpp::wm::Window &bounded = wm.create_window("bounded");
+  bounded.content_width = 50;
+  bounded.content_height = 5;  // height fits: no vertical bar yet
+  wm.update();
+  press_key(wm, fkcpp::term::KC::END);
+  check(
+      bounded.first_visible_column == 11 && !bounded.needs_a_vertical_scrollbar,
+      "without the vertical bar END stops at content end minus full width");
+  bounded.content_height = 30;  // now it overflows vertically
+  wm.update();                  // the pass re-derives: the bar arms
+  check(bounded.needs_a_vertical_scrollbar, "the extent change arms the bar");
+  press_key(wm, fkcpp::term::KC::HOME);
+  press_key(wm, fkcpp::term::KC::END);
+  check(bounded.first_visible_column == 13,
+        "with the bar END stops two columns earlier (the reserved viewport)");
+  wm.close_window(bounded);
+}
+
 }  // namespace
 
 int main() {
@@ -2445,6 +2595,7 @@ int main() {
   test_title_bar_buttons();
   test_window_close_notification();
   test_dialog_push_buttons();
+  test_scrollbar_necessity();
 
   if (failures == 0) {
     std::cout << "\nall wm window-core tests passed\n";
