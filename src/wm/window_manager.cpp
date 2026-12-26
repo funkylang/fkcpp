@@ -2024,8 +2024,37 @@ void WindowManager::paint_window(Window& window) const {
     }
   }
 
-  // The content band: blit the window's canvas visible slice into the screen
-  // Canvas at the band origin. This is Michael's model made concrete —
+  // The content band: FIRST clear it with the window's background colour,
+  // then blit the canvas's visible slice into it at the band origin. The
+  // per-pass clear is Funky's $show_contents safety net (window_manager.fky:
+  // "clear view &terminal" with the window's clear colour before copying):
+  // without it, cells the blit does not cover — rows below a short
+  // content end, columns past a short line, strips a scrollbar left when
+  // it disappeared, cells a resize shifted into the band — would survive
+  // as screen residue. fkcpp clears the FULL content band (width ×
+  // height-1) rather than just the reserved viewport: the slider strips
+  // repaint fully anyway, and the wider clear also covers a bar's old
+  // strip the moment the bar goes away. The window canvas's background
+  // colour IS the window's clear colour (Funky's clear_colour_of, default
+  // WHITE = fkcpp's DEFAULT_BG_COLOR).
+  //
+  // The skip gate is Funky's own ($show_contents: "is_minimized && !=
+  // focused → next"): a minimized NON-focused window's band collapsed to
+  // its title line (the layout's exclusion) and paints nothing; a
+  // MINIMIZED FOCUSED window is spared the collapse and keeps painting —
+  // Funky's quirk, kept verbatim.
+  const bool skip_content_paint =
+      window.size_state == window_size_state::MINIMIZED && focused != &window;
+  if (!skip_content_paint) {
+    terminal.set_bg_color(window.canvas.drawing_bg_color());
+    terminal.set_fg_color(window.canvas.drawing_fg_color());
+    terminal.clear_text_attributes();
+    terminal.clear_region(window.x, window.y + 1, window.width,
+                          window.height - 1);
+  }
+
+  // The blit: the window's canvas visible slice onto the screen Canvas at
+  // the band origin. This is Michael's model made concrete —
   // "scrolling a window is just copying another part of the window's canvas
   // to the terminal" (settled 2026-12-26, window-canvas concept Step 1).
   // Funky's $show_contents (window_manager.fky:673-700) does the same per
@@ -2035,9 +2064,11 @@ void WindowManager::paint_window(Window& window) const {
   // zero app work — the canvas is content-sized, not viewport-sized.
   // Minimized windows have no content band to blit (their band collapsed
   // to the title line); a maximized window's band fills the pane but the
-  // blit geometry is identical.
-  if (window.size_state != window_size_state::MINIMIZED &&
-      window.content_height > 0 && window.content_width > 0) {
+  // blit geometry is identical. The skip gate above covers the minimized
+  // non-focused case; a focused minimized window still blits (Funky's
+  // exclusion).
+  if (!skip_content_paint && window.content_height > 0 &&
+      window.content_width > 0) {
     const int viewport_width = window.viewport_width();
     const int viewport_height = window.viewport_height();
     if (viewport_width > 0 && viewport_height > 0) {

@@ -252,20 +252,20 @@ void test_minimized_shows_title_bar_only() {
   fkcpp::wm::WindowManager wm(terminal);
 
   fkcpp::wm::Window &window = wm.create_window("Mini");
-  terminal.draw_text(0, 2, "content");
-  wm.update();  // baseline: title bar + app content on the canvas
+  // The window owns its content: the canvas IS the band (the Step 2
+  // contract — the app draws into the canvas, the WM clears and blits).
+  window.set_content_size(18, 3);
+  window.canvas.draw_text(0, 0, "content");
+  wm.update();  // baseline: title bar + the blitted canvas
 
   check(terminal.get_cell(0, 0).character == U'M',
         "the title bar is painted from a fresh window");
-  check(terminal.get_cell(0, 2).character == U'c',
-        "app content lives in the window's band");
+  check(terminal.get_cell(0, 1).character == U'c',
+        "the canvas content blits into the band");
 
-  // Minimize: the layout collapses a minimized NON-focused band to
-  // its title line and flows the freed rows to siblings — but only when
-  // the change is armed. Direct field writes do not arm a relayout (the
-  // shrink/enlarge WM operations that will, are a later step), so this
-  // pass paints exactly as before: Funky's branch-1 exclusion also spares
-  // the FOCUSED window's band from the collapse outright.
+  // Minimize while FOCUSED: Funky's branch-1 exclusion spares the band
+  // from the collapse, and $show_contents' gate (is_minimized && !=
+  // focused) keeps painting it — the window keeps its content visible.
   window.size_state = fkcpp::wm::window_size_state::MINIMIZED;
   wm.update();
 
@@ -273,10 +273,27 @@ void test_minimized_shows_title_bar_only() {
         "a minimized window keeps its title bar");
   check(terminal.get_cell(0, 0).bg_color == 0x00C0C0u,
         "the minimized title bar keeps the focus tint");
-  check(terminal.get_cell(0, 2).character == U'c',
-        "minimized paint skips the content band entirely");
+  check(terminal.get_cell(0, 1).character == U'c',
+        "a minimized FOCUSED window keeps painting (Funky's exclusion)");
   check(wm.update().empty(),
         "a second minimized pass emits nothing (diff model)");
+
+  // The non-focused side of the gate: restore normal, give focus to a
+  // sibling, then shrink through the WM op — the band collapses to its
+  // title line and paint skips it entirely. The collapsed band's cells
+  // are left as they are (clearing them would erase content the moment
+  // a window shrinks); the freed rows flow to the sibling, whose own
+  // clear+blit paints over them.
+  window.size_state = fkcpp::wm::window_size_state::NORMAL;
+  fkcpp::wm::Window &other = wm.create_window("Other");  // takes focus
+  wm.shrink(window);
+  check(window.height == 1 && other.y == 1,
+        "the collapse: title line only, the sibling absorbs the rows");
+  wm.update();
+  check(terminal.get_cell(0, 0).character == U'M',
+        "the collapsed window keeps its title line");
+  check(terminal.get_cell(0, 1).character == U'O',
+        "the freed rows carry the sibling's title (painted over)");
 
   // The collapse itself is the layout accounting, verified directly in
   // test_layout_leaf_bands (title-line collapse + sibling absorption).
@@ -1340,8 +1357,10 @@ void test_message_line_and_status() {
         "the vacated row re-tightens with the next message");
 
   // Removal frees the rows; an unknown id is a silent no-op. The stack
-  // re-tightens from the band's top; rows that leave the band keep their
-  // cells (the WM clears what it paints, nothing else — Funky parity).
+  // re-tightens from the band's top. The freed rows re-enter the window's
+  // band, and the window's per-pass clear repaints them with its own
+  // background — the WM clears what it paints (Funky's $show_contents
+  // clears the view every pass); nothing stale survives a band change.
   wm.remove_message(2);
   wm.remove_message(99);
   check(window.height == 6, "removing a message gives its rows back");
@@ -1349,8 +1368,8 @@ void test_message_line_and_status() {
   check(terminal.get_cell(0, 6).character == U'x' &&
             terminal.get_cell(0, 9).character == U'o',
         "the stack re-tightens from the band's top after the removal");
-  check(terminal.get_cell(0, 5).character == U't',
-        "rows freed by a removal keep their cells until painted over");
+  check(terminal.get_cell(0, 5).character == U' ',
+        "freed rows are repainted by the window's band clear (no residue)");
 
   // An empty text is a removal, not a blank message.
   wm.show_message(1, 60, "");
@@ -1366,13 +1385,11 @@ void test_message_line_and_status() {
   wm.update();
   check(window.height == 10,
         "a timeout-zero message expires on the next update (band restored)");
-  // Rows keep their cells from the LAST painted pass: the 'o' here is
-  // msg1's text, painted at the band's bottom by an earlier update — the
-  // WM never clears rows that left a band (Funky draws what exists). From
-  // once widgets exist the widget overwrites its band; v1 windows own empty
-  // canvas.
-  check(terminal.get_cell(0, 9).character == U'o',
-        "rows freed by expiry keep their cells until something paints them");
+  // The restored band's window clear repaints the rows the expired
+  // message had occupied — same contract as the removal above: no stale
+  // cells survive a band change.
+  check(terminal.get_cell(0, 9).character == U' ',
+        "rows freed by expiry are repainted by the window's band clear");
 
   // The status band: top row, right-aligned, BLACK on VERY_LIGHT_GREY —
   // and its row carves the window region down by one (first_y parity).
@@ -2979,19 +2996,24 @@ void test_canvas_minimized_window_blits_nothing() {
   check(terminal.get_cell(0, 1).character == U'H',
         "a normal window blits its canvas");
 
-  // Minimize: the blit is skipped (the band collapsed to the title line).
-  // The collapsed band's cells are LEFT AS THEY ARE — clearing them would
-  // erase content the moment a window shrinks (the documented minimize
-  // contract, verified in test_minimized_shows_title_bar_only). So the
-  // last-blitted "HIDDEN" stays on the canvas; what changes is that no
-  // FRESH blit happens. Pin: the title bar still paints, and a second
-  // update emits nothing (the skipped blit changed no cells).
+  // A minimized FOCUSED window is spared the collapse (Funky's branch-1
+  // exclusion) and $show_contents' gate keeps painting it — the content
+  // stays visible.
   window.size_state = fkcpp::wm::window_size_state::MINIMIZED;
   wm.update();
-  check(terminal.get_cell(0, 0).character == U'M',
-        "a minimized window keeps its title bar");
-  check(wm.update().empty(),
-        "the minimized pass blits nothing (no fresh cells, diff model)");
+  check(terminal.get_cell(0, 1).character == U'H',
+        "a minimized FOCUSED window keeps blitting (Funky's exclusion)");
+
+  // The skip applies to a minimized NON-focused window: give focus to a
+  // sibling and shrink through the WM op — the band collapses to its
+  // title line and paint skips it (the collapsed cells are left as they
+  // are; the sibling's own clear+blit paints over the freed rows).
+  window.size_state = fkcpp::wm::window_size_state::NORMAL;
+  wm.create_window("Other");  // takes focus
+  wm.shrink(window);
+  wm.update();
+  check(terminal.get_cell(0, 1).character == U'O',
+        "a collapsed window paints nothing (the sibling's title takes over)");
 }
 
 }  // namespace

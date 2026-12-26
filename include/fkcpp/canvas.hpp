@@ -125,6 +125,14 @@ class Canvas {
   void set_fg_color(uint32_t rgb) noexcept { fg_color = rgb; }
   void set_bg_color(uint32_t rgb) noexcept { bg_color = rgb; }
 
+  // The drawing colours' readers — the WM's band clear reads the canvas
+  // background to blank a window's content band with the app's own
+  // background colour (Funky's clear view with clear_colour_of,
+  // window_manager.fky $show_contents). Named drawing_*_color: the
+  // members themselves carry the plain names.
+  [[nodiscard]] uint32_t drawing_fg_color() const noexcept { return fg_color; }
+  [[nodiscard]] uint32_t drawing_bg_color() const noexcept { return bg_color; }
+
   // Current text-attribute drawing state (same pattern as the colours):
   // set REPLACES the mask, add ORs bits in, clear resets to none. Cells
   // born from draw_text/clear_cell carry it (the viewers' markdown/HTML/
