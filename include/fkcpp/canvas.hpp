@@ -108,6 +108,16 @@ class Canvas {
   // binding the u32string overload — no ambiguity between the two.)
   void draw_text(int column, int row, std::string_view utf8);
 
+  // Copy a rectangular region of THIS canvas into another at a target
+  // position (cell coordinates in each surface's own space). The source
+  // rectangle is clipped to this canvas; destination cells outside the
+  // target are skipped — Funky's $std::copy shape (generic_terminal.fky),
+  // which the window composite rides: a window canvas blits its visible
+  // slice into the screen canvas at the band origin.
+  void copy_region_to(Canvas& target, int source_column, int source_row,
+                      int region_width, int region_height, int target_column,
+                      int target_row) const;
+
   void clear();
 
   // Current drawing colours (setters; the clean-slate defaults above are

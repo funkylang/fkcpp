@@ -74,6 +74,35 @@ void Canvas::draw_text(int column, int row, std::string_view utf8) {
   draw_text(column, row, fkcpp::unicode::decode(bytes, utf8.size()));
 }
 
+void Canvas::copy_region_to(Canvas& target, int source_column, int source_row,
+                            int region_width, int region_height,
+                            int target_column, int target_row) const {
+  // Clip the source rectangle to THIS canvas first: cells outside never
+  // get read. The destination skips cells outside the target (the same
+  // per-cell bounds-check discipline as clear_region — Funky's $std::copy
+  // clips both sides).
+  const int clipped_source_column = std::max(source_column, 0);
+  const int clipped_source_row = std::max(source_row, 0);
+  const int clipped_end_column = std::min(source_column + region_width, width);
+  const int clipped_end_row = std::min(source_row + region_height, height);
+
+  for (int source_y = clipped_source_row; source_y < clipped_end_row;
+       ++source_y) {
+    const int target_y = target_row + (source_y - source_row);
+    if (target_y < 0 || target_y >= target.height) {
+      continue;  // destination row outside the target
+    }
+    for (int source_x = clipped_source_column; source_x < clipped_end_column;
+         ++source_x) {
+      const int target_x = target_column + (source_x - source_column);
+      if (target_x < 0 || target_x >= target.width) {
+        continue;  // destination cell outside the target
+      }
+      target.set_cell(target_x, target_y, get_cell(source_x, source_y));
+    }
+  }
+}
+
 void Canvas::clear() { clear_region(0, 0, width, height); }
 
 }  // namespace fkcpp::term

@@ -2024,12 +2024,46 @@ void WindowManager::paint_window(Window& window) const {
     }
   }
 
-  // The content band is NOT touched here: it was cleared at creation (clean
-  // slate); once the widget work lands, the window's widget repaints it. A
-  // minimized window's layout collapses its band to the title line and the
-  // accounting) and the freed rows flow to siblings — but the collapsed
-  // band's cells are simply left as they are: clearing them would erase
-  // widget content the moment a window shrinks.
+  // The content band: blit the window's canvas visible slice into the screen
+  // Canvas at the band origin. This is Michael's model made concrete —
+  // "scrolling a window is just copying another part of the window's canvas
+  // to the terminal" (settled 2026-12-26, window-canvas concept Step 1).
+  // Funky's $show_contents (window_manager.fky:673-700) does the same per
+  // row via content(cy); fkcpp's cell-grid canvas blits the whole visible
+  // slice in one copy_region_to call. The view offset (first_visible_row/
+  // column) selects WHICH PART of the canvas is copied; scrolling needs
+  // zero app work — the canvas is content-sized, not viewport-sized.
+  // Minimized windows have no content band to blit (their band collapsed
+  // to the title line); a maximized window's band fills the pane but the
+  // blit geometry is identical.
+  if (window.size_state != window_size_state::MINIMIZED &&
+      window.content_height > 0 && window.content_width > 0) {
+    const int viewport_width = window.viewport_width();
+    const int viewport_height = window.viewport_height();
+    if (viewport_width > 0 && viewport_height > 0) {
+      // The source rectangle in canvas coordinates: rows
+      // [first_visible_row-1, first_visible_row-1+viewport_height), columns
+      // [first_visible_column-1, first_visible_column-1+viewport_width).
+      // Canvas coordinates are 0-based; the scroll state is 1-based Funky
+      // parity (Window's field docs), hence the -1.
+      const int source_row = window.first_visible_row - 1;
+      const int source_column = window.first_visible_column - 1;
+
+      // The destination rectangle in screen Canvas coordinates: the band's
+      // content area starts at (window.x, window.y+1) — the title row is
+      // window.y, content starts one row below (Funky parity).
+      const int target_column = window.x;
+      const int target_row = window.y + 1;
+
+      // Blit the visible slice. copy_region_to clips both source and
+      // destination per cell, so an offset that reads past the canvas end
+      // or writes past the screen edge is safe (the C7 scroll clamp keeps
+      // offsets in range anyway, but the blit does not trust it).
+      window.canvas.copy_region_to(terminal, source_column, source_row,
+                                   viewport_width, viewport_height,
+                                   target_column, target_row);
+    }
+  }
 
   // Scrollbars (Funky's $draw_scrollbars, window_manager.fky:745-773):
   // chrome of the window's EDGES, painted over everything in the band —

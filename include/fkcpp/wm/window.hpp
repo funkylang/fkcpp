@@ -8,6 +8,8 @@
 #include <string>
 #include <utility>  // std::move
 
+#include <fkcpp/canvas.hpp>  // term::Canvas — the window's content surface
+
 namespace fkcpp::wm {
 
 // Window size states — Funky's window state machine (window_manager.fky:
@@ -81,13 +83,46 @@ class Window {
   std::optional<int> cursor_row;
 
   // The window's content extent in rows/columns — Funky derives these from
-  // the content buffer (height_of(content_of(window))); fkcpp windows have
-  // no buffer of their own yet (widgets arrive later), so the extent is
-  // public data its owner sets. All move_* bounds and check_contents'
-  // margins read these. Default 0 = empty content (navigation is inert,
-  // matching a window with no content).
+  // the content buffer (height_of(content_of(window))). With the per-window
+  // canvas (settled 2026-12-26, window-canvas concept Step 1) the extent IS
+  // the canvas size: apps grow it through set_content_size / draw into the
+  // canvas, and every move_* bound and check_contents margin reads it from
+  // here. Default 0x0 = empty content (navigation is inert, matching a
+  // window with no content).
   int content_width = 0;
   int content_height = 0;
+
+  // The window's INDEPENDENT CANVAS — Funky's content_of (window_manager.fky
+  // proto_window): a cell grid in LOGICAL CONTENT coordinates (1-based rows/
+  // columns like the scroll state above), sized to the content extent. Apps
+  // draw into it at content coordinates; drawing outside the canvas is
+  // impossible by construction (Canvas bounds-checks every cell). Scrolling
+  // is a pure view transform: update() blits the visible slice
+  // [first_visible_row.., first_visible_column..] into the screen Canvas at
+  // the band origin — Michael's model, "scrolling a window is just copying
+  // another part of the window's canvas to the terminal" (settled
+  // 2026-12-26). The canvas is CONTENT-SIZED (all rows of content, not just
+  // the viewport): scrolling needs zero app work; review files are small.
+  // FLAGGED mechanism deviation from Funky: its content is an indexed line
+  // object ($show_contents copies per row via content(cy)); fkcpp's canvas
+  // is a cell grid — one blit covers the whole visible slice. The view
+  // semantics (offset into content, chrome on the screen canvas) are Funky's.
+  term::Canvas canvas;
+
+  // Set the content extent AND resize the canvas to match (the canvas IS the
+  // extent now — one operation keeps them from drifting). Cells outside the
+  // new size are lost (a shrink); growth leaves old cells blank — the app
+  // paints what it wants shown. Clamped at zero: a negative dimension is
+  // meaningless, and 0 = empty content = inert navigation (the documented
+  // default). The canvas starts in fkcpp's clean-slate drawing state
+  // (black on white — Funky's create_window colour defaults,
+  // window_manager.fky:255-256); apps set the canvas's own colours before
+  // drawing (canvas.set_fg_color / set_bg_color).
+  void set_content_size(int width, int height) {
+    content_width = std::max(0, width);
+    content_height = std::max(0, height);
+    canvas.resize(content_width, content_height);
+  }
 
   // Scrollbar state — Funky's per-window flags (proto_window,
   // window_manager.fky:216-219) and its computed necessity

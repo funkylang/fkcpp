@@ -2837,6 +2837,163 @@ void test_slider_knob_span() {
   check(top == -1 && bottom == -1, "degenerate calls leave the outputs alone");
 }
 
+// ---------------------------------------------------------------------------
+// Per-window canvases (window-canvas concept Step 1): the window owns a
+// content-sized cell grid; update() blits its visible slice into the screen
+// Canvas — clipping by construction, scrolling as a pure view offset.
+// ---------------------------------------------------------------------------
+
+void test_canvas_blit_at_band_origin() {
+  fkcpp::term::Terminal terminal;
+  terminal.resize(20, 6);  // band = 5 content rows below the title
+  fkcpp::wm::WindowManager wm(terminal);
+
+  fkcpp::wm::Window &window = wm.create_window("Canvas");
+  // Content FITS the band (18x5): no scrollbar reservation, the full
+  // viewport blits. (Content larger than the band would reserve scrollbar
+  // columns/rows and shrink the viewport — correct C7 behaviour, but it
+  // complicates the blit geometry; this pin tests the pure blit.)
+  window.set_content_size(18, 5);
+  // Paint distinct markers into the canvas at known content coordinates
+  // (0-based cell space; the scroll state is 1-based Funky parity).
+  window.canvas.draw_text(0, 0, "TOPLEFT");
+  window.canvas.draw_text(10, 4, "MID");
+
+  wm.update();  // baseline paint: title bar + the blitted slice
+
+  // The visible slice starts at content (0,0) -> screen (x, y+1).
+  check(terminal.get_cell(0, 1).character == U'T' &&
+            terminal.get_cell(6, 1).character == U'T',
+        "canvas content blits into the band at the window origin");
+  check(terminal.get_cell(10, 5).character == U'M',
+        "deeper canvas rows blit to their band rows (offset 0)");
+
+  // The content past the viewport is NOT on screen: the band is five rows
+  // and the blit stops at the viewport height.
+  check(wm.update().empty(), "the second pass emits nothing (diff model)");
+}
+
+// ---------------------------------------------------------------------------
+void test_canvas_scroll_is_pure_blit_offset() {
+  fkcpp::term::Terminal terminal;
+  terminal.resize(20, 6);  // band = 5 content rows
+  fkcpp::wm::WindowManager wm(terminal);
+
+  fkcpp::wm::Window &window = wm.create_window("Scroll");
+  // Content wider AND taller than the band: BOTH scrollbars reserve (2
+  // columns + 1 row), so the viewport is 18 wide x 4 tall. The blit reads
+  // the reserved viewport — scrolling still moves the source with no app
+  // repaint.
+  window.set_content_size(40, 30);
+  for (int row = 0; row < 30; ++row) {
+    window.canvas.draw_text(0, row, std::to_string(row));
+  }
+
+  // Scroll down five rows: the blit source moves, the app repaints NOTHING.
+  // This is Michael's model — "scrolling a window is just copying another
+  // part of the window's canvas to the terminal".
+  window.first_visible_row = 6;  // 1-based: content row 6 (0-based 5)
+  wm.update();
+
+  check(terminal.get_cell(0, 1).character == U'5' &&
+            terminal.get_cell(0, 2).character == U'6',
+        "scroll changes the blit source without any app repaint");
+  check(
+      terminal.get_cell(0, 4).character == U'8',
+      "the band shows content rows 5..8 after a 5-row scroll (4-row viewport)");
+
+  // Scroll back to the top: row 0 is visible again.
+  window.first_visible_row = 1;
+  wm.update();
+  check(terminal.get_cell(0, 1).character == U'0',
+        "scrolling back restores the top rows (pure offset, no redraw)");
+}
+
+// ---------------------------------------------------------------------------
+void test_canvas_draw_outside_is_clipped() {
+  fkcpp::term::Terminal terminal;
+  terminal.resize(20, 6);
+  fkcpp::wm::WindowManager wm(terminal);
+
+  fkcpp::wm::Window &window = wm.create_window("Clip");
+  // Content FITS the band (8x4): no scrollbar reservation, clean geometry.
+  window.set_content_size(8, 4);
+  // Draw well outside the canvas: the Canvas bounds-checks every cell, so
+  // nothing lands and nothing crashes. The overflow the shared-Canvas v1
+  // permitted (the list-row bleed) is now impossible by construction.
+  window.canvas.draw_text(50, 50, "OUT");
+  window.canvas.draw_text(-5, -5, "NEG");
+  window.canvas.draw_text(6, 2, "TAIL");  // partially outside (width 8)
+
+  wm.update();  // must not crash; the band shows only in-bounds content
+
+  // "TAIL" at canvas column 6 with an 8-wide canvas: columns 6 and 7 land
+  // ('T','A'); columns 8,9 are past the canvas edge and clipped away.
+  check(terminal.get_cell(6, 3).character == U'T' &&
+            terminal.get_cell(7, 3).character == U'A',
+        "an in-bounds draw near the canvas edge lands correctly");
+  // The out-of-bounds draws left no trace anywhere on screen (the band's
+  // remaining cells stay at the clean-slate default).
+  check(terminal.get_cell(0, 1).character == U' ',
+        "out-of-canvas draws are clipped and leave no trace");
+}
+
+// ---------------------------------------------------------------------------
+void test_canvas_set_content_size_resizes() {
+  fkcpp::term::Terminal terminal;
+  terminal.resize(20, 6);
+  fkcpp::wm::WindowManager wm(terminal);
+
+  fkcpp::wm::Window &window = wm.create_window("Resize");
+  window.set_content_size(30, 20);
+  check(window.content_width == 30 && window.content_height == 20 &&
+            window.canvas.width == 30 && window.canvas.height == 20,
+        "set_content_size keeps the extent and the canvas in lockstep");
+
+  // A shrink loses the cells past the new size (the canvas IS the extent).
+  window.canvas.draw_text(25, 15, "GONE");
+  window.set_content_size(10, 5);
+  check(window.canvas.width == 10 && window.canvas.height == 5,
+        "a shrink resizes the canvas down");
+  check(window.content_width == 10 && window.content_height == 5,
+        "the extent tracks the shrunk canvas");
+
+  // Negative dimensions clamp to zero (empty content = inert navigation).
+  window.set_content_size(-5, -5);
+  check(window.content_width == 0 && window.content_height == 0 &&
+            window.canvas.width == 0 && window.canvas.height == 0,
+        "negative dimensions clamp to an empty canvas");
+}
+
+// ---------------------------------------------------------------------------
+void test_canvas_minimized_window_blits_nothing() {
+  fkcpp::term::Terminal terminal;
+  terminal.resize(20, 6);
+  fkcpp::wm::WindowManager wm(terminal);
+
+  fkcpp::wm::Window &window = wm.create_window("Mini");
+  // Content FITS the band (18x5): no scrollbar reservation.
+  window.set_content_size(18, 5);
+  window.canvas.draw_text(0, 0, "HIDDEN");
+  wm.update();
+  check(terminal.get_cell(0, 1).character == U'H',
+        "a normal window blits its canvas");
+
+  // Minimize: the blit is skipped (the band collapsed to the title line).
+  // The collapsed band's cells are LEFT AS THEY ARE — clearing them would
+  // erase content the moment a window shrinks (the documented minimize
+  // contract, verified in test_minimized_shows_title_bar_only). So the
+  // last-blitted "HIDDEN" stays on the canvas; what changes is that no
+  // FRESH blit happens. Pin: the title bar still paints, and a second
+  // update emits nothing (the skipped blit changed no cells).
+  window.size_state = fkcpp::wm::window_size_state::MINIMIZED;
+  wm.update();
+  check(terminal.get_cell(0, 0).character == U'M',
+        "a minimized window keeps its title bar");
+  check(wm.update().empty(),
+        "the minimized pass blits nothing (no fresh cells, diff model)");
+}
+
 }  // namespace
 
 int main() {
@@ -2876,6 +3033,11 @@ int main() {
   test_scrollbar_painting();
   test_scrollbar_click_to_scroll();
   test_slider_knob_span();
+  test_canvas_blit_at_band_origin();
+  test_canvas_scroll_is_pure_blit_offset();
+  test_canvas_draw_outside_is_clipped();
+  test_canvas_set_content_size_resizes();
+  test_canvas_minimized_window_blits_nothing();
 
   if (failures == 0) {
     std::cout << "\nall wm window-core tests passed\n";
