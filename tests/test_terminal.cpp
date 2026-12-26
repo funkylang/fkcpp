@@ -386,6 +386,88 @@ void test_failed_initialize_restores_termios() {
   ::close(master);
 }
 
+// ---------------------------------------------------------------------------
+// The alternate screen on the wire (settled 2026-12-25: less/vim convention,
+// ?1049h/?1049l — a deliberate departure from Funky's ?47h transcription).
+// initialize() must switch to the private buffer FIRST (?1049h ahead of the
+// clear), finalize() must switch back LAST (?1049l after every device
+// reset) so the user's shell screen reappears intact. Fixture: a real PTY
+// slave as input (enter_raw_mode needs a tty) and a pipe as output capture —
+// the setup/teardown escapes are synchronous direct writes, so draining the
+// pipe after each call sees exactly what went on the wire.
+
+std::string drain_pipe(int fd) {
+  // Non-blocking drain: everything written so far is already buffered.
+  const int flags = ::fcntl(fd, F_GETFL, 0);
+  ::fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+  std::string out;
+  char buf[4096];
+  for (;;) {
+    const ssize_t n = ::read(fd, buf, sizeof(buf));
+    if (n <= 0) {
+      break;  // EAGAIN: drained
+    }
+    out.append(buf, static_cast<std::size_t>(n));
+  }
+  return out;
+}
+
+void test_alternate_screen_wire_sequence() {
+  int master = ::posix_openpt(O_RDWR | O_NOCTTY);
+  check(master >= 0, "alternate-screen fixture: posix_openpt");
+  if (master < 0) {
+    return;
+  }
+  ::grantpt(master);
+  ::unlockpt(master);
+  int slave = ::open(::ptsname(master), O_RDWR | O_NOCTTY);
+  check(slave >= 0, "alternate-screen fixture: slave opened");
+  if (slave < 0) {
+    ::close(master);
+    return;
+  }
+
+  int pipe_fds[2];
+  check(::pipe(pipe_fds) == 0, "alternate-screen fixture: pipe created");
+  if (pipe_fds[0] < 0) {
+    ::close(slave);
+    ::close(master);
+    return;
+  }
+
+  const fkcpp::posix::file_descriptor slave_fd(slave);
+  const fkcpp::posix::file_descriptor out_fd(pipe_fds[1]);
+
+  fkcpp::io::IoObject io;
+  fkcpp::term::Terminal terminal;
+  terminal.initialize(io, slave_fd, out_fd);
+
+  const std::string init_output = drain_pipe(pipe_fds[0]);
+  check(init_output.rfind("\x1b[?1049h", 0) == 0,
+        "initialize switches to the alternate screen FIRST");
+  const auto clear_position = init_output.find("\x1b[2J");
+  const auto switch_position = init_output.find("\x1b[?1049h");
+  check(clear_position != std::string::npos &&
+            switch_position != std::string::npos &&
+            switch_position < clear_position,
+        "the screen switch precedes the clear (the clear hits the private"
+        " buffer, never the user's screen)");
+
+  terminal.finalize();
+  const std::string fin_output = drain_pipe(pipe_fds[0]);
+  check(contains(fin_output, "\x1b[?1049l"),
+        "finalize switches back to the user's screen");
+  check(fin_output.size() >= 8 &&
+            fin_output.compare(fin_output.size() - 8, 8, "\x1b[?1049l") == 0,
+        "the switch-back is the LAST sequence on the wire (every device"
+        " state was already reset when the shell reappears)");
+
+  ::close(pipe_fds[0]);
+  ::close(pipe_fds[1]);
+  ::close(slave);
+  ::close(master);
+}
+
 }  // namespace
 
 int main() {
@@ -397,6 +479,7 @@ int main() {
   test_mouse_decoding();
   test_wheel_promotion_in_handler();
   test_failed_initialize_restores_termios();
+  test_alternate_screen_wire_sequence();
 
   if (failures == 0) {
     std::cout << "\nall terminal tests passed\n";

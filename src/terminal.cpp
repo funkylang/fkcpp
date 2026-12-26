@@ -144,6 +144,15 @@ void Terminal::initialize(io::IoObject &io, const file_descriptor &new_input_fd,
   // no device state" semantics. The registry stays register-LAST:
   // "registered ⇒ fully initialized" still holds.
   try {
+    // Alternate screen FIRST (less/vim convention — terminfo smcup ?1049h):
+    // the app paints into a private buffer, so the user's shell layout and
+    // scrollback are never touched; finalize() switches back with ?1049l.
+    // Deliberate departure from Funky's ?47h + [33s/[u mix (terminal.fky:
+    // 838/859): 47 leaves the alternate buffer uncleared on entry and its
+    // save/restore pair is mismatched — settled 2026-12-25: follow the
+    // modern pagers' semantics instead.
+    write_direct("\x1b[?1049h");
+
     // Setup escapes via DIRECT io: immediate posix writes,
     // never the app's queued channel. Start from a known state: clear screen,
     // home cursor, reset colors — previous programs (or crashes) may have left
@@ -185,6 +194,13 @@ void Terminal::initialize(io::IoObject &io, const file_descriptor &new_input_fd,
     // exit protocol finalizes us through the resource registry.
     io.register_resource(this);
   } catch (...) {
+    // Undo the alternate-screen switch on a best-effort basis: a failed
+    // initialize must not strand the user on an empty private buffer. The
+    // restore's own failure (if any) must never mask the original error.
+    try {
+      write_direct("\x1b[?1049l");
+    } catch (...) {
+    }
     exit_raw_mode();
     throw;
   }
@@ -228,6 +244,12 @@ void Terminal::finalize() {
     case mouse_reporting_mode::DISABLED:
       break;
   }
+
+  // Back to the user's screen (the less/vim rmcup convention) — the LAST
+  // emitted sequence, so the shell reappears with every device state (SGR,
+  // cursor, mouse) already reset; ?1049l restores the primary buffer and
+  // its saved cursor position wholesale.
+  write_direct("\x1b[?1049l");
 
   // Restore the physical terminal state (termios via posix — never io).
   exit_raw_mode();
