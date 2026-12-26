@@ -3,12 +3,24 @@
 #include <fkcpp/lsp/client.hpp>
 #include <fkcpp/lsp/json.hpp>
 #include <cstring>
+#include <poll.h>
 #include <sstream>
 #include <unistd.h>
 #include <sys/wait.h>
 #include <signal.h>
 
 namespace fkcpp::lsp {
+
+namespace {
+// A read waits at most this long for server output (header reads) — a silent
+// or wedged server must degrade to "no tokens", never freeze the caller's
+// paint pass. Body chunk reads use the same guard per chunk.
+constexpr int kReadTimeoutMs = 5000;
+// How many non-matching messages (notifications, other responses) may be
+// skipped while waiting for a response — bounded so a chatty or broken
+// server cannot loop the caller forever.
+constexpr int kSkipBudget = 64;
+}  // namespace
 
 // ---------------------------------------------------------------------------
 // ServerProcess
@@ -152,13 +164,25 @@ bool Client::ensure_server(const std::string& language) {
     return false;
   }
 
-  if (!initialize_server(*server)) {
+  if (!initialize_server(*server, language)) {
     server->stop();
     return false;
   }
 
   servers_[language] = std::move(server);
   return true;
+}
+
+const std::vector<std::string>& Client::token_legend(
+    const std::string& language) const {
+  static const std::vector<std::string> empty;
+  auto it = legends_.find(language);
+  return it == legends_.end() ? empty : it->second;
+}
+
+bool Client::wait_readable(ServerProcess& server, int timeout_ms) {
+  struct pollfd pollable { server.stdout_fd(), POLLIN, 0 };
+  return ::poll(&pollable, 1, timeout_ms) > 0;
 }
 
 std::pair<std::string, std::vector<std::string>> Client::get_server_command(
@@ -200,22 +224,39 @@ bool Client::is_command_available(const std::string& command) {
   return false;
 }
 
-bool Client::initialize_server(ServerProcess& server) {
-  // Send initialize request.
+bool Client::initialize_server(ServerProcess& server, const std::string& language) {
+  // Send the initialize request. The client MUST declare semantic-token
+  // support: clangd silently never answers textDocument/semanticTokens/full
+  // to a client whose capabilities are empty (verified against clangd 18 —
+  // with the declaration it answers, without it the request hangs).
   std::string request = R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":)" +
                         std::to_string(getpid()) +
-                        R"(,"rootUri":null,"capabilities":{}}})";
+                        R"(,"rootUri":null,"capabilities":{"textDocument":{"semanticTokens":{"requests":{"full":true},"formats":["relative"]}}}}})";
 
   server.write("Content-Length: " + std::to_string(request.size()) + "\r\n\r\n");
   server.write(request);
 
-  // Read and parse the initialize response.
+  // Read the initialize response (skipping any notifications that precede it).
   try {
-    JsonValue response = read_message(server);
+    JsonValue response = read_response(server, 1);
     if (!response.is_object() || response["result"].is_null()) {
       return false;
     }
-    // Server initialized successfully — we could inspect capabilities here.
+    // Parse the semantic-token type legend if the server provides one —
+    // token_type indices are meaningless without it (LSP: types are
+    // server-specific; the legend names them by index).
+    const JsonValue& provider =
+        response["result"]["capabilities"]["semanticTokensProvider"];
+    const JsonValue& legend = provider["legend"]["tokenTypes"];
+    if (legend.is_array()) {
+      std::vector<std::string> names;
+      for (const JsonValue& name : legend.as_array()) {
+        if (name.is_string()) {
+          names.push_back(name.as_string());
+        }
+      }
+      legends_[language] = names;
+    }
   } catch (const std::exception&) {
     return false;
   }
@@ -226,6 +267,20 @@ bool Client::initialize_server(ServerProcess& server) {
   server.write(notification);
 
   return true;
+}
+
+JsonValue Client::read_response(ServerProcess& server, int request_id) {
+  // Servers interleave notifications with responses — clangd publishes
+  // diagnostics between didOpen and the token answer. Read until OUR
+  // response arrives, skipping everything else, within a bounded budget.
+  for (int skipped = 0; skipped < kSkipBudget; ++skipped) {
+    JsonValue message = read_message(server);
+    if (message.is_object() && message["id"].is_number() &&
+        message["id"].as_int() == request_id) {
+      return message;
+    }
+  }
+  throw std::runtime_error("LSP: response not received within the skip budget");
 }
 
 std::vector<SemanticToken> Client::request_semantic_tokens(
@@ -255,10 +310,11 @@ std::vector<SemanticToken> Client::request_semantic_tokens(
   server->write("Content-Length: " + std::to_string(request.size()) + "\r\n\r\n");
   server->write(request);
 
-  // Read and parse the response.
+  // Read and parse the response (skipping interleaved notifications —
+  // clangd's publishDiagnostics arrives between didOpen and the answer).
   std::vector<SemanticToken> tokens;
   try {
-    JsonValue response = read_message(*server);
+    JsonValue response = read_response(*server, request_id);
     if (!response.is_object()) {
       return tokens;
     }
@@ -316,6 +372,13 @@ std::string Client::escape_json(const std::string& str) {
 }
 
 JsonValue Client::read_message(ServerProcess& server) {
+  // Wait for the server before reading: a silent or wedged server must
+  // degrade to an exception (callers fall back to plain text), never block
+  // the caller's paint pass forever.
+  if (!wait_readable(server, kReadTimeoutMs)) {
+    throw std::runtime_error("LSP: server timed out");
+  }
+
   // Read Content-Length header.
   std::string header_line = server.read_line();
   if (header_line.empty() || header_line.find("Content-Length:") != 0) {
@@ -337,12 +400,17 @@ JsonValue Client::read_message(ServerProcess& server) {
   // Read the blank line separator.
   server.read_line();
 
-  // Read exactly content_length bytes (not line-by-line — JSON may be one long line).
+  // Read exactly content_length bytes (not line-by-line — JSON may be one
+  // long line). Each chunk read is guarded by the same timeout: a server
+  // that announces a length and then stalls must not hang the caller.
   std::string body;
   body.reserve(content_length);
   char buffer[4096];
   while (body.size() < content_length) {
-    ssize_t n = ::read(server.stdout_fd(), buffer, 
+    if (!wait_readable(server, kReadTimeoutMs)) {
+      throw std::runtime_error("LSP: server timed out mid-message");
+    }
+    ssize_t n = ::read(server.stdout_fd(), buffer,
                        std::min(sizeof(buffer), content_length - body.size()));
     if (n <= 0) break;
     body.append(buffer, n);

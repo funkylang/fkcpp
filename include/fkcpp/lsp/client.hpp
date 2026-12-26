@@ -22,7 +22,7 @@ struct SemanticToken {
   int line;           // 0-based line number
   int start_char;     // 0-based character offset
   int length;         // token length in characters
-  int token_type;     // semantic token type (keyword, string, comment, etc.)
+  int token_type;     // semantic token type index into the server's legend
   int token_modifiers; // bitmask of modifiers (declaration, definition, etc.)
 };
 
@@ -38,8 +38,9 @@ public:
 
   bool write(const std::string& data);
   std::string read_line();
-  
-  // Expose stdout_fd_ for read_message to use directly.
+
+  // Expose stdout_fd_ for polling before reads (a silent server must not
+  // block the caller forever).
   int stdout_fd() const { return stdout_fd_; }
 
 private:
@@ -61,10 +62,17 @@ public:
   // Ensure a server is running for the given language. Returns true on success.
   bool ensure_server(const std::string& language);
 
-  // Request semantic tokens for a file. Returns empty vector if no server available.
+  // Request semantic tokens for a file. Returns empty vector if no server
+  // available or the request fails/times out — callers degrade to plain text.
   std::vector<SemanticToken> request_semantic_tokens(
       const std::string& language, const std::string& file_path,
       const std::string& content);
+
+  // The server's semantic-token type legend (names by type index, from the
+  // initialize response). Empty when the server provided no legend — apps
+  // must then NOT interpret token_type indices (LSP: without a legend the
+  // types are uninterpretable).
+  const std::vector<std::string>& token_legend(const std::string& language) const;
 
   // Read and parse the next JSON-RPC message from a server.
   // Returns the parsed JSON value, or throws on error.
@@ -72,12 +80,20 @@ public:
 
 private:
   std::map<std::string, std::unique_ptr<ServerProcess>> servers_;
+  std::map<std::string, std::vector<std::string>> legends_;
   int next_request_id_;
 
   std::pair<std::string, std::vector<std::string>> get_server_command(
       const std::string& language);
   bool is_command_available(const std::string& command);
-  bool initialize_server(ServerProcess& server);
+  bool initialize_server(ServerProcess& server, const std::string& language);
+  // Read messages until the response with `request_id` arrives, skipping
+  // notifications and other responses (clangd publishes diagnostics between
+  // didOpen and the token answer). Bounded — a budget of skipped messages
+  // throws instead of looping forever.
+  JsonValue read_response(ServerProcess& server, int request_id);
+  // True when the server's stdout has data within `timeout_ms`.
+  static bool wait_readable(ServerProcess& server, int timeout_ms);
   std::string escape_json(const std::string& str);
 };
 
