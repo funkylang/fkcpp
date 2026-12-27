@@ -447,6 +447,16 @@ std::string Terminal::update() {
       const Cell &cur_cell =
           current_buffer[cell_index];  // actual state on screen
 
+      // A width-2 glyph's continuation cell is NOT painted: the device
+      // already shows the glyph's right half there, and emitting the cell's
+      // content (typically a separator space) would overwrite it. The canvas
+      // keeps one cell per code point, so without this skip every wide glyph
+      // in a diff row loses its right half to the next cell's emission.
+      if (column > 0 &&
+          unicode::char_width(cells[cell_index - 1].character) == 2) {
+        continue;
+      }
+
       // Skip if unchanged
       if (new_cell == cur_cell) {
         continue;

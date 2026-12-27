@@ -190,6 +190,52 @@ void test_trailing_clear_respects_mixed_backgrounds() {
 }
 
 // ---------------------------------------------------------------------------
+// Wide-glyph continuation cells are NOT re-emitted: a width-2 glyph occupies
+// its own cell plus the next one on the device, while the canvas keeps one
+// cell per code point. When a tinted background makes the continuation cell
+// differ from the pristine buffer (the title-row case), the emitter must
+// skip it — emitting that space overwrites the glyph's right half, and the
+// relative move computed from the canvas column drags every following glyph
+// left (the wire showed ＋ CSI-D space space－ collapse).
+void test_wide_glyph_continuation_skipped() {
+  fkcpp::term::Terminal terminal;
+  terminal.resize(20, 1);
+
+  // A title-row-style tint across the row, a fullwidth glyph at column 5,
+  // and content at columns 8-9.
+  terminal.set_fg_color(fkcpp::term::BLACK);
+  terminal.set_bg_color(0x00C0C0);
+  terminal.clear_region(0, 0, 20, 1);
+  terminal.draw_text(5, 0, std::u32string(1, U'\uff0b'));  // ＋
+  terminal.draw_text(8, 0, U"ab");
+
+  const std::string output = terminal.update();
+
+  const auto glyph_at = output.find("\uff0b");
+  check(glyph_at != std::string::npos, "the fullwidth glyph emits");
+  if (glyph_at == std::string::npos) {
+    return;
+  }
+  const auto text_at = output.find("ab", glyph_at);
+  check(text_at != std::string::npos, "the following text emits too");
+  if (text_at == std::string::npos) {
+    return;
+  }
+  // The segment between the glyph's bytes and the text: a cursor step-back
+  // here means the continuation cell was painted over the glyph's right
+  // half (the pre-fix wire showed exactly ＋ CSI-D space ...).
+  const std::string segment =
+      output.substr(glyph_at + 3, text_at - glyph_at - 3);
+  check(segment.find("\x1b[D") == std::string::npos,
+        "no cursor step-back between the glyph and the next emission — "
+        "the continuation cell is skipped, not painted over");
+
+  // The diff model holds: an unchanged canvas emits nothing.
+  check(terminal.update().empty(),
+        "the second pass emits nothing (diff model intact)");
+}
+
+// ---------------------------------------------------------------------------
 // Mouse decoding (B.2): the mixed chunk parser + the handler's wheel
 // promotion (Funky events.fky:50-57). Sequences are the wire format the
 // reporting modes deliver (`CSI < button;x;y M/m`, 1-based coordinates).
@@ -476,6 +522,7 @@ int main() {
   test_attribute_emission_toggle_pairs();
   test_reverse_swaps_colours();
   test_trailing_clear_respects_mixed_backgrounds();
+  test_wide_glyph_continuation_skipped();
   test_mouse_decoding();
   test_wheel_promotion_in_handler();
   test_failed_initialize_restores_termios();
