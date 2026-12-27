@@ -1832,23 +1832,26 @@ void WindowManager::relayout() {
 
 namespace {
 
-// The title-bar button glyphs — flagged narrow ASCII where Funky uses the
-// fullwidth forms (window.hpp's window_button comment): '+' enlarge, '-'
-// shrink, 'X' close. Each occupies exactly one canvas cell, so painted
-// geometry, terminal rendering and click spans all agree.
+// The title-bar button glyphs — Funky's fullwidth forms (window.hpp's
+// window_button comment): '＋' enlarge, '－' shrink, 'Ｘ' close. Each
+// occupies two cells, so painted geometry, terminal rendering and click
+// spans all agree on the same span.
 char32_t title_bar_button_glyph(window_button button) {
+  // Funky's to_string set (window_manager.fky:230-232): fullwidth forms,
+  // two cells each (East-Asian width) — the paint and the hit-test agree
+  // on the same cell geometry.
   if (button == window_button::ENLARGE) {
-    return U'+';
+    return U'＋';
   }
   if (button == window_button::SHRINK) {
-    return U'-';
+    return U'－';
   }
-  return U'X';  // close — the only remaining enumerator
+  return U'Ｘ';  // close — the only remaining enumerator
 }
 
-// One button's painted slot: the glyph plus its separating blank column.
-// Funky's fullwidth glyph + space = 3 cells; narrow glyph + space = 2.
-constexpr int TITLE_BAR_BUTTON_SLOT_WIDTH = 2;
+// One button's painted slot: the fullwidth glyph (2 cells) plus its
+// separating blank column = Funky's "icons joined with spaces" geometry.
+constexpr int TITLE_BAR_BUTTON_SLOT_WIDTH = 3;
 
 }  // namespace
 
@@ -1868,23 +1871,43 @@ std::vector<window_button> WindowManager::title_bar_buttons_for(
   return {window_button::ENLARGE, window_button::SHRINK, window_button::CLOSE};
 }
 
+int WindowManager::title_bar_button_run_start(const Window& window) {
+  // Funky draws the icons string right-aligned at right_x = x + content
+  // _width (+2 when a vertical scrollbar reserves its strip) — and Funky's
+  // content width EXCLUDES the strip, so right_x is the band's right edge
+  // in BOTH states (window_manager.fky:657-660). fkcpp's window.width
+  // already includes the reserved strip, so the anchor is simply the band's
+  // right edge — no +2 shift. The icons string joins the buttons with a
+  // single separator and carries NO trailing one (Funky's concatenate(" ")):
+  // n buttons span 3n-1 cells (each = 2-cell glyph + 1 separator, minus the
+  // final separator), so the run starts 3n-1 columns in from the edge and
+  // the final glyph's second cell lands ON the band's last column. Funky's
+  // hit slots (window_manager.fky:2316-2318, 1-based: bx = x+width+1-3n,
+  // span [bx,bx+2)) cover exactly those glyph cells — paint and clicks
+  // agree cell for cell. Both derive their geometry from this one function.
+  return window.x + window.width -
+         (static_cast<int>(title_bar_buttons_for(window).size()) *
+              TITLE_BAR_BUTTON_SLOT_WIDTH -
+          1);
+}
+
 bool WindowManager::handle_title_bar_button_click(const term::MouseEvent& mouse,
                                                   Window& window) {
   // The title-bar button hit-test (Funky's handle_windows title-row branch):
-  // glyphs run right-aligned from the band's last column with a separator
-  // column between them (Funky's icons joined with " " — no trailing
-  // separator); a glyph-cell hit runs the action (button hits do NOT change
-  // focus — Funky parity), a miss focuses the window like any other title-row
-  // press. CLOSE closes directly (flagged deviation — see the header
-  // comment); shrink/enlarge call the pinned WM operations.
+  // the icon run right-aligns at the band's right edge in BOTH scrollbar
+  // states (title_bar_button_run_start), and each button owns a slot of
+  // glyph (2 cells) + separator. A hit anywhere on the run's painted cells
+  // runs the action (button hits do NOT change focus — Funky parity); a
+  // miss focuses the window like any other title-row press. CLOSE closes
+  // directly (flagged deviation — see the header comment); shrink/enlarge
+  // call the pinned WM operations.
   const std::vector<window_button> buttons = title_bar_buttons_for(window);
-  const int last_glyph_column = window.x + window.width - 1;
+  const int run_start_column = title_bar_button_run_start(window);
   for (std::size_t i = 0; i < buttons.size(); ++i) {
     const int glyph_column =
-        last_glyph_column -
-        static_cast<int>(buttons.size() - 1 - i) * TITLE_BAR_BUTTON_SLOT_WIDTH;
-    if (mouse.x - 1 != glyph_column) {
-      continue;  // not this slot's glyph cell — the separator never hits
+        run_start_column + static_cast<int>(i) * TITLE_BAR_BUTTON_SLOT_WIDTH;
+    if (mouse.x - 1 < glyph_column || mouse.x - 1 > glyph_column + 1) {
+      continue;  // outside this slot's glyph+separator span
     }
     if (buttons[i] == window_button::CLOSE) {
       close_window(window);
@@ -2003,22 +2026,20 @@ void WindowManager::paint_window(Window& window) const {
   // icons over).
   terminal.draw_text(window.x, window.y, window.title);
 
-  // Title-bar buttons (Funky's do_show_mouse_ui): right-aligned on
-  // the title row when mouse reporting is enabled, glyphs at a 2-column
-  // stride (glyph + separator; the band was cleared above, so the
-  // separators stay blank). Narrow ASCII glyphs per the flagged deviation
-  // in window.hpp — one cell each, paint and click geometry agree. Funky
-  // right-aligns the icon run at x+viewport_width(+2 with the vertical
-  // bar) — the window's right edge either way, which is what this computes
-  // from the geometry; the bar strip does not shift the buttons (Funky
-  // parity — the title row above the strip stays clear-tinted).
+  // Title-bar buttons (Funky's do_show_mouse_ui): the icon run right-aligns
+  // at the window's right edge — x+width, or x+width+2 when a vertical
+  // scrollbar reserves its strip (Funky's right_x, window_manager.fky:
+  // 657-660) — glyphs Funky's fullwidth ＋ － Ｘ at a 3-column slot
+  // stride (glyph + separator, "icons joined with spaces"). The band was
+  // cleared above, so the separators stay blank. The hit-test derives its
+  // spans from the same run start (title_bar_button_run_start), so paint
+  // and clicks cannot disagree.
   if (terminal.mouse_reporting != term::mouse_reporting_mode::DISABLED) {
     const std::vector<window_button> buttons = title_bar_buttons_for(window);
-    const int last_glyph_column = window.x + window.width - 1;
+    const int run_start_column = title_bar_button_run_start(window);
     for (std::size_t i = 0; i < buttons.size(); ++i) {
       const int glyph_column =
-          last_glyph_column - static_cast<int>(buttons.size() - 1 - i) *
-                                  TITLE_BAR_BUTTON_SLOT_WIDTH;
+          run_start_column + static_cast<int>(i) * TITLE_BAR_BUTTON_SLOT_WIDTH;
       terminal.draw_text(glyph_column, window.y,
                          std::u32string(1, title_bar_button_glyph(buttons[i])));
     }

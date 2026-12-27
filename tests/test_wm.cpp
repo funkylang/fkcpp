@@ -2222,46 +2222,49 @@ void test_title_bar_buttons() {
   // do_show_mouse_ui = reporting != DISABLED).
   fkcpp::wm::Window &window = wm.create_window("W");
   wm.update();
-  check(terminal.get_cell(15, 0).character != U'+' &&
-            terminal.get_cell(19, 0).character != U'X',
+  check(terminal.get_cell(12, 0).character != U'\uff0b' &&
+            terminal.get_cell(18, 0).character != U'\uff38',
         "with reporting disabled no buttons paint");
 
-  // Reporting on: the normal window's set (+ - X) draws right-aligned —
-  // last glyph at the band's final column (19), stride 2.
+  // Reporting on: the icon run right-aligns at the band's right edge —
+  // Funky's icons string spans 3n-1 cells (no trailing separator), so the
+  // final glyph's cell lands ON the last column. Fullwidth glyphs at a
+  // 3-column slot stride: \uff0b at 12, \uff0d at 15, \uff38 at 18.
   terminal.mouse_reporting = fkcpp::term::mouse_reporting_mode::CLICKS;
   wm.update();
   check(terminal.get_cell(0, 0).character == U'W',
         "the title still draws from the window's x");
-  check(terminal.get_cell(15, 0).character == U'+' &&
-            terminal.get_cell(17, 0).character == U'-' &&
-            terminal.get_cell(19, 0).character == U'X',
-        "the normal window's buttons paint right-aligned (+ - X)");
+  check(terminal.get_cell(12, 0).character == U'\uff0b' &&
+            terminal.get_cell(15, 0).character == U'\uff0d' &&
+            terminal.get_cell(18, 0).character == U'\uff38',
+        "the fullwidth icon run right-aligns at the right edge");
 
   // The set follows the size state (Funky's $update_windows): minimized →
-  // enlarge+close, maximized → shrink+close, and back to all three.
+  // enlarge+close, maximized → shrink+close, and back to all three. A
+  // two-button set right-aligns the same way: run starts at 15 — ＋/－ at
+  // 15-16, Ｘ at 18-19 in both states.
   wm.shrink(window);
   wm.update();
-  check(terminal.get_cell(15, 0).character != U'+' &&
-            terminal.get_cell(17, 0).character == U'+' &&
-            terminal.get_cell(19, 0).character == U'X',
+  check(terminal.get_cell(12, 0).character != U'\uff0b' &&
+            terminal.get_cell(15, 0).character == U'\uff0b' &&
+            terminal.get_cell(18, 0).character == U'\uff38',
         "a minimized window shows enlarge+close");
   wm.enlarge(window);  // restores normal...
   wm.enlarge(window);  // ...then maximizes from normal
   wm.update();
-  check(terminal.get_cell(15, 0).character != U'+' &&
-            terminal.get_cell(17, 0).character == U'-' &&
-            terminal.get_cell(19, 0).character == U'X',
+  check(terminal.get_cell(15, 0).character == U'\uff0d' &&
+            terminal.get_cell(18, 0).character == U'\uff38',
         "a maximized window shows shrink+close");
   wm.shrink(window);   // minimized again...
   wm.enlarge(window);  // ...restore to normal
   wm.update();
-  check(terminal.get_cell(15, 0).character == U'+' &&
-            terminal.get_cell(17, 0).character == U'-' &&
-            terminal.get_cell(19, 0).character == U'X',
+  check(terminal.get_cell(12, 0).character == U'\uff0b' &&
+            terminal.get_cell(15, 0).character == U'\uff0d' &&
+            terminal.get_cell(18, 0).character == U'\uff38',
         "the full set returns once the window is normal again");
 
   // Clicks on two stacked bands (close W first so First/Second split the
-  // canvas 5/5: rows 0-4 and 5-9; First's glyphs sit at 15/17/19 row 0).
+  // canvas 5/5: rows 0-4 and 5-9; First's glyphs sit at 12/15/18 row 0).
   wm.close_window(window);
   fkcpp::wm::Window &first = wm.create_window("First");
   fkcpp::wm::Window &second = wm.create_window("Second");
@@ -2270,7 +2273,8 @@ void test_title_bar_buttons() {
   wm.focus_window(second);
 
   fkcpp::term::MouseEvent press;
-  press.x = 18;  // column 17 → First's '-' glyph (row 0 → wire y 1)
+  press.x =
+      16;  // column 15 \u2192 First's '\uff0d' slot (row 0 \u2192 wire y 1)
   press.y = 1;
   check(wm.handle_event(press), "a button press is consumed");
   check(first.size_state == fkcpp::wm::window_size_state::MINIMIZED,
@@ -2278,20 +2282,20 @@ void test_title_bar_buttons() {
   check(wm.focused_window() == &second,
         "a button press does not change focus (Funky parity)");
 
-  // The minimized window's set moved: '+' now sits at column 17.
+  // The minimized window's set moved: '+' now sits at column 15.
   wm.handle_event(press);
   check(first.size_state == fkcpp::wm::window_size_state::NORMAL,
         "the enlarge button on a minimized window restores it");
 
-  // A separator-column press hits no glyph → focuses the window (parity).
-  press.x = 17;  // column 16 — the separator between '+' and '-'
+  // A separator-column press hits no glyph \u2192 focuses the window (parity).
+  press.x = 15;  // column 14 — the separator between '\uff0b' and '\uff0d'
   wm.handle_event(press);
   check(wm.focused_window() == &first, "a title-row miss focuses the window");
 
   // A content press still focuses (the behaviour with reporting on, before the
   // button routing).
   press.x = 6;  // column 5
-  press.y = 8;  // row 7 → Second's band
+  press.y = 8;  // row 7 \u2192 Second's band
   wm.handle_event(press);
   check(wm.focused_window() == &second, "a content press focuses as before");
 
@@ -2299,7 +2303,7 @@ void test_title_bar_buttons() {
   // delegation): closing the FOCUSED window moves focus to its successor —
   // the proof that the window is really gone.
   wm.focus_window(first);
-  press.x = 20;  // column 19 → First's 'X'
+  press.x = 20;  // column 19 — First's '\uff38'
   press.y = 1;
   check(wm.handle_event(press), "the close press is consumed");
   check(wm.focused_window() == &second,
@@ -2308,7 +2312,7 @@ void test_title_bar_buttons() {
   // A release anywhere passes through untouched — never a button action.
   fkcpp::term::MouseEvent release;
   release.x = 6;
-  release.y = 8;  // row 7 → Second's band (the only window left)
+  release.y = 8;  // row 7 \u2192 Second's band (the only window left)
   release.released = true;
   check(!wm.handle_event(release), "a release passes through");
   check(wm.focused_window() == &second, "the release changed nothing");

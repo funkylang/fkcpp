@@ -21,11 +21,11 @@ enum class window_size_state { NORMAL, MINIMIZED, MAXIMIZED };
 // Title-bar buttons (Funky's SHRINK/ENLARGE/CLOSE, window_manager.fky:
 // 98-100 + the $update_windows button sets). The set is DERIVED from the
 // size state, never stored: normal windows offer all three, minimized ones
-// enlarge+close, maximized ones shrink+close. GLYPHS are flagged narrow
-// ASCII ('+', '-', 'X') where Funky uses the fullwidth forms ＋ － Ｘ:
-// fkcpp's Canvas places one cell per code point, so fullwidth glyphs would
-// desync painted geometry from click spans; the semantic mapping is
-// Funky's exactly.
+// enlarge+close, maximized ones shrink+close. GLYPHS are Funky's fullwidth
+// forms (window_manager.fky:230-232); each occupies two cells (East-Asian
+// width), the painted run right-aligned at the band's right edge in BOTH
+// scrollbar states (Funky's content width excludes the strip; fkcpp's
+// window.width includes it — see title_bar_button_run_start).
 enum class window_button { ENLARGE, SHRINK, CLOSE };
 
 // Window — one titled region of the Terminal Canvas, owned by its

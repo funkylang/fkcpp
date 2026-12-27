@@ -478,19 +478,26 @@ class WindowManager {
   // stored — the size state is the single source of truth.
   static std::vector<window_button> title_bar_buttons_for(const Window& window);
 
+  // The leftmost cell of the title-row icon run: right-aligned at the
+  // band's right edge (x+width) in BOTH scrollbar states — Funky's
+  // content-width model excludes the strip, fkcpp's window.width includes
+  // it. The paint and the hit-test both derive from here so they can never
+  // disagree.
+  static int title_bar_button_run_start(const Window& window);
+
   // The button hit-test (Funky's handle_windows title-row branch): a
-  // press on the title row scans the right-aligned button slots (one glyph
-  // + one separator column each, Funky's 3-column stride adapted to the
-  // narrow-glyph geometry) and runs the hit button's action — enlarge /
-  // shrink call the WM operations; CLOSE closes the window DIRECTLY (flagged
-  // deviation: Funky emits a KEY_PRESS the app handles; fkcpp's WM holds no
-  // io to emit through, and v1 apps own no per-window close policy). A
-  // title-row press that hits no button focuses the window (Funky parity —
-  // button hits do NOT change focus). Only runs with mouse reporting
-  // enabled: without it no buttons are painted, and keeping the click gate
-  // equal to the paint gate keeps what is seen what is clickable (Funky's
-  // hit-test is formally ungated but unreachable without reporting — no
-  // events ever arrive). Returns true when the press was consumed.
+  // press on the title row scans the right-aligned icon run — each button
+  // owns a slot of fullwidth glyph (2 cells) + separator, the run starting
+  // at title_bar_button_run_start — and runs the hit button's action:
+  // enlarge / shrink call the WM operations; CLOSE closes the window
+  // DIRECTLY (flagged deviation: Funky emits a KEY_PRESS the app handles;
+  // fkcpp's WM holds no io to emit through, and v1 apps own no per-window
+  // close policy). A title-row press that hits no button focuses the window
+  // (Funky parity — button hits do NOT change focus). Only runs with mouse
+  // reporting enabled: without it no buttons are painted, and keeping the
+  // click gate equal to the paint gate keeps what is seen what is clickable
+  // (Funky's hit-test is formally ungated but unreachable without reporting
+  // — no events ever arrive). Returns true when the press was consumed.
   bool handle_title_bar_button_click(const term::MouseEvent& mouse,
                                      Window& window);
 
