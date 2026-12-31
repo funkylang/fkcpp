@@ -12,6 +12,8 @@
 #include <fkcpp/keys.hpp>  // KeyEvent / MouseEvent / KC (routing tests)
 #include <fkcpp/terminal.hpp>
 #include <fkcpp/wm/band_layout.hpp>  // band-layout distribution ground truth
+#include <fkcpp/wm/pane.hpp>         // flat pane model (2026-12-31 ruling)
+#include <fkcpp/wm/pane_layout.hpp>  // column allocation pins
 #include <fkcpp/wm/pane_tree.hpp>    // pane-tree structure tests
 #include <fkcpp/wm/slider.hpp>       // shared slider primitives (knob math)
 
@@ -1268,9 +1270,9 @@ void test_pane_operations() {
         "the promoted region halves; its bands re-stack inside their half");
 
   wm.close_pane(left_half);  // non-root internal container
-  check(doomed.x == 0 && doomed.width == 9 && doomed.height == 3 &&
-            doomed.y == 7,
-        "the dying half's window was reabsorbed into the successor's stack");
+  check(
+      doomed.x == 0 && doomed.width == 9 && doomed.height == 3 && doomed.y == 7,
+      "the dying half's window was reabsorbed into the successor's stack");
   check(inner.x == 10 && inner.width == 10 && inner.height == 10,
         "the untouched sibling pane keeps its region and window");
 
@@ -3029,6 +3031,90 @@ void test_canvas_minimized_window_blits_nothing() {
         "a collapsed window paints nothing (the sibling's title takes over)");
 }
 
+// ---------------------------------------------------------------------------
+// Flat pane model (Michael's ruling, 2026-12-31): the column allocation —
+// the proven tree arithmetic flattened. Panes stack horizontally with a
+// one-cell gutter between them (the border belongs to no pane); shares
+// are per-mille of the pane space; the LAST pane absorbs the rounding
+// remainder so integer cells always sum exactly to the region.
+void test_pane_layout_allocation() {
+  std::vector<fkcpp::wm::PaneRect> out;
+
+  // Two equal panes over 100 columns: available = 99 (one gutter),
+  // first = floor(99*500/1000) = 49, last takes the remainder (50).
+  fkcpp::wm::PaneLayout::allocate({0, 0, 100, 24}, {500, 500}, out);
+  check(out.size() == 2 && out[0].x == 0 && out[0].width == 49 &&
+            out[1].x == 50 && out[1].width == 50 && out[1].height == 24,
+        "two equal panes tile 100 columns as 49 + gutter + 50");
+
+  // Three panes: two gutters; floors first, remainder last — exact.
+  fkcpp::wm::PaneLayout::allocate({0, 0, 100, 24}, {334, 333, 333}, out);
+  check(out.size() == 3 && out[0].width == 32 && out[1].x == 33 &&
+            out[1].width == 32 && out[2].x == 66 && out[2].width == 34,
+        "three panes tile 100 columns as 32+1+32+1+34");
+
+  // Zero share sum → equal division (the tree's clamp_share fallback).
+  fkcpp::wm::PaneLayout::allocate({0, 0, 100, 24}, {0, 0}, out);
+  check(out.size() == 2 && out[0].width == 49 && out[1].width == 50,
+        "an undefined share vector divides equally, remainder last");
+
+  // A single pane fills the region whole — no gutter exists.
+  fkcpp::wm::PaneLayout::allocate({0, 0, 80, 24}, {500}, out);
+  check(out.size() == 1 && out[0].x == 0 && out[0].width == 80,
+        "one pane fills the region whole (no gutter)");
+
+  // Degenerate narrow region: two panes plus a gutter need >= 3 columns;
+  // width 2 tiles edge-to-edge instead (borders yield to usability).
+  fkcpp::wm::PaneLayout::allocate({0, 0, 2, 5}, {500, 500}, out);
+  check(out.size() == 2 && out[0].width == 1 && out[1].x == 1 &&
+            out[1].width == 1,
+        "a too-narrow region tiles panes edge-to-edge (no gutters)");
+
+  // Empty inputs produce nothing.
+  fkcpp::wm::PaneLayout::allocate({0, 0, 100, 24}, {}, out);
+  check(out.empty(), "no panes produce no rectangles");
+  fkcpp::wm::PaneLayout::allocate({0, 0, 0, 24}, {500}, out);
+  check(out.empty(), "a zero-width region produces no rectangles");
+}
+
+// The cell-width request conversion: ceiling per-mille of the pane space,
+// landing on whole columns for every realistic terminal.
+void test_pane_layout_width_request() {
+  const fkcpp::wm::PaneRect region{0, 0, 100, 24};
+  std::vector<fkcpp::wm::PaneRect> out;
+
+  // The dview case: 25 columns of a 99-column pane space — the ceiling
+  // share (253) lands EXACTLY on 25 (truncation would eat the cell).
+  const int share =
+      fkcpp::wm::PaneLayout::width_request_to_share(25, region, 2);
+  fkcpp::wm::PaneLayout::allocate(region, {share, 1000 - share}, out);
+  check(share == 253 && out[0].width == 25 && out[1].width == 74,
+        "a 25-column request lands exactly (share 253 of the 99 space)");
+
+  // Round-trip property across the feasible range: every request
+  // materialises as whole columns (verified exhaustively for pane
+  // spaces below the ~1000-column per-mille bound).
+  bool all_exact = true;
+  for (int cells = 1; cells <= 98; ++cells) {
+    const int s =
+        fkcpp::wm::PaneLayout::width_request_to_share(cells, region, 2);
+    fkcpp::wm::PaneLayout::allocate(region, {s, 1000 - s}, out);
+    if (out.size() != 2 || out[0].width != cells) {
+      all_exact = false;
+      break;
+    }
+  }
+  check(all_exact, "every feasible width request lands on whole columns");
+
+  // A single pane takes everything; the clamp keeps the others alive.
+  check(fkcpp::wm::PaneLayout::width_request_to_share(40, region, 1) == 1000,
+        "the only pane's share is everything");
+  const int over = fkcpp::wm::PaneLayout::width_request_to_share(99, region, 2);
+  fkcpp::wm::PaneLayout::allocate(region, {over, 1000 - over}, out);
+  check(out[0].width == 98 && out[1].width == 1,
+        "an infeasible request clamps to the one-column floor");
+}
+
 }  // namespace
 
 int main() {
@@ -3050,6 +3136,8 @@ int main() {
   test_pane_tree_split_geometry();
   test_pane_tree_resize();
   test_pane_tree_close();
+  test_pane_layout_allocation();
+  test_pane_layout_width_request();
   test_distribute_heights_ground_truth();
   test_layout_leaf_bands();
   test_maximized_band_layout();
