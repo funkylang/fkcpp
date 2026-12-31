@@ -1032,11 +1032,29 @@ void WindowManager::handle_dialog_click(const term::MouseEvent& mouse) {
   for (const dialog_item& item : dialog->content) {
     if (const auto* button_row =
             std::get_if<std::vector<dialog_push_button>>(&item)) {
-      // Button rows are keyboard-activated in v1 (SPACE/ENTER/shortcut);
-      // a click there does nothing yet — the row consumes its one line
-      // and its widgets still count toward the flat index.
+      // Button-row click (Funky's handle_mouse_click dialog branch: the
+      // widget rectangle under the cursor runs its handler): hit-test the
+      // drawn " label " spans of the centred row — the SAME geometry
+      // $draw_dialog paints with — focus the clicked button and activate
+      // it, the close-then-fire path SPACE/ENTER take. A click in the
+      // centring margins or the inter-button gap hits no widget:
+      // swallowed no-op (Funky consumes too).
       if (content_row == row) {
-        return;
+        const int row_width = button_row_width(*button_row);
+        int button_x = box.x + (box.width - row_width) / 2;
+        for (std::size_t button_index = 0;
+             button_index < button_row->size(); ++button_index) {
+          const int drawn_width =
+              static_cast<int>((*button_row)[button_index].label.size()) + 2;
+          if (column >= button_x && column < button_x + drawn_width) {
+            dialog->focused_option = widgets_before_this_item +
+                                     static_cast<int>(button_index);
+            activate_focused_dialog_widget();  // the click IS the SPACE handler
+            return;
+          }
+          button_x += drawn_width + 2;  // the gap after each button
+        }
+        return;  // on the button row but between/around buttons: no-op
       }
       ++content_row;
       widgets_before_this_item += static_cast<int>(button_row->size());
