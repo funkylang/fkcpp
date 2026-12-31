@@ -2222,49 +2222,49 @@ void test_title_bar_buttons() {
   // do_show_mouse_ui = reporting != DISABLED).
   fkcpp::wm::Window &window = wm.create_window("W");
   wm.update();
-  check(terminal.get_cell(12, 0).character != U'\uff0b' &&
-            terminal.get_cell(18, 0).character != U'\uff38',
+  check(terminal.get_cell(7, 0).character != U'\uff0b' &&
+            terminal.get_cell(13, 0).character != U'\uff38',
         "with reporting disabled no buttons paint");
 
-  // Reporting on: the icon run right-aligns at the band's right edge —
-  // Funky's icons string spans 3n-1 cells (no trailing separator), so the
-  // final glyph's cell lands ON the last column. Fullwidth glyphs at a
-  // 3-column slot stride: \uff0b at 12, \uff0d at 15, \uff38 at 18.
+  // Reporting on: the icon run keeps Michael's 5-column inboard margin
+  // (settled 2026-12-31 — flush glyphs touched the neighbour's title and
+  // left no room for the pane rule). Fullwidth glyphs at a 3-column slot
+  // stride: \uff0b at 7, \uff0d at 10, \uff38 at 13.
   terminal.mouse_reporting = fkcpp::term::mouse_reporting_mode::CLICKS;
   wm.update();
   check(terminal.get_cell(0, 0).character == U'W',
         "the title still draws from the window's x");
-  check(terminal.get_cell(12, 0).character == U'\uff0b' &&
-            terminal.get_cell(15, 0).character == U'\uff0d' &&
-            terminal.get_cell(18, 0).character == U'\uff38',
-        "the fullwidth icon run right-aligns at the right edge");
+  check(terminal.get_cell(7, 0).character == U'\uff0b' &&
+            terminal.get_cell(10, 0).character == U'\uff0d' &&
+            terminal.get_cell(13, 0).character == U'\uff38',
+        "the fullwidth icon run paints with the inboard margin");
 
   // The set follows the size state (Funky's $update_windows): minimized →
   // enlarge+close, maximized → shrink+close, and back to all three. A
-  // two-button set right-aligns the same way: run starts at 15 — ＋/－ at
-  // 15-16, Ｘ at 18-19 in both states.
+  // two-button set keeps the same margin: run starts at 10 — ＋/－ at
+  // 10-11, Ｘ at 13-14 in both states.
   wm.shrink(window);
   wm.update();
-  check(terminal.get_cell(12, 0).character != U'\uff0b' &&
-            terminal.get_cell(15, 0).character == U'\uff0b' &&
-            terminal.get_cell(18, 0).character == U'\uff38',
+  check(terminal.get_cell(7, 0).character != U'\uff0b' &&
+            terminal.get_cell(10, 0).character == U'\uff0b' &&
+            terminal.get_cell(13, 0).character == U'\uff38',
         "a minimized window shows enlarge+close");
   wm.enlarge(window);  // restores normal...
   wm.enlarge(window);  // ...then maximizes from normal
   wm.update();
-  check(terminal.get_cell(15, 0).character == U'\uff0d' &&
-            terminal.get_cell(18, 0).character == U'\uff38',
+  check(terminal.get_cell(10, 0).character == U'\uff0d' &&
+            terminal.get_cell(13, 0).character == U'\uff38',
         "a maximized window shows shrink+close");
   wm.shrink(window);   // minimized again...
   wm.enlarge(window);  // ...restore to normal
   wm.update();
-  check(terminal.get_cell(12, 0).character == U'\uff0b' &&
-            terminal.get_cell(15, 0).character == U'\uff0d' &&
-            terminal.get_cell(18, 0).character == U'\uff38',
+  check(terminal.get_cell(7, 0).character == U'\uff0b' &&
+            terminal.get_cell(10, 0).character == U'\uff0d' &&
+            terminal.get_cell(13, 0).character == U'\uff38',
         "the full set returns once the window is normal again");
 
   // Clicks on two stacked bands (close W first so First/Second split the
-  // canvas 5/5: rows 0-4 and 5-9; First's glyphs sit at 12/15/18 row 0).
+  // canvas 5/5: rows 0-4 and 5-9; First's glyphs sit at 7/10/13 row 0).
   wm.close_window(window);
   fkcpp::wm::Window &first = wm.create_window("First");
   fkcpp::wm::Window &second = wm.create_window("Second");
@@ -2273,8 +2273,7 @@ void test_title_bar_buttons() {
   wm.focus_window(second);
 
   fkcpp::term::MouseEvent press;
-  press.x =
-      16;  // column 15 \u2192 First's '\uff0d' slot (row 0 \u2192 wire y 1)
+  press.x = 11;  // column 10 — First's '\uff0d' slot (row 0 → wire y 1)
   press.y = 1;
   check(wm.handle_event(press), "a button press is consumed");
   check(first.size_state == fkcpp::wm::window_size_state::MINIMIZED,
@@ -2282,13 +2281,13 @@ void test_title_bar_buttons() {
   check(wm.focused_window() == &second,
         "a button press does not change focus (Funky parity)");
 
-  // The minimized window's set moved: '+' now sits at column 15.
+  // The minimized window's set moved: '+' now sits at column 10.
   wm.handle_event(press);
   check(first.size_state == fkcpp::wm::window_size_state::NORMAL,
         "the enlarge button on a minimized window restores it");
 
   // A separator-column press hits no glyph \u2192 focuses the window (parity).
-  press.x = 15;  // column 14 — the separator between '\uff0b' and '\uff0d'
+  press.x = 10;  // column 9 — the separator between '\uff0b' and '\uff0d'
   wm.handle_event(press);
   check(wm.focused_window() == &first, "a title-row miss focuses the window");
 
@@ -2303,7 +2302,7 @@ void test_title_bar_buttons() {
   // delegation): closing the FOCUSED window moves focus to its successor —
   // the proof that the window is really gone.
   wm.focus_window(first);
-  press.x = 20;  // column 19 — First's '\uff38'
+  press.x = 14;  // column 13 — First's '\uff38'
   press.y = 1;
   check(wm.handle_event(press), "the close press is consumed");
   check(wm.focused_window() == &second,

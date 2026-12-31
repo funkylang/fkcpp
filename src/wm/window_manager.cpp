@@ -1872,20 +1872,20 @@ std::vector<window_button> WindowManager::title_bar_buttons_for(
 }
 
 int WindowManager::title_bar_button_run_start(const Window& window) {
-  // Funky draws the icons string right-aligned at right_x = x + content
-  // _width (+2 when a vertical scrollbar reserves its strip) — and Funky's
-  // content width EXCLUDES the strip, so right_x is the band's right edge
-  // in BOTH states (window_manager.fky:657-660). fkcpp's window.width
-  // already includes the reserved strip, so the anchor is simply the band's
-  // right edge — no +2 shift. The icons string joins the buttons with a
-  // single separator and carries NO trailing one (Funky's concatenate(" ")):
-  // n buttons span 3n-1 cells (each = 2-cell glyph + 1 separator, minus the
-  // final separator), so the run starts 3n-1 columns in from the edge and
-  // the final glyph's second cell lands ON the band's last column. Funky's
-  // hit slots (window_manager.fky:2316-2318, 1-based: bx = x+width+1-3n,
-  // span [bx,bx+2)) cover exactly those glyph cells — paint and clicks
-  // agree cell for cell. Both derive their geometry from this one function.
-  return window.x + window.width -
+  // Settled 2026-12-31: the buttons carry an inboard margin —
+  // flush at the band edge they touched the neighbour's title text, and
+  // the pane separator rule crosses the title row. The rule column is
+  // viewport-2 (W-2 without a vertical bar, W-4 with one), so the icon
+  // run leaves a 5-column margin at the edge (final glyph cell at
+  // width-6): no glyph can then cover the rule in EITHER scrollbar state.
+  // Funky's own anchor is flush (right_x = the band edge,
+  // window_manager.fky:657-660) — a deliberate deviation; the run keeps
+  // Funky's shape otherwise: n buttons span 3n-1 cells (a 2-cell glyph +
+  // separator each, no trailing separator), so the run starts at
+  // x+width-5-(3n-1). The hit slots keep Funky's shape too (window_manager
+  // .fky:2316-2318: a 2-cell span per button on the same stride) — paint
+  // and clicks derive from this one function.
+  return window.x + window.width - 5 -
          (static_cast<int>(title_bar_buttons_for(window).size()) *
               TITLE_BAR_BUTTON_SLOT_WIDTH -
           1);
