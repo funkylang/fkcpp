@@ -14,26 +14,34 @@
 #include <fkcpp/wm/colour_scheme.hpp>  // colour_scheme (TEDI's model)
 #include <fkcpp/wm/dialog.hpp>         // Dialog (the modal slot's content)
 #include <fkcpp/wm/menu.hpp>           // MenuItem / Menu (the bar's vocabulary)
-#include <fkcpp/wm/pane_tree.hpp>      // PaneTree + PaneRect (the split layout)
+#include <fkcpp/wm/pane.hpp>           // Pane + window_container + PaneRect
 #include <fkcpp/wm/window.hpp>         // Window + window_size_state
 #include <fkcpp/terminal.hpp>  // the Canvas paint surface (wm paints into it)
 
 namespace fkcpp::wm {
 
 // WindowManager — the application's single entry point into the widget
-// toolkit. A regular object like io::IoObject:
-// it owns windows and panes as real objects with stable identity, mutated
-// directly with dirty flags — never threaded through return values,
-// the anti-straitjacket principle). Applications conventionally name their
-// instance `wm` — Funky's convention (window_manager.fky passes &wm
-// through every operation; settled 2026-12-23.
+// toolkit. A regular object like io::IoObject: it owns windows and panes
+// as real objects, mutated directly with dirty flags — never threaded
+// through return values, the anti-straitjacket principle). Applications
+// conventionally name their instance `wm` — Funky's convention
+// (window_manager.fky passes &wm through every operation; settled
+// 2026-12-23.
+//
+// The desktop model (Michael's ruling, 2026-12-31 — the flat pane model):
+// the manager holds a vector of PANES stacked horizontally (columns);
+// each pane holds a vector of WINDOWS stacked vertically. No nested
+// splits, no mixed axes. An application without explicit panes uses the
+// manager itself as its windows' container — the root pane IS the
+// desktop's single area (Funky's flat stack). The manager implements
+// window_container for exactly that case.
 //
 // Governance (settled rulings): this class holds
 // NO io reference. It paints windows into the Terminal's Canvas; update()
 // returns the pure escape-diff string that the APPLICATION writes through
 // its own io queue. Device transitions remain the Terminal's business
 // (initialize/finalize) — the WindowManager has none.
-class WindowManager {
+class WindowManager : public window_container {
  public:
   // The terminal whose Canvas this manager paints into. Reference semantics
   // like EditWindow's Terminal* — the manager must not outlive it.
@@ -47,22 +55,24 @@ class WindowManager {
 
   ~WindowManager() = default;
 
-  // Create a window owned by this manager; the new window joins the root
-  // leaf's band stack (the pane tree lays every window out — Funky's
-  // flat stack is the degenerate single-leaf tree) and takes
-  // focus. The reference stays valid for the manager's lifetime or until
-  // close_window() (Window* identity is stamped at construction and nothing
-  // about a window is ever copied).
-  Window& create_window(const std::string& title);
+  // Create a window owned by this manager inside its container; the new
+  // window joins the container's band stack and takes focus. Michael's
+  // ruling (2026-12-31): creating a window REQUIRES specifying its
+  // container — the pane it stacks in, or the window-manager object
+  // itself when the application has no explicit pane (the desktop's
+  // single area: the root pane IS that area, and Funky's flat stack is
+  // exactly this degenerate case). Creating through the manager while
+  // explicit panes exist throws — placement must name a pane then. The
+  // reference stays valid for the manager's lifetime or until
+  // close_window() (Window* identity is stamped at construction and
+  // nothing about a window is ever copied). Everything about creation:
+  // focus, eager relayout, whole-canvas clean slate.
+  Window& create_window(window_container& container, const std::string& title);
 
-  // Create a window inside a SPECIFIC leaf pane (the handle must resolve
-  // in this manager's tree; internal panes and stale handles throw — the
-  // ownership-guard precedent). This is the pane-placement path: split the
-  // screen, then put windows where you want them. Everything else about
-  // creation matches create_window (focus, eager relayout, whole-canvas
-  // clean slate).
-  Window& create_window_in_pane(const PaneHandle& pane,
-                                const std::string& title);
+  // This manager as a window_container (the interface implementation):
+  // the root pane's band stack — the desktop's single area for
+  // applications without explicit panes.
+  std::vector<Window*>& bands() override;
 
   // Close a window and free it. Closing the focused window moves focus to
   // its successor (wrapping to the first), or to no window when the last
@@ -71,75 +81,66 @@ class WindowManager {
   void close_window(Window& window);
 
   // Size-state operations (Funky's shrink/enlarge, window_manager.fky:
-  // 1775-1816, adapted to the tree).
-  // shrink minimizes: the band collapses to its title line and the freed
-  // rows flow to its pane siblings. Enlarging a minimized window restores
-  // it to normal; enlarging any other window maximizes it — the window
-  // fills its PANE (all content rows, Funky's compute_maximized_layout
-  // accounting), every other band in that pane collapses to its title
-  // line. Maximizing is per-pane: a window maximized in another pane is
-  // untouched, and enlarging one window de-maximizes the others of its own
-  // pane (Funky's single-maximized semantics, scoped to the leaf). Both
-  // operations relayout eagerly — the arming path that direct size_state
-  // writes lack. Foreign windows throw (ownership-guard precedent).
+  // 1775-1816, adapted per the 2026-12-31 rulings). shrink minimizes:
+  // the band collapses to its title line and the freed rows flow to its
+  // pane siblings — ALWAYS, focused or not (Funky's exclusion sparing a
+  // minimized FOCUSED window from collapsing read as broken; settled:
+  // the button means what it says). A pane whose windows are all
+  // minimized shows its title lines over a clean slate — no residue.
+  // Enlarging a minimized window restores it to normal; enlarging any
+  // other window maximizes it — the window fills its PANE (all content
+  // rows, Funky's compute_maximized_layout accounting), every other band
+  // in that pane collapses to its title line. Maximizing is per-pane: a
+  // window maximized in another pane is untouched, and enlarging one
+  // window de-maximizes the others of its own pane (Funky's single-
+  // maximized semantics, scoped to the pane). Both operations relayout
+  // eagerly — the arming path that direct size_state writes lack.
+  // Foreign windows throw (ownership-guard precedent).
   void shrink(Window& window);
   void enlarge(Window& window);
 
-  // Pane operations (routed through
-  // the manager; the tree does the structural maths, the WM owns the
-  // layout pass and the window-membership invariants).
+  // Pane operations (flat model, Michael's ruling 2026-12-31): the
+  // desktop holds a vector of panes stacked horizontally; each pane holds
+  // a vector of windows stacked vertically. Panes are addressed by
+  // reference — a Pane& is valid until remove_pane erases it (removal
+  // reabsorbs its windows first). No nested splits, no mixed axes. Every
+  // operation relayouts eagerly.
   //
-  // root_handle: the tree's entry handle — the initial single leaf (Funky's
-  // flat stack IS this degenerate tree). The handle stays valid across
-  // splits of CHILDREN; splitting the root turns it into the container.
-  PaneHandle root_handle() const;
+  // add_pane appends a column and re-normalises every share so they sum
+  // to 1000 — the new pane starts from an equal slice of the remainder.
+  Pane& add_pane();
 
-  // split divides a LEAF into two halves along the axis (equal shares by
-  // default); the leaf's windows stay in the FIRST half, and the returned
-  // handle addresses the fresh second half — create windows there with
-  // create_window_in_pane. Splitting an internal pane or passing a stale
-  // handle throws. Eager relayout: every rectangle re-derives immediately.
-  PaneHandle split_pane(const PaneHandle& pane, split_direction direction);
+  // remove_pane erases a column WITHOUT destroying windows — its bands
+  // reabsorb into the first surviving pane; when that was the last pane
+  // they go to the root pane and the desktop falls back to flat-stack
+  // mode. No window is ever destroyed by a pane removal — the
+  // reabsorption policy the split layout established. A Pane& must not be
+  // held across the removal of its own
+  // pane (the documented reference contract).
+  void remove_pane(Pane& pane);
 
-  // The first child's handle — the half of a split that KEEPING the
-  // container handle does not address (the container handle stays valid and
-  // addresses the split itself). Needed to resize/close the first half.
-  // Only internal panes have children; stale handles throw.
-  PaneHandle first_child_handle(const PaneHandle& pane) const;
-
-  // resize drags a leaf's FACING divider by delta cells (positive grows
-  // the pane along that edge's axis). Per-mille shares absorb the move —
-  // both halves keep at least one cell. Outer-edge, cross-axis and internal
-  // drags are no-ops (the tree's rule; nothing to move against). Stale
-  // handles throw. Eager relayout.
-  void resize_pane(const PaneHandle& pane, pane_edge edge, int delta_cells);
-
-  // close removes a pane WITHOUT destroying windows — the WM policy over
-  // the tree's bare structure: every band in the closed subtree is
-  // reabsorbed into the first leaf of the successor subtree (tree order),
-  // so no window is ever lost by closing a pane. The ROOT pane is
-  // permanent at WM level (close its windows instead — the tree's own
-  // root-close path stays internal); stale handles throw. Closing the last
-  // leaf's split promotes the survivor over the whole region, exactly as
-  // the tree splices it. Eager relayout.
-  void close_pane(const PaneHandle& pane);
+  // set_pane_width gives a pane a cell-width request, clamped so every
+  // other pane keeps at least one column beside the gutters. The
+  // per-mille conversion can overshoot by a column on pane spaces above
+  // ~1000 columns; the realised width is verified against the request
+  // and corrected, so apps always get what they asked for.
+  void set_pane_width(Pane& pane, int cells);
 
   // Message line + status (Funky's set_status /
-  // set_default_message / show_message / remove_message ported to the
-  // tree). The message line is the BOTTOM band: shown messages stack
-  // top-to-bottom inside it (Funky's draw_messages walk), or — when none
-  // is shown — the default message occupies the band alone. Heights are
-  // LINE counts (text splits on line feeds; defined text is at least one
-  // line), and calc_message_height's accounting holds: messages present →
-  // their heights sum; else the default's height; else nothing. The status
-  // is the TOP band's right-aligned text (BLACK on VERY_LIGHT_GREY, Funky's
-  // draw_status); its row exists exactly when a status is set (the menu
-  // bar joins this condition with the menu work). An EMPTY string clears a
-  // message or status — defined-vs-empty collapses to one rule. Message expiry
-  // uses the steady clock inside update() (Funky pulls time from io per event
-  // batch; the WM holds no io — flagged mechanism deviation, the semantics
-  // "expires timeout seconds after showing" preserved and strengthened:
-  // expiry no longer depends on events arriving).
+  // set_default_message / show_message / remove_message ported). The message
+  // line is the BOTTOM band: shown messages stack top-to-bottom inside it
+  // (Funky's draw_messages walk), or — when none is shown — the default message
+  // occupies the band alone. Heights are LINE counts (text splits on line
+  // feeds; defined text is at least one line), and calc_message_height's
+  // accounting holds: messages present → their heights sum; else the default's
+  // height; else nothing. The status is the TOP band's right-aligned text
+  // (BLACK on VERY_LIGHT_GREY, Funky's draw_status); its row exists exactly
+  // when a status is set (the menu bar joins this condition with the menu
+  // work). An EMPTY string clears a message or status — defined-vs-empty
+  // collapses to one rule. Message expiry uses the steady clock inside update()
+  // (Funky pulls time from io per event batch; the WM holds no io — flagged
+  // mechanism deviation, the semantics "expires timeout seconds after showing"
+  // preserved and strengthened: expiry no longer depends on events arriving).
   void set_default_message(const std::string& text);
   void show_message(int id, int timeout_seconds, const std::string& text);
   void remove_message(int id);
@@ -255,11 +256,11 @@ class WindowManager {
   // (check_contents, Funky parity) over every window; then restore the
   // footprints of overlays that went away or moved (v1's content cells
   // have no repaint source — the clean-slate clear is what restoration
-  // can be); then paint each window's title bar into the Canvas in tree
-  // order (leaf by leaf, bands top-to-bottom — disjoint geometry since
-  // With the pane tree, so windows no longer paint over each other) and return
-  // the Terminal's escape diff. An empty string means nothing changed — the app
-  // skips the write.
+  // can be); then paint each window's title bar into the Canvas in
+  // column order (pane by pane, bands top-to-bottom — disjoint geometry
+  // since the flat pane model, so windows no longer paint over each
+  // other) and return the Terminal's escape diff. An empty string means
+  // nothing changed — the app skips the write.
   std::string update();
 
  private:
@@ -270,21 +271,30 @@ class WindowManager {
   // shape).
   void require_owned_window(const Window& window, const char* operation) const;
 
-  // The leaf whose band stack holds the window (derived by scan — the tree
-  // stores the membership, so no second store exists to drift). Every live
-  // window is in exactly one leaf: create_window joins the root leaf, split
-  // moves whole band lists, close_window scrubs before erasing.
-  PaneNode& leaf_containing(const Window& window);
+  // The pane whose band stack holds the window (derived by scan — the
+  // membership lives in the panes and the root pane, so no second store
+  // exists to drift). Every live window is in exactly one stack:
+  // create_window joins its container's, remove_pane reabsorbs before
+  // erasing, close_window scrubs. The root pane counts whenever the
+  // desktop has no explicit panes (flat-stack mode).
+  Pane& pane_containing(const Window& window);
 
-  // Detach every band of a subtree's leaves into `out` (tree order —
-  // collect_leaves' reading order) and clear the leaves: the dying half's
-  // windows, ready for reabsorption into the successor.
-  void detach_subtree_bands(PaneNode& node, std::vector<Window*>& out);
+  // Membership guard for the column operations: the pane must be one of
+  // this desktop's columns (compared by address — unique_ptr storage).
+  bool owns_pane(const Pane& pane) const;
 
-  // The subtree's leftmost leaf (first child before second at every level —
-  // the same reading order collect_leaves uses): close_pane's
-  // reabsorption target.
-  PaneNode& first_leaf_of(PaneNode& node);
+  // Re-normalise the panes' per-mille shares so they sum to exactly
+  // 1000 after a structural change (add_pane / remove_pane): existing
+  // panes keep their proportions, the remainder lands in the LAST entry
+  // (PaneLayout's rule — integer cells always sum exactly). A fresh
+  // single-pane desktop normalises to the whole.
+  void renormalize_shares();
+
+  // The layout units this pass paints: the explicit panes when the
+  // desktop has columns, else the root pane alone (flat-stack mode).
+  // Reading order = left to right. Panes are never mutated here; the
+  // relayout derives their rectangles and band stacks.
+  std::vector<Pane*> layout_units();
 
   // Chrome helpers. message_height is calc_message_height's
   // accounting: shown messages' heights sum; else the default's; else 0.
@@ -444,13 +454,19 @@ class WindowManager {
   std::optional<std::string> status;
 
   // Derive every pane rectangle from the current terminal bounds and lay
-  // out each leaf's window bands (the pane tree replaces the old
-  // full-screen placeholder). Called after every structural change so
-  // geometry is never stale between passes, and from update() when the
+  // out each unit's window bands (the flat model's columns — or the root
+  // pane alone in flat-stack mode). Called after every structural change
+  // so geometry is never stale between passes, and from update() when the
   // terminal was resized underneath (Funky's update_size parity: a resize
-  // re-derives everything from scratch; the per-mille shares keep splits
-  // proportional across the new bounds).
+  // re-derives everything from scratch; the per-mille shares keep the
+  // columns proportional across the new bounds).
   void relayout();
+
+  // The window region: the terminal minus the chrome insets (top row when
+  // menus or status exist, bottom rows for the message line). The panes
+  // only ever see what is left; set_pane_width converts cell requests
+  // against it.
+  PaneRect current_window_region() const;
 
   // Paint one window: focus-tinted title bar (always present, even
   // minimized) + content band. Title-bar colours follow Funky's
@@ -551,14 +567,22 @@ class WindowManager {
   std::vector<std::unique_ptr<Window>> windows;
   Window* focused = nullptr;
 
-  // The split layout tree. Windows live in leaf band
-  // stacks: create_window joins the root leaf, create_window_in_pane places
-  // them explicitly, close_window scrubs, and the pane operations re-flow
-  // whole band lists (Funky's flat stack IS the degenerate single-leaf
-  // tree — v1 starts there and apps split from there).
-  PaneTree pane_tree;
+  // The flat pane model (Michael's ruling, 2026-12-31): explicit columns
+  // of the desktop. Empty = flat-stack mode, where the root pane IS the
+  // single area (Funky's stack). Windows live in band stacks:
+  // create_window places them via their container, remove_pane reabsorbs
+  // before erasing, close_window scrubs. A Pane& stays valid until
+  // remove_pane erases it (unique_ptr storage — appending or removing
+  // other panes never moves the objects).
+  std::vector<std::unique_ptr<Pane>> panes;
 
-  // The terminal bounds the tree was last laid out for — relayout() keeps
+  // The desktop's single area: the wm-as-container target and the
+  // flat-stack band stack. Laid out over the whole window region while
+  // `panes` is empty; unused otherwise (creation through the manager
+  // then throws — placement must name a pane).
+  Pane root_pane;
+
+  // The terminal bounds the desktop was last laid out for — relayout() keeps
   // it in sync, update() compares against the live Canvas size to detect
   // resizes (the WM has no resize event of its own; the Terminal's public
   // width/height are the observable truth).

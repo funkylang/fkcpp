@@ -42,15 +42,13 @@ std::vector<int> distribute_heights(int count, int amount) {
   return shares;
 }
 
-void layout_leaf_bands(const PaneRect& leaf_rect, std::vector<Window*>& bands,
-                       Window* focused_window) {
+void layout_leaf_bands(const PaneRect& pane_rect, std::vector<Window*>& bands) {
   // Stack order = band order, top to bottom (Funky's for_each walk).
   // Every window keeps its title row: even a minimized window's
-  // first row is the title bar. Funky's branch 1: minimized AND not the
-  // focused/parent window collapses to the title line; the minimized
-  // FOCUSED window is spared the collapse (Funky's exclusion condition,
-  // kept verbatim — it guards the window being operated on; parent_id
-  // arrives with the dialog work).
+  // first row is the title bar. A MINIMIZED band collapses to the title
+  // line — ALWAYS, focused or not (settled 2026-12-31: Funky's branch-1
+  // exclusion sparing a minimized FOCUSED window read as broken; the
+  // button means what it says).
   //
   // The MAXIMIZED branch transcribes Funky's compute_maximized_layout
   // (window_manager.fky:1028-1063): the maximized band takes ALL content
@@ -80,7 +78,7 @@ void layout_leaf_bands(const PaneRect& leaf_rect, std::vector<Window*>& bands,
   std::vector<int> distributing;  // indices of bands sharing the rows
   std::vector<int> share_per_band(bands.size(), 0);
 
-  int distributing_rows = leaf_rect.height;
+  int distributing_rows = pane_rect.height;
   for (std::size_t i = 0; i < bands.size(); ++i) {
     --distributing_rows;  // every window's title row comes off the top
     Window& window = *bands[i];
@@ -89,8 +87,7 @@ void layout_leaf_bands(const PaneRect& leaf_rect, std::vector<Window*>& bands,
     }
     const bool minimized_title_only =
         maximizing_index >= 0 ||
-        (window.size_state == window_size_state::MINIMIZED &&
-         bands[i] != focused_window);
+        window.size_state == window_size_state::MINIMIZED;
     if (!minimized_title_only) {
       distributing.push_back(static_cast<int>(i));
     }
@@ -125,11 +122,11 @@ void layout_leaf_bands(const PaneRect& leaf_rect, std::vector<Window*>& bands,
   // add_menu, close, resize all relayout. Extents stay the owner's alone;
   // unset means 0 = empty content = inert navigation (the documented
   // default).
-  int y = leaf_rect.y;
+  int y = pane_rect.y;
   for (std::size_t i = 0; i < bands.size(); ++i) {
     Window& window = *bands[i];
-    window.x = leaf_rect.x;
-    window.width = leaf_rect.width;
+    window.x = pane_rect.x;
+    window.width = pane_rect.width;
     window.y = y;
     const int content_rows = share_per_band[i];
     window.height = content_rows + 1;  // Funky: `inc &height # title bar`

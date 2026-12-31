@@ -14,7 +14,6 @@
 #include <fkcpp/wm/band_layout.hpp>  // band-layout distribution ground truth
 #include <fkcpp/wm/pane.hpp>         // flat pane model (2026-12-31 ruling)
 #include <fkcpp/wm/pane_layout.hpp>  // column allocation pins
-#include <fkcpp/wm/pane_tree.hpp>    // pane-tree structure tests
 #include <fkcpp/wm/slider.hpp>       // shared slider primitives (knob math)
 
 #include <algorithm>  // std::min / std::max (distribution invariant sweep)
@@ -75,8 +74,8 @@ void test_window_identity_and_ownership() {
   check(wm.focused_window() == nullptr,
         "a manager without windows has no focused window");
 
-  fkcpp::wm::Window &first = wm.create_window("First");
-  fkcpp::wm::Window &second = wm.create_window("Second");
+  fkcpp::wm::Window &first = wm.create_window(wm, "First");
+  fkcpp::wm::Window &second = wm.create_window(wm, "Second");
 
   check(wm.focused_window() == &second, "creating a window focuses it");
   check(first.window_identity() != second.window_identity(),
@@ -105,7 +104,8 @@ void test_window_identity_and_ownership() {
   // A foreign window (owned by ANOTHER manager) is rejected, not silently
   // accepted — the ownership guard does pointer identity against the list.
   fkcpp::wm::WindowManager other_manager(terminal);
-  fkcpp::wm::Window &foreign_window = other_manager.create_window("Foreign");
+  fkcpp::wm::Window &foreign_window =
+      other_manager.create_window(other_manager, "Foreign");
   bool threw_on_close = false;
   try {
     wm.close_window(foreign_window);
@@ -128,9 +128,9 @@ void test_focus_cycling() {
   terminal.resize(20, 5);
   fkcpp::wm::WindowManager wm(terminal);
 
-  fkcpp::wm::Window &first = wm.create_window("First");
-  fkcpp::wm::Window &second = wm.create_window("Second");
-  fkcpp::wm::Window &third = wm.create_window("Third");
+  fkcpp::wm::Window &first = wm.create_window(wm, "First");
+  fkcpp::wm::Window &second = wm.create_window(wm, "Second");
+  fkcpp::wm::Window &third = wm.create_window(wm, "Third");
 
   wm.focus_next_window();
   check(wm.focused_window() == &first,
@@ -153,7 +153,7 @@ void test_band_geometry() {
 
   // A single window fills the root leaf — the degenerate tree IS Funky's
   // flat stack, so the geometry matches exactly.
-  fkcpp::wm::Window &window = wm.create_window("Geo");
+  fkcpp::wm::Window &window = wm.create_window(wm, "Geo");
   check(window.x == 0 && window.y == 0 && window.width == 24 &&
             window.height == 8,
         "one window covers the whole canvas (the degenerate tree)");
@@ -166,8 +166,8 @@ void test_band_geometry() {
   fkcpp::term::Terminal stacked_terminal;
   stacked_terminal.resize(20, 10);
   fkcpp::wm::WindowManager stacked(stacked_terminal);
-  fkcpp::wm::Window &first = stacked.create_window("First");
-  fkcpp::wm::Window &second = stacked.create_window("Second");
+  fkcpp::wm::Window &first = stacked.create_window(stacked, "First");
+  fkcpp::wm::Window &second = stacked.create_window(stacked, "Second");
   check(
       first.y == 0 && first.height == 5 && second.y == 5 && second.height == 5,
       "two windows stack as even bands over the canvas");
@@ -178,7 +178,7 @@ void test_band_geometry() {
   // the structural change (no update() call in between). Seven content
   // rows over three bands spread as 2,3,2 (bresenham — the remainder
   // lands mid-stack), so heights are 3,4,3 with title rows included.
-  stacked.create_window("Third");
+  stacked.create_window(stacked, "Third");
   check(
       first.y == 0 && first.height == 3 && second.y == 3 && second.height == 4,
       "a new window re-shares the stack eagerly (remainders mid-stack)");
@@ -190,7 +190,7 @@ void test_band_geometry() {
   // structural relayout a new window triggers. Before the fix, every
   // relayout overwrote it with the band size and document scrolling died.
   first.content_height = 99;
-  stacked.create_window("Fourth");
+  stacked.create_window(stacked, "Fourth");
   check(first.content_height == 99,
         "an app-set extent survives the relayout (layout never assigns)");
 }
@@ -201,7 +201,7 @@ void test_title_bar_painting() {
   terminal.resize(20, 5);
   fkcpp::wm::WindowManager wm(terminal);
 
-  wm.create_window("Hello");
+  wm.create_window(wm, "Hello");
   wm.update();  // baseline: sentinel-forced full redraw
 
   // The title bar is row 0 (the window's top row): tinted background,
@@ -227,8 +227,8 @@ void test_focus_tint_switching() {
   // Two stacked bands: three content rows over two titles leave
   // shares 1+2, so "First" owns rows 0-1 and "Second" (created last,
   // focused) rows 2-4 — the geometry is disjoint, nothing paints over.
-  fkcpp::wm::Window &first = wm.create_window("First");
-  wm.create_window("Second");
+  fkcpp::wm::Window &first = wm.create_window(wm, "First");
+  wm.create_window(wm, "Second");
   wm.update();
 
   check(terminal.get_cell(0, 0).character == U'F' &&
@@ -253,7 +253,7 @@ void test_minimized_shows_title_bar_only() {
   terminal.resize(20, 5);
   fkcpp::wm::WindowManager wm(terminal);
 
-  fkcpp::wm::Window &window = wm.create_window("Mini");
+  fkcpp::wm::Window &window = wm.create_window(wm, "Mini");
   // The window owns its content: the canvas IS the band (the Step 2
   // contract — the app draws into the canvas, the WM clears and blits).
   window.set_content_size(18, 3);
@@ -265,9 +265,9 @@ void test_minimized_shows_title_bar_only() {
   check(terminal.get_cell(0, 1).character == U'c',
         "the canvas content blits into the band");
 
-  // Minimize while FOCUSED: Funky's branch-1 exclusion spares the band
-  // from the collapse, and $show_contents' gate (is_minimized && !=
-  // focused) keeps painting it — the window keeps its content visible.
+  // Minimize while FOCUSED — ruling 2026-12-31: ALWAYS collapses (Funky's
+  // branch-1 exclusion is gone; it read as broken). The band shrinks to its
+  // title line and the freed rows clear to a clean slate.
   window.size_state = fkcpp::wm::window_size_state::MINIMIZED;
   wm.update();
 
@@ -275,8 +275,8 @@ void test_minimized_shows_title_bar_only() {
         "a minimized window keeps its title bar");
   check(terminal.get_cell(0, 0).bg_color == 0x00C0C0u,
         "the minimized title bar keeps the focus tint");
-  check(terminal.get_cell(0, 1).character == U'c',
-        "a minimized FOCUSED window keeps painting (Funky's exclusion)");
+  check(terminal.get_cell(0, 1).character == U' ',
+        "a minimized FOCUSED window collapses too (ruling 2026-12-31)");
   check(wm.update().empty(),
         "a second minimized pass emits nothing (diff model)");
 
@@ -287,7 +287,7 @@ void test_minimized_shows_title_bar_only() {
   // a window shrinks); the freed rows flow to the sibling, whose own
   // clear+blit paints over them.
   window.size_state = fkcpp::wm::window_size_state::NORMAL;
-  fkcpp::wm::Window &other = wm.create_window("Other");  // takes focus
+  fkcpp::wm::Window &other = wm.create_window(wm, "Other");  // takes focus
   wm.shrink(window);
   check(window.height == 1 && other.y == 1,
         "the collapse: title line only, the sibling absorbs the rows");
@@ -307,8 +307,8 @@ void test_shrink_enlarge() {
   terminal.resize(20, 10);
   fkcpp::wm::WindowManager wm(terminal);
 
-  fkcpp::wm::Window &first = wm.create_window("First");
-  fkcpp::wm::Window &second = wm.create_window("Second");  // focused
+  fkcpp::wm::Window &first = wm.create_window(wm, "First");
+  fkcpp::wm::Window &second = wm.create_window(wm, "Second");  // focused
   check(first.height == 5 && second.y == 5 && second.height == 5,
         "the baseline stack: two even bands");
 
@@ -335,14 +335,13 @@ void test_shrink_enlarge() {
             first.height == 5 && second.height == 5 && second.y == 5,
         "enlarging a minimized window restores the even split");
 
-  // Funky's branch-1 exclusion at WM level: shrinking the FOCUSED window
-  // sets the state but spares its band from the collapse — the geometry
-  // does not change (window_manager.fky's focused/parent exclusion, kept
-  // verbatim by layout_leaf_bands).
+  // Ruling 2026-12-31: minimized ALWAYS collapses — the focused window's
+  // band too (Funky's branch-1 exclusion read as broken; the button means
+  // what it says). The sibling absorbs the freed rows.
   wm.shrink(second);
   check(second.size_state == fkcpp::wm::window_size_state::MINIMIZED &&
-            second.height == 5 && first.height == 5,
-        "a minimized FOCUSED window is spared the collapse (Funky quirk)");
+            second.height == 1 && first.height == 9 && first.y == 0,
+        "a minimized FOCUSED window collapses too (ruling 2026-12-31)");
   wm.enlarge(second);  // back to normal for the maximize phase
 
   // enlarge on a normal window MAXIMIZES it: all content rows of the pane
@@ -368,7 +367,8 @@ void test_shrink_enlarge() {
 
   // Foreign windows throw (ownership-guard precedent).
   fkcpp::wm::WindowManager other_manager(terminal);
-  fkcpp::wm::Window &foreign = other_manager.create_window("Foreign");
+  fkcpp::wm::Window &foreign =
+      other_manager.create_window(other_manager, "Foreign");
   bool threw_on_shrink = false;
   try {
     wm.shrink(foreign);
@@ -391,7 +391,7 @@ void test_closed_window_stops_being_painted() {
   terminal.resize(20, 5);
   fkcpp::wm::WindowManager wm(terminal);
 
-  wm.create_window("Doomed");
+  wm.create_window(wm, "Doomed");
   wm.update();
   check(terminal.get_cell(0, 0).character == U'D',
         "the window's title bar is on the canvas");
@@ -400,7 +400,7 @@ void test_closed_window_stops_being_painted() {
   // the root leaf's band stack and the new one re-lays-out over the
   // freed rows — with a single band left, it fills the whole canvas again.
   wm.close_window(*wm.focused_window());
-  fkcpp::wm::Window &replacement = wm.create_window("New");
+  fkcpp::wm::Window &replacement = wm.create_window(wm, "New");
   check(replacement.height == terminal.height && replacement.y == 0,
         "the replacement band fills the leaf after the close re-stack");
   wm.update();
@@ -429,7 +429,7 @@ void test_navigation_routing() {
   check(!wm.handle_event(cursor_down),
         "with no windows navigation passes through");
 
-  fkcpp::wm::Window &window = wm.create_window("Nav");
+  fkcpp::wm::Window &window = wm.create_window(wm, "Nav");
   window.content_width = 40;
   window.content_height = 40;
 
@@ -466,7 +466,7 @@ void test_band_scrolling_without_cursor() {
   terminal.resize(20, 10);  // band = 9 rows (title takes one)
   fkcpp::wm::WindowManager wm(terminal);
 
-  fkcpp::wm::Window &window = wm.create_window("Scroll");
+  fkcpp::wm::Window &window = wm.create_window(wm, "Scroll");
   check(window.first_visible_row == 1 && window.first_visible_column == 1,
         "scroll offsets start at Funky's 1-based top-left");
   check(!window.cursor_row.has_value(),
@@ -523,7 +523,7 @@ void test_cursor_movement_branch() {
   terminal.resize(20, 10);
   fkcpp::wm::WindowManager wm(terminal);
 
-  fkcpp::wm::Window &window = wm.create_window("Cursor");
+  fkcpp::wm::Window &window = wm.create_window(wm, "Cursor");
   window.content_width = 40;
   window.content_height = 40;
   window.cursor_column = 5;
@@ -584,7 +584,7 @@ void test_scroll_follow_check_contents() {
   terminal.resize(20, 10);  // band height 9 → margin = 9 >> 2 = 2
   fkcpp::wm::WindowManager wm(terminal);
 
-  fkcpp::wm::Window &window = wm.create_window("Follow");
+  fkcpp::wm::Window &window = wm.create_window(wm, "Follow");
   window.content_height = 100;
   window.content_width = 100;
   window.cursor_row = 5;
@@ -665,8 +665,8 @@ void test_click_to_focus() {
   terminal.resize(20, 10);
   fkcpp::wm::WindowManager wm(terminal);
 
-  fkcpp::wm::Window &first = wm.create_window("First");
-  fkcpp::wm::Window &second = wm.create_window("Second");
+  fkcpp::wm::Window &first = wm.create_window(wm, "First");
+  fkcpp::wm::Window &second = wm.create_window(wm, "Second");
 
   // Real pane geometry: the two bands stack — "First" owns rows
   // 0-4 (title + four content rows), "Second" rows 5-9. The hit-test
@@ -709,223 +709,6 @@ void test_click_to_focus() {
   // routing simply never fires; nothing to assert beyond the type dispatch
   // above. Non-WM event types pass through untouched.
 }
-
-// ---------------------------------------------------------------------------
-// The pane tree: structure and rectangle maths
-// ---------------------------------------------------------------------------
-
-void test_pane_tree_split_geometry() {
-  using fkcpp::wm::split_direction;
-
-  fkcpp::wm::PaneTree tree;
-
-  // A fresh tree is a single leaf root with no bounds yet.
-  fkcpp::wm::PaneNode &root = tree.node_at(tree.root_handle());
-  check(root.is_leaf(), "a fresh tree is a single leaf");
-  check(root.rectangle.width == 0 && root.rectangle.height == 0,
-        "the fresh root has no rectangle until bounds arrive");
-
-  tree.relayout_rectangles({0, 0, 80, 24});
-  check(root.rectangle.width == 80 && root.rectangle.height == 24,
-        "relayout gives the root its canvas bounds");
-
-  // Bands move to the FIRST child when their leaf splits (the WM re-flows
-  // them across both halves on its next layout pass). Seeded here, before
-  // any split, so the check needs no extra handles. Sentinel value: the
-  // tree never dereferences bands — only the WM touches them, and emptiness
-  // is all the structure tests assert.
-  std::vector<fkcpp::wm::Window *> sentinel_band{nullptr};
-  root.window_bands = sentinel_band;
-
-  // Vertical split: side-by-side halves; the returned handle is the SECOND
-  // child; the original handle keeps addressing the (now internal) node.
-  fkcpp::wm::PaneHandle second =
-      tree.split_pane(tree.root_handle(), split_direction::VERTICAL);
-  check(
-      !root.is_leaf() && second != tree.root_handle(),
-      "split turns the leaf into an internal node and returns the second half");
-  check(root.first_child->window_bands.size() == 1,
-        "the bands moved to the first child on split");
-
-  // The halves tile the parent exactly around the carved border gutter:
-  // the first half takes the floor of (extent-1)/2, the divider one cell,
-  // the second the remainder.
-  fkcpp::wm::PaneNode &first_half = *root.first_child;
-  fkcpp::wm::PaneNode &second_half = tree.node_at(second);
-  check(first_half.rectangle.width == 39 && first_half.rectangle.x == 0 &&
-            second_half.rectangle.width == 40 && second_half.rectangle.x == 40,
-        "a vertical split tiles 80 columns around the border gutter");
-  check(root.has_divider && root.divider_rect.x == 39 &&
-            root.divider_rect.width == 1 && root.divider_rect.height == 24,
-        "the split carves a 1-cell divider gutter between the halves");
-
-  // Splitting an internal pane throws — the tree grows by dividing leaves.
-  bool threw = false;
-  try {
-    tree.split_pane(tree.root_handle(), split_direction::HORIZONTAL);
-  } catch (const std::invalid_argument &) {
-    threw = true;
-  }
-  check(threw, "splitting an internal pane throws");
-
-  // Horizontal split of the second half: stacked quarters. The split node
-  // itself keeps spanning its full region (internal nodes carry the whole
-  // rectangle; only the leaves below are divided).
-  fkcpp::wm::PaneHandle stacked =
-      tree.split_pane(second, split_direction::HORIZONTAL);
-  check(tree.node_at(stacked).rectangle.y == 12 &&
-            tree.node_at(stacked).rectangle.height == 12 &&
-            second_half.rectangle.height == 24,
-        "a horizontal split stacks exact halves under the unchanged span");
-
-  // Leaf collection reads first-before-second at every level.
-  std::vector<fkcpp::wm::PaneNode *> leaves;
-  tree.collect_leaves(leaves);
-  check(leaves.size() == 3 && leaves[0] == root.first_child.get() &&
-            leaves[1] == second_half.first_child.get() &&
-            leaves[2] == &tree.node_at(stacked),
-        "collect_leaves walks the tree in reading order");
-}
-
-void test_pane_tree_resize() {
-  using fkcpp::wm::pane_edge;
-  using fkcpp::wm::split_direction;
-
-  fkcpp::wm::PaneTree tree;
-  tree.relayout_rectangles({0, 0, 80, 24});
-  fkcpp::wm::PaneHandle second =
-      tree.split_pane(tree.root_handle(), split_direction::VERTICAL);
-  fkcpp::wm::PaneHandle first = tree.first_child_handle(tree.root_handle());
-
-  // Dragging the FIRST child's facing edge (right) grows it. The share
-  // applies to the pane space (extent-1 = 79 columns): +10 cells is a
-  // +126 per-mille step, landing the halves at 49 + gutter + 30.
-  tree.resize_pane(first, pane_edge::RIGHT, 10);
-  check(tree.node_at(second).rectangle.width == 30 &&
-            tree.node_at(first).rectangle.width == 49,
-        "a facing-edge drag moves the divider: +10 columns to the first half");
-
-  // Dragging the SECOND child's facing edge (left) grows IT: -253 per-mille
-  // from 626 lands at 29 + gutter + 50.
-  tree.resize_pane(second, pane_edge::LEFT, 20);
-  check(tree.node_at(second).rectangle.width == 50 &&
-            tree.node_at(first).rectangle.width == 29,
-        "the second half grows from its left edge");
-
-  // Outer edges and cross-axis drags on LEAVES are no-ops (no divider
-  // there); internal panes have no share to move either.
-  const int width_before = tree.node_at(second).rectangle.width;
-  tree.resize_pane(first, pane_edge::LEFT, 10);    // outer edge of first
-  tree.resize_pane(second, pane_edge::RIGHT, 10);  // outer edge of second
-  tree.resize_pane(first, pane_edge::TOP, 10);     // cross-axis drag
-  tree.resize_pane(tree.root_handle(), pane_edge::RIGHT, 10);  // internal
-  check(tree.node_at(second).rectangle.width == width_before,
-        "outer-edge, cross-axis and internal drags do nothing");
-
-  // The root leaf fills the terminal — resizing it is a no-op.
-  fkcpp::wm::PaneTree solo;
-  solo.relayout_rectangles({0, 0, 40, 10});
-  solo.resize_pane(solo.root_handle(), pane_edge::RIGHT, 10);
-  check(solo.node_at(solo.root_handle()).rectangle.width == 40,
-        "a root leaf never resizes");
-
-  // Clamping: both halves keep at least one cell.
-  fkcpp::wm::PaneTree tiny;
-  tiny.relayout_rectangles({0, 0, 4, 10});
-  tiny.split_pane(tiny.root_handle(), split_direction::VERTICAL);
-  tiny.resize_pane(tiny.first_child_handle(tiny.root_handle()),
-                   pane_edge::RIGHT, 100);
-  std::vector<fkcpp::wm::PaneNode *> leaves;
-  tiny.collect_leaves(leaves);
-  check(leaves.size() == 2 && leaves[0]->rectangle.width >= 1 &&
-            leaves[1]->rectangle.width >= 1,
-        "resize clamps keep both halves at least one cell wide");
-
-  // A null handle never resolves.
-  bool threw = false;
-  try {
-    tiny.node_at(fkcpp::wm::PaneHandle());
-  } catch (const std::invalid_argument &) {
-    threw = true;
-  }
-  check(threw, "a null handle never resolves");
-}
-
-void test_pane_tree_close() {
-  using fkcpp::wm::split_direction;
-
-  // Closing an EMPTY leaf: it dies and its sibling splices up over the
-  // whole region (no hole, no one-child split). The sibling is found via
-  // first_child_handle — split only hands out the second half's handle.
-  fkcpp::wm::PaneTree tree;
-  tree.relayout_rectangles({0, 0, 80, 24});
-  fkcpp::wm::PaneHandle second =
-      tree.split_pane(tree.root_handle(), split_direction::VERTICAL);
-  fkcpp::wm::PaneHandle first = tree.first_child_handle(tree.root_handle());
-  check(first != second && !first.is_null(),
-        "the container exposes both halves' handles");
-
-  // Close the second leaf: the first survives as the single leaf covering
-  // everything, and its handle is returned.
-  fkcpp::wm::PaneHandle survivor = tree.close_pane(second);
-  std::vector<fkcpp::wm::PaneNode *> leaves;
-  tree.collect_leaves(leaves);
-  check(leaves.size() == 1 && leaves[0]->rectangle.width == 80,
-        "closing a leaf leaves the sibling covering the whole region");
-  check(survivor.pane_identity() == leaves[0]->pane_identity(),
-        "the closing returns the surviving sibling's handle");
-
-  // The closed pane's own handle goes stale — resolution throws.
-  bool stale_threw = false;
-  try {
-    tree.node_at(second);
-  } catch (const std::invalid_argument &) {
-    stale_threw = true;
-  }
-  check(stale_threw, "a closed pane's handle no longer resolves");
-
-  // Closing an internal root promotes its first child over everything;
-  // the second half dies with the node. The promotion re-derives every
-  // rectangle from the covered region, so the new root covers all at once.
-  fkcpp::wm::PaneTree split_tree;
-  split_tree.relayout_rectangles({0, 0, 80, 24});
-  split_tree.split_pane(split_tree.root_handle(), split_direction::VERTICAL);
-  fkcpp::wm::PaneHandle promoted =
-      split_tree.close_pane(split_tree.root_handle());
-  check(!promoted.is_null() && promoted == split_tree.root_handle() &&
-            split_tree.node_at(promoted).rectangle.width == 80,
-        "closing an internal root promotes its first child to cover all");
-
-  // Closing the last leaf empties the tree gracefully.
-  fkcpp::wm::PaneTree solo;
-  solo.relayout_rectangles({0, 0, 10, 5});
-  fkcpp::wm::PaneHandle null_handle = solo.close_pane(solo.root_handle());
-  check(null_handle.is_null(), "closing a leaf root empties the tree");
-  std::vector<fkcpp::wm::PaneNode *> no_leaves;
-  solo.collect_leaves(no_leaves);
-  check(no_leaves.empty(), "an emptied tree collects no leaves");
-  solo.relayout_rectangles({0, 0, 10, 5});  // must not crash on the empty tree
-  check(true, "relayout on an emptied tree is inert");
-
-  // The LEAF guard: a leaf with windows cannot be closed — the WM must
-  // reabsorb its bands first. Any non-empty list trips it; the tree never
-  // dereferences bands, so emptiness is all this asserts.
-  fkcpp::wm::PaneTree occupied;
-  occupied.relayout_rectangles({0, 0, 20, 10});
-  occupied.split_pane(occupied.root_handle(), split_direction::VERTICAL);
-  fkcpp::wm::PaneHandle occupied_first =
-      occupied.first_child_handle(occupied.root_handle());
-  std::vector<fkcpp::wm::Window *> fake_band{nullptr};
-  occupied.node_at(occupied_first).window_bands = fake_band;
-  bool threw = false;
-  try {
-    occupied.close_pane(occupied_first);
-  } catch (const std::invalid_argument &) {
-    threw = true;
-  }
-  check(threw, "closing a leaf with windows throws");
-}
-
 // ---------------------------------------------------------------------------
 // Band layout: the Bresenham height distribution, pinned against
 // Funky's OWN test outputs (fkyrun test_suite/bresenham_delta.fky, run
@@ -1003,7 +786,7 @@ std::vector<fkcpp::wm::Window *> make_bands(fkcpp::wm::WindowManager &wm,
                                             int count) {
   std::vector<fkcpp::wm::Window *> bands;
   for (int i = 0; i < count; ++i) {
-    bands.push_back(&wm.create_window("Band" + std::to_string(i)));
+    bands.push_back(&wm.create_window(wm, "Band" + std::to_string(i)));
   }
   return bands;
 }
@@ -1023,8 +806,7 @@ void test_layout_leaf_bands() {
 
   // Two bands split ten rows: titles take two, the rest distributes 4+4.
   auto bands = make_bands(wm, 2);
-  fkcpp::wm::layout_leaf_bands(PaneRect{0, 0, 20, 10}, bands,
-                               wm.focused_window());
+  fkcpp::wm::layout_leaf_bands(PaneRect{0, 0, 20, 10}, bands);
   check(bands[0]->y == 0 && bands[0]->height == 5 && bands[0]->x == 0 &&
             bands[0]->width == 20,
         "first band: title row + even share at the leaf origin");
@@ -1041,7 +823,7 @@ void test_layout_leaf_bands() {
   eleven_terminal.resize(20, 11);
   fkcpp::wm::WindowManager eleven_windows(eleven_terminal);
   auto three = make_bands(eleven_windows, 3);
-  fkcpp::wm::layout_leaf_bands(PaneRect{0, 0, 20, 11}, three, nullptr);
+  fkcpp::wm::layout_leaf_bands(PaneRect{0, 0, 20, 11}, three);
   const int total_rows = three[0]->height + three[1]->height + three[2]->height;
   check(total_rows == 11 && three[0]->height == 4 && three[1]->height == 3 &&
             three[2]->height == 4,
@@ -1052,23 +834,25 @@ void test_layout_leaf_bands() {
   // A minimized NON-focused band keeps only its title line; the freed
   // rows go to its sibling.
   three[0]->size_state = fkcpp::wm::window_size_state::MINIMIZED;
-  fkcpp::wm::layout_leaf_bands(PaneRect{0, 0, 20, 11}, three, nullptr);
+  fkcpp::wm::layout_leaf_bands(PaneRect{0, 0, 20, 11}, three);
   check(three[0]->height == 1 && three[0]->content_height == 0,
         "a minimized band collapses to its title line");
   check(three[1]->y == 1 && three[1]->height + three[2]->height == 10,
         "the freed rows flow to the siblings below");
 
-  // Funky's exclusion quirk: a minimized FOCUSED window keeps its content.
-  fkcpp::wm::layout_leaf_bands(PaneRect{0, 0, 20, 11}, three, three[0]);
-  check(three[0]->height > 1,
-        "the minimized focused window is spared the collapse (Funky branch 1)");
+  // Ruling 2026-12-31: minimized ALWAYS collapses — there is no focused
+  // exemption any more (Funky's branch-1 exclusion read as broken). The
+  // same state laid out again stays collapsed.
+  fkcpp::wm::layout_leaf_bands(PaneRect{0, 0, 20, 11}, three);
+  check(three[0]->height == 1,
+        "a minimized band collapses on every layout (no focused exemption)");
 
   // Non-origin leaf: geometry comes from the rectangle, not the canvas.
   fkcpp::term::Terminal solo_terminal;
   solo_terminal.resize(20, 10);
   fkcpp::wm::WindowManager solo_windows(solo_terminal);
   auto solo = make_bands(solo_windows, 1);
-  fkcpp::wm::layout_leaf_bands(PaneRect{5, 3, 30, 8}, solo, solo[0]);
+  fkcpp::wm::layout_leaf_bands(PaneRect{5, 3, 30, 8}, solo);
   check(solo[0]->x == 5 && solo[0]->y == 3 && solo[0]->width == 30 &&
             solo[0]->height == 8,
         "a leaf away from the origin places its band inside the rectangle");
@@ -1102,7 +886,7 @@ void test_maximized_band_layout() {
     fkcpp::wm::WindowManager wm(terminal);
     auto bands = make_bands(wm, 3);
     bands[1]->size_state = window_size_state::MAXIMIZED;
-    fkcpp::wm::layout_leaf_bands(PaneRect{0, 0, 20, 10}, bands, nullptr);
+    fkcpp::wm::layout_leaf_bands(PaneRect{0, 0, 20, 10}, bands);
     check(bands[0]->height == 1 && bands[2]->height == 1,
           "the non-maximized bands collapse to their title lines");
     check(bands[1]->y == 1 && bands[1]->height == 8 &&
@@ -1129,7 +913,7 @@ void test_maximized_band_layout() {
     auto bands = make_bands(wm, 3);
     bands[0]->size_state = window_size_state::MAXIMIZED;
     bands[2]->size_state = window_size_state::MAXIMIZED;
-    fkcpp::wm::layout_leaf_bands(PaneRect{0, 0, 20, 10}, bands, nullptr);
+    fkcpp::wm::layout_leaf_bands(PaneRect{0, 0, 20, 10}, bands);
     check(
         bands[0]->height == 8 && bands[1]->height == 1 && bands[2]->height == 1,
         "the first maximized band wins; later ones collapse");
@@ -1145,7 +929,7 @@ void test_maximized_band_layout() {
     auto bands = make_bands(wm, 2);
     bands[0]->size_state = window_size_state::MINIMIZED;
     bands[1]->size_state = window_size_state::MAXIMIZED;
-    fkcpp::wm::layout_leaf_bands(PaneRect{0, 0, 20, 10}, bands, bands[0]);
+    fkcpp::wm::layout_leaf_bands(PaneRect{0, 0, 20, 10}, bands);
     check(bands[0]->height == 1 && bands[1]->y == 1 && bands[1]->height == 9,
           "the maximized branch overrides the minimize exclusion");
   }
@@ -1159,152 +943,13 @@ void test_maximized_band_layout() {
     fkcpp::wm::WindowManager wm(terminal);
     auto bands = make_bands(wm, 3);
     bands[0]->size_state = window_size_state::MAXIMIZED;
-    fkcpp::wm::layout_leaf_bands(PaneRect{0, 0, 20, 2}, bands, nullptr);
+    fkcpp::wm::layout_leaf_bands(PaneRect{0, 0, 20, 2}, bands);
     bool all_at_least_title =
         bands[0]->height >= 1 && bands[1]->height >= 1 && bands[2]->height >= 1;
     check(all_at_least_title,
           "the title-line floor holds when titles exceed the pane");
   }
 }
-
-// ---------------------------------------------------------------------------
-// The WM-routed pane operations: split/place, resize both halves,
-// close WITHOUT losing windows (reabsorption), permanent root, stale guards.
-// ---------------------------------------------------------------------------
-void test_pane_operations() {
-  fkcpp::term::Terminal terminal;
-  terminal.resize(20, 10);
-  fkcpp::wm::WindowManager wm(terminal);
-
-  // Phase 1 — split the root and place a window in each half. The existing
-  // window stays in the FIRST half (the split halves the pane, not the
-  // stack); the returned handle addresses the fresh second half. With the
-  // border gutter carved, 20 columns tile as 9 + divider + 10.
-  fkcpp::wm::Window &left_window = wm.create_window("Left");
-  const fkcpp::wm::PaneHandle root = wm.root_handle();
-  const fkcpp::wm::PaneHandle second =
-      wm.split_pane(root, fkcpp::wm::split_direction::VERTICAL);
-  check(
-      left_window.x == 0 && left_window.width == 9 && left_window.height == 10,
-      "the first half takes the left columns, full height");
-
-  // The container handle now addresses a split — creating into it throws.
-  bool threw_on_container = false;
-  try {
-    wm.create_window_in_pane(root, "Nope");
-  } catch (const std::invalid_argument &) {
-    threw_on_container = true;
-  }
-  check(threw_on_container, "creating into a split container throws");
-
-  fkcpp::wm::Window &right_window = wm.create_window_in_pane(second, "Right");
-  check(right_window.x == 10 && right_window.width == 10 &&
-            right_window.height == 10,
-        "the new window fills the second half");
-
-  // Phase 2 — resize BOTH halves: the second via its own handle, the first
-  // via first_child_handle (the container handle addresses neither half).
-  // Growing the second pane from its LEFT edge moves the divider left:
-  // share 500 → 343 per-mille of the 19-column pane space = 6 + gutter + 13.
-  wm.resize_pane(second, fkcpp::wm::pane_edge::LEFT, 3);
-  check(right_window.x == 7 && right_window.width == 13,
-        "growing the second pane from its left edge moves the divider");
-
-  // Growing the first from its facing (right) edge: share 343 → 448 =
-  // 8 + gutter + 11 columns.
-  const fkcpp::wm::PaneHandle first = wm.first_child_handle(root);
-  wm.resize_pane(first, fkcpp::wm::pane_edge::RIGHT, 2);
-  check(
-      left_window.width == 8 && right_window.x == 9 && right_window.width == 11,
-      "the first half grows from its facing edge; the second follows");
-
-  // Phase 3 — close a leaf WITH windows: they are reabsorbed into the
-  // successor's leftmost leaf, never destroyed. The tree now collapses to
-  // one leaf over the whole region: two bands over ten rows = 5 + 5.
-  wm.close_pane(second);
-  check(right_window.x == 0 && right_window.width == 20 &&
-            right_window.height == 5 && right_window.y == 5,
-        "the reabsorbed window joins the survivor's stack (full width)");
-  check(left_window.width == 20 && left_window.height == 5,
-        "the survivor's own window re-shares the rows with it");
-
-  // The closed handle is stale — operations on it throw.
-  bool threw_on_stale = false;
-  try {
-    wm.split_pane(second, fkcpp::wm::split_direction::HORIZONTAL);
-  } catch (const std::invalid_argument &) {
-    threw_on_stale = true;
-  }
-  check(threw_on_stale, "operating on a closed pane's handle throws");
-
-  // Phase 4 — the root pane is permanent at WM level.
-  bool threw_on_root = false;
-  try {
-    wm.close_pane(wm.root_handle());
-  } catch (const std::invalid_argument &) {
-    threw_on_root = true;
-  }
-  check(threw_on_root, "closing the root pane throws");
-
-  // Phase 5 — closing an INTERNAL node: the promoted first half keeps its
-  // windows in place; the dying second half's windows are reabsorbed into
-  // the successor's leftmost leaf. Shape: split the root, place a window
-  // in the right half, then split the LEFT half again — that inner
-  // container is a NON-root internal node, and its second child gets a
-  // window of its own to be reabsorbed by the close.
-  const fkcpp::wm::PaneHandle right_half =
-      wm.split_pane(wm.root_handle(), fkcpp::wm::split_direction::VERTICAL);
-  fkcpp::wm::Window &inner = wm.create_window_in_pane(right_half, "Inner");
-  check(inner.x == 10 && inner.width == 10 && inner.height == 10,
-        "the window placed after the split fills its half");
-
-  const fkcpp::wm::PaneHandle left_half =
-      wm.first_child_handle(wm.root_handle());
-  const fkcpp::wm::PaneHandle doomed_half =
-      wm.split_pane(left_half, fkcpp::wm::split_direction::VERTICAL);
-  fkcpp::wm::Window &doomed =
-      wm.create_window_in_pane(doomed_half, "Doomed-half");
-  check(doomed.x == 5 && doomed.width == 4 && doomed.height == 10,
-        "the inner split's second child takes the middle columns");
-  check(left_window.width == 4 && left_window.height == 5,
-        "the promoted region halves; its bands re-stack inside their half");
-
-  wm.close_pane(left_half);  // non-root internal container
-  check(
-      doomed.x == 0 && doomed.width == 9 && doomed.height == 3 && doomed.y == 7,
-      "the dying half's window was reabsorbed into the successor's stack");
-  check(inner.x == 10 && inner.width == 10 && inner.height == 10,
-        "the untouched sibling pane keeps its region and window");
-
-  // The tree: root split [F11{Left, Right, Doomed-half} | F2{Inner}] —
-  // three bands over ten rows share as 2,3,2 content (bresenham), heights
-  // 3,4,3 with the title rows.
-  check(left_window.height == 3 && right_window.height == 4 &&
-            right_window.y == 3,
-        "the reabsorbed stack keeps the bresenham spread in the promoted "
-        "leaf");
-
-  // Phase 6 — after a split, plain create_window (the root-leaf placement)
-  // throws by design: the root addresses a container, and only leaves hold
-  // windows. Placement is explicit once the screen is split.
-  bool threw_on_split_root_create = false;
-  try {
-    wm.create_window("Nowhere");
-  } catch (const std::invalid_argument &) {
-    threw_on_split_root_create = true;
-  }
-  check(threw_on_split_root_create,
-        "creating without a pane on a split tree throws (leaf placement is "
-        "explicit)");
-
-  // The closed container's handle is stale; the promoted leaf is reachable
-  // through the root — and explicit placement works after the close.
-  fkcpp::wm::Window &fresh = wm.create_window_in_pane(
-      wm.first_child_handle(wm.root_handle()), "Fresh");
-  check(fresh.width == 9 && fresh.y == 7,
-        "an explicit placement into the promoted leaf works after the close");
-}
-
 // ---------------------------------------------------------------------------
 // The chrome bands: message line (bottom) + status (top row).
 // Geometry insets, painting, stacking, id semantics, deterministic expiry.
@@ -1314,7 +959,7 @@ void test_message_line_and_status() {
   terminal.resize(20, 10);
   fkcpp::wm::WindowManager wm(terminal);
 
-  fkcpp::wm::Window &window = wm.create_window("W");
+  fkcpp::wm::Window &window = wm.create_window(wm, "W");
   check(window.height == 10 && window.y == 0,
         "the baseline: no chrome, the window fills the canvas");
 
@@ -1450,7 +1095,7 @@ void test_menu_bar() {
       {"Xray", [&xray_fired] { ++xray_fired; }},
       {"xylo zebra", [&zebra_fired] { ++zebra_fired; }},
   };
-  fkcpp::wm::Window &window = wm.create_window("W");
+  fkcpp::wm::Window &window = wm.create_window(wm, "W");
 
   // add_menu makes the bar exist: the top band appears (first_y inset) and
   // the window drops one row.
@@ -1694,7 +1339,7 @@ void test_modal_dialog() {
   terminal.resize(20, 10);
   fkcpp::wm::WindowManager wm(terminal);
 
-  fkcpp::wm::Window &window = wm.create_window("W");
+  fkcpp::wm::Window &window = wm.create_window(wm, "W");
   window.content_height = 40;  // navigation has somewhere to scroll
 
   // close_dialog with none open is inert (Funky's guard shape).
@@ -2120,8 +1765,8 @@ void test_menu_mouse_clicks() {
   };
   wm.add_menu("File", file_items);
   wm.add_menu("Edit", edit_items);
-  fkcpp::wm::Window &first = wm.create_window("First");
-  fkcpp::wm::Window &second = wm.create_window("Second");
+  fkcpp::wm::Window &first = wm.create_window(wm, "First");
+  fkcpp::wm::Window &second = wm.create_window(wm, "Second");
 
   // Real geometry (band-stack layout, no hand-assigned values): "File" sits at
   // bar column 0, "Edit" after its width + the separating blank (5). The
@@ -2231,7 +1876,7 @@ void test_title_bar_buttons() {
 
   // The paint gate: without mouse reporting no buttons draw (Funky's
   // do_show_mouse_ui = reporting != DISABLED).
-  fkcpp::wm::Window &window = wm.create_window("W");
+  fkcpp::wm::Window &window = wm.create_window(wm, "W");
   wm.update();
   check(terminal.get_cell(12, 0).character != U'\uff0b' &&
             terminal.get_cell(18, 0).character != U'\uff38',
@@ -2278,8 +1923,8 @@ void test_title_bar_buttons() {
   // Clicks on two stacked bands (close W first so First/Second split the
   // canvas 5/5: rows 0-4 and 5-9; First's glyphs sit at 12/15/18 row 0).
   wm.close_window(window);
-  fkcpp::wm::Window &first = wm.create_window("First");
-  fkcpp::wm::Window &second = wm.create_window("Second");
+  fkcpp::wm::Window &first = wm.create_window(wm, "First");
+  fkcpp::wm::Window &second = wm.create_window(wm, "Second");
   check(first.y == 0 && first.height == 5 && second.y == 5,
         "the two bands stack for the button tests");
   wm.focus_window(second);
@@ -2340,7 +1985,7 @@ void test_window_close_notification() {
   fkcpp::wm::WindowManager wm(terminal);
 
   int close_notifications = 0;
-  fkcpp::wm::Window &window = wm.create_window("Doomed");
+  fkcpp::wm::Window &window = wm.create_window(wm, "Doomed");
   window.on_close = [&close_notifications] { ++close_notifications; };
   wm.update();
   check(terminal.get_cell(0, 0).character == U'D',
@@ -2357,7 +2002,7 @@ void test_window_close_notification() {
   // A successor still paints over the freed rows (the pre-existing
   // close+replace contract), and a window without a notification closes
   // silently — neither regresses.
-  fkcpp::wm::Window &second = wm.create_window("Second");
+  fkcpp::wm::Window &second = wm.create_window(wm, "Second");
   second.on_close = nullptr;
   wm.update();
   check(terminal.get_cell(0, 0).character == U'S',
@@ -2462,7 +2107,7 @@ void test_scrollbar_necessity() {
   fkcpp::wm::WindowManager wm(terminal);
 
   // Content fitting the band (39 of 40 columns, 11 of 11 rows): no bars.
-  fkcpp::wm::Window &fits = wm.create_window("fits");
+  fkcpp::wm::Window &fits = wm.create_window(wm, "fits");
   fits.content_width = 39;
   fits.content_height = 11;
   wm.update();
@@ -2473,7 +2118,7 @@ void test_scrollbar_necessity() {
   // Vertical overflow only: the vertical bar alone. Its 2 reserved columns
   // leave a 38-column viewport and the content fits THAT (38) — the
   // reservation summons nothing (settled 2026-12-25's pin).
-  fkcpp::wm::Window &tall = wm.create_window("tall");
+  fkcpp::wm::Window &tall = wm.create_window(wm, "tall");
   tall.content_width = 38;
   tall.content_height = 30;
   wm.update();
@@ -2486,7 +2131,7 @@ void test_scrollbar_necessity() {
   // shrinks the band to 10, so the content height must fit THAT (10 rows)
   // to keep the vertical bar inert — the two reservations are judged in
   // Funky's order, each against what the previous one left.
-  fkcpp::wm::Window &wide = wm.create_window("wide");
+  fkcpp::wm::Window &wide = wm.create_window(wm, "wide");
   wide.content_width = 60;
   wide.content_height = 10;
   wm.update();
@@ -2495,7 +2140,7 @@ void test_scrollbar_necessity() {
   wm.close_window(wide);
 
   // Both directions overflow: both bars.
-  fkcpp::wm::Window &big = wm.create_window("big");
+  fkcpp::wm::Window &big = wm.create_window(wm, "big");
   big.content_width = 60;
   big.content_height = 30;
   wm.update();
@@ -2509,7 +2154,7 @@ void test_scrollbar_necessity() {
   // are unreachable without scrolling), so the horizontal bar is
   // content-demanded and shows. Content in (W-2, W] with a vertical bar
   // lands here; at or below W-2 it does not (the "tall" case above).
-  fkcpp::wm::Window &edge = wm.create_window("edge");
+  fkcpp::wm::Window &edge = wm.create_window(wm, "edge");
   edge.content_width = 40;
   edge.content_height = 30;
   wm.update();
@@ -2520,7 +2165,7 @@ void test_scrollbar_necessity() {
 
   // Opt-out (Funky's create_window options): declining the VERTICAL bar
   // suppresses it — 30-row content overflows, but the window said no.
-  fkcpp::wm::Window &opted = wm.create_window("opted");
+  fkcpp::wm::Window &opted = wm.create_window(wm, "opted");
   opted.content_width = 38;
   opted.content_height = 30;
   opted.has_a_vertical_scrollbar = false;
@@ -2533,7 +2178,7 @@ void test_scrollbar_necessity() {
   // flagged: the line-1094 re-judge does NOT consult the option, so wide
   // content summons the bar even with has_a_horizontal_scrollbar = false
   // (the initial judge at line 1084 honours it; the re-judge overrides).
-  fkcpp::wm::Window &opted_wide = wm.create_window("opted_wide");
+  fkcpp::wm::Window &opted_wide = wm.create_window(wm, "opted_wide");
   opted_wide.content_width = 60;
   opted_wide.content_height = 5;
   opted_wide.has_a_horizontal_scrollbar = false;
@@ -2545,7 +2190,7 @@ void test_scrollbar_necessity() {
   // The cursor standing beyond the content extends the demanded extent
   // (Funky lines 1079-1082): fitting content + a cursor past the right
   // edge demands the horizontal bar.
-  fkcpp::wm::Window &cursor_wide = wm.create_window("cursor_wide");
+  fkcpp::wm::Window &cursor_wide = wm.create_window(wm, "cursor_wide");
   cursor_wide.content_width = 30;
   cursor_wide.content_height = 5;
   cursor_wide.cursor_column = 45;
@@ -2560,7 +2205,7 @@ void test_scrollbar_necessity() {
   // the horizontal, then 25 > 10 the vertical), so the stops are 50-38+1
   // and 25-10+1. A smaller offset survives untouched (move_end's no-floor
   // quirk keeps working through the min()).
-  fkcpp::wm::Window &clamped = wm.create_window("clamped");
+  fkcpp::wm::Window &clamped = wm.create_window(wm, "clamped");
   clamped.content_width = 50;
   clamped.content_height = 25;
   clamped.first_visible_column = 48;
@@ -2575,7 +2220,7 @@ void test_scrollbar_necessity() {
   // no vertical bar END stops at 50-40+1; once the extent overflows
   // vertically and the bar arms, the same END stops at 50-38+1 (Funky
   // reads content_width_of, the reserved viewport).
-  fkcpp::wm::Window &bounded = wm.create_window("bounded");
+  fkcpp::wm::Window &bounded = wm.create_window(wm, "bounded");
   bounded.content_width = 50;
   bounded.content_height = 5;  // height fits: no vertical bar yet
   wm.update();
@@ -2615,7 +2260,7 @@ void test_scrollbar_painting() {
   // blocks(19%8=3) — Funky's 1-based list makes index 3 the BOTTOM-anchored
   // 5/8 glyph (▅: the track showing below the knob edge), TRACK colour on
   // KNOB; rows 4+ track.
-  fkcpp::wm::Window &vertical = wm.create_window("vertical");
+  fkcpp::wm::Window &vertical = wm.create_window(wm, "vertical");
   vertical.content_width = 30;
   vertical.content_height = 50;
   wm.update();
@@ -2641,7 +2286,7 @@ void test_scrollbar_painting() {
   // slider_size = max(8, 8*40*40/60) = 213 sub-units at pos 1 →
   // left=0, right=213 → body columns 0-25 in KNOB, partial column 26
   // carries the left-anchored 5/8 glyph (▋) in KNOB on TRACK.
-  fkcpp::wm::Window &horizontal = wm.create_window("horizontal");
+  fkcpp::wm::Window &horizontal = wm.create_window(wm, "horizontal");
   horizontal.content_width = 60;
   horizontal.content_height = 10;
   wm.update();
@@ -2666,7 +2311,7 @@ void test_scrollbar_painting() {
   // pos 20 → t = round(19*64/40) = 30 → top=30, bottom=46 → top partial
   // row at 1+30/8 = 4, body row 5, bottom partial row at 1+46/8 = 6,
   // track from row 7.
-  fkcpp::wm::Window &both = wm.create_window("both");
+  fkcpp::wm::Window &both = wm.create_window(wm, "both");
   both.content_width = 60;
   both.content_height = 50;
   both.first_visible_row = 20;
@@ -2687,7 +2332,7 @@ void test_scrollbar_painting() {
 
   // A minimized window has no viewport — no bars even with overflowing
   // content (Funky's draw walk skips the collapsed band's contents).
-  fkcpp::wm::Window &mini = wm.create_window("mini");
+  fkcpp::wm::Window &mini = wm.create_window(wm, "mini");
   mini.content_width = 60;
   mini.content_height = 50;
   wm.shrink(mini);
@@ -2714,7 +2359,7 @@ void test_scrollbar_click_to_scroll() {
 
   // Vertical bar only: 50-row content, 30 columns fit → track = the
   // strip's 11 rows (window.height - 1, no horizontal bar).
-  fkcpp::wm::Window &vertical = wm.create_window("vertical");
+  fkcpp::wm::Window &vertical = wm.create_window(wm, "vertical");
   vertical.content_width = 30;
   vertical.content_height = 50;
   wm.update();  // arms the bar
@@ -2762,7 +2407,7 @@ void test_scrollbar_click_to_scroll() {
   // columns unconditionally (Funky's quirk): column 37 (rel 37) reaches
   // round(37*20/39)+1 = 20, while the painted-but-dead corner columns
   // 38-39 leave the offset untouched.
-  fkcpp::wm::Window &horizontal = wm.create_window("horizontal");
+  fkcpp::wm::Window &horizontal = wm.create_window(wm, "horizontal");
   horizontal.content_width = 60;
   horizontal.content_height = 10;
   wm.update();
@@ -2787,7 +2432,7 @@ void test_scrollbar_click_to_scroll() {
 
   // Cursor-bearing window: the click moves the CURSOR, not the offset —
   // canvas row 6 (rel 5) → cursor_row = round(5*50/10)+1 = 26.
-  fkcpp::wm::Window &cursored = wm.create_window("cursored");
+  fkcpp::wm::Window &cursored = wm.create_window(wm, "cursored");
   cursored.content_width = 30;
   cursored.content_height = 50;
   cursored.cursor_row = 1;
@@ -2880,7 +2525,7 @@ void test_canvas_blit_at_band_origin() {
   terminal.resize(20, 6);  // band = 5 content rows below the title
   fkcpp::wm::WindowManager wm(terminal);
 
-  fkcpp::wm::Window &window = wm.create_window("Canvas");
+  fkcpp::wm::Window &window = wm.create_window(wm, "Canvas");
   // Content FITS the band (18x5): no scrollbar reservation, the full
   // viewport blits. (Content larger than the band would reserve scrollbar
   // columns/rows and shrink the viewport — correct C7 behaviour, but it
@@ -2911,7 +2556,7 @@ void test_canvas_scroll_is_pure_blit_offset() {
   terminal.resize(20, 6);  // band = 5 content rows
   fkcpp::wm::WindowManager wm(terminal);
 
-  fkcpp::wm::Window &window = wm.create_window("Scroll");
+  fkcpp::wm::Window &window = wm.create_window(wm, "Scroll");
   // Content wider AND taller than the band: BOTH scrollbars reserve (2
   // columns + 1 row), so the viewport is 18 wide x 4 tall. The blit reads
   // the reserved viewport — scrolling still moves the source with no app
@@ -2947,7 +2592,7 @@ void test_canvas_draw_outside_is_clipped() {
   terminal.resize(20, 6);
   fkcpp::wm::WindowManager wm(terminal);
 
-  fkcpp::wm::Window &window = wm.create_window("Clip");
+  fkcpp::wm::Window &window = wm.create_window(wm, "Clip");
   // Content FITS the band (8x4): no scrollbar reservation, clean geometry.
   window.set_content_size(8, 4);
   // Draw well outside the canvas: the Canvas bounds-checks every cell, so
@@ -2976,7 +2621,7 @@ void test_canvas_set_content_size_resizes() {
   terminal.resize(20, 6);
   fkcpp::wm::WindowManager wm(terminal);
 
-  fkcpp::wm::Window &window = wm.create_window("Resize");
+  fkcpp::wm::Window &window = wm.create_window(wm, "Resize");
   window.set_content_size(30, 20);
   check(window.content_width == 30 && window.content_height == 20 &&
             window.canvas.width == 30 && window.canvas.height == 20,
@@ -3003,7 +2648,7 @@ void test_canvas_minimized_window_blits_nothing() {
   terminal.resize(20, 6);
   fkcpp::wm::WindowManager wm(terminal);
 
-  fkcpp::wm::Window &window = wm.create_window("Mini");
+  fkcpp::wm::Window &window = wm.create_window(wm, "Mini");
   // Content FITS the band (18x5): no scrollbar reservation.
   window.set_content_size(18, 5);
   window.canvas.draw_text(0, 0, "HIDDEN");
@@ -3011,20 +2656,20 @@ void test_canvas_minimized_window_blits_nothing() {
   check(terminal.get_cell(0, 1).character == U'H',
         "a normal window blits its canvas");
 
-  // A minimized FOCUSED window is spared the collapse (Funky's branch-1
-  // exclusion) and $show_contents' gate keeps painting it — the content
-  // stays visible.
+  // Ruling 2026-12-31: minimizing ALWAYS collapses the band, and the
+  // freed rows go to a CLEAN SLATE — no residue of the old content (the
+  // departure-restoration principle applied to the collapse).
   window.size_state = fkcpp::wm::window_size_state::MINIMIZED;
   wm.update();
-  check(terminal.get_cell(0, 1).character == U'H',
-        "a minimized FOCUSED window keeps blitting (Funky's exclusion)");
+  check(terminal.get_cell(0, 1).character == U' ',
+        "a minimized window's freed rows clear to a clean slate");
 
   // The skip applies to a minimized NON-focused window: give focus to a
   // sibling and shrink through the WM op — the band collapses to its
   // title line and paint skips it (the collapsed cells are left as they
   // are; the sibling's own clear+blit paints over the freed rows).
   window.size_state = fkcpp::wm::window_size_state::NORMAL;
-  wm.create_window("Other");  // takes focus
+  wm.create_window(wm, "Other");  // takes focus
   wm.shrink(window);
   wm.update();
   check(terminal.get_cell(0, 1).character == U'O',
@@ -3115,6 +2760,91 @@ void test_pane_layout_width_request() {
         "an infeasible request clamps to the one-column floor");
 }
 
+// ---------------------------------------------------------------------------
+// The flat pane model (Michael's ruling, 2026-12-31): the desktop holds a
+// vector of panes stacked horizontally; each pane holds windows stacked
+// vertically. Creation REQUIRES a container; the manager itself is the
+// container in flat-stack mode; adding a column migrates the root stack into
+// the first pane (no window ever orphaned); removing one reabsorbs its
+// windows; width requests land on whole columns.
+void test_flat_pane_model() {
+  fkcpp::term::Terminal terminal;
+  terminal.resize(20, 10);
+  fkcpp::wm::WindowManager wm(terminal);
+
+  // Flat-stack mode: the root pane IS the single area — windows fill the
+  // whole terminal (no menus/status -> no chrome insets).
+  fkcpp::wm::Window &first = wm.create_window(wm, "First");
+  check(first.x == 0 && first.width == 20 && wm.bands().size() == 1,
+        "flat-stack mode: the manager-as-container fills the terminal");
+
+  // Two columns: equal shares around a one-cell gutter — 9 + │ + 10 over 20.
+  fkcpp::wm::Pane &left = wm.add_pane();
+  fkcpp::wm::Pane &right = wm.add_pane();
+  check(left.rectangle.width == 9 && right.rectangle.x == 10 &&
+            right.rectangle.width == 10,
+        "two columns tile 20 as 9 + gutter + 10");
+  check(first.x == 0 && first.width == 9,
+        "the flat-stack windows migrated into the first column");
+
+  // Placement through the panes; the root stack migrated into the first.
+  fkcpp::wm::Window &in_left = wm.create_window(left, "InLeft");
+  check(in_left.x == 0 && in_left.width == 9,
+        "a window fills its pane's column");
+
+  // Mixed mode is an app error: creating through the manager while columns
+  // exist throws (those windows would land in a root pane no pass paints).
+  bool threw_mixed = false;
+  try {
+    wm.create_window(wm, "Nowhere");
+  } catch (const std::invalid_argument &) {
+    threw_mixed = true;
+  }
+  check(threw_mixed, "manager-as-container throws while columns exist");
+
+  // A foreign pane is not this desktop's — the ownership guard says so.
+  fkcpp::wm::Pane foreign_pane;
+  bool threw_foreign = false;
+  try {
+    wm.create_window(foreign_pane, "Foreign");
+  } catch (const std::invalid_argument &) {
+    threw_foreign = true;
+  }
+  check(threw_foreign, "a foreign container throws");
+
+  // Width requests land on whole columns: 5 of a 19-space -> 5 + │ + 14.
+  wm.set_pane_width(left, 5);
+  check(left.rectangle.width == 5 && right.rectangle.x == 6 &&
+            right.rectangle.width == 14,
+        "a width request materialises exactly");
+
+  // The divider paints in the gutter cell (scheme background, rule glyph).
+  wm.update();
+  check(terminal.get_cell(5, 2).character == U'\u2502',
+        "the pane border paints down the gutter column");
+
+  // Removing a column reabsorbs its windows into the first survivor.
+  fkcpp::wm::Window &second_in_left = wm.create_window(left, "SecondLeft");
+  (void)second_in_left;
+  wm.remove_pane(left);
+  check(in_left.x == 0 && in_left.width == 20,
+        "removed column's windows reabsorb into the survivor, full width");
+  bool threw_removed = false;
+  try {
+    wm.set_pane_width(left, 5);
+  } catch (const std::invalid_argument &) {
+    threw_removed = true;
+  }
+  check(threw_removed, "a removed pane is no longer addressable");
+
+  // Removing the LAST column falls back to flat-stack mode: the windows go
+  // to the root pane and manager-as-container works again.
+  wm.remove_pane(right);
+  fkcpp::wm::Window &back_in_flat = wm.create_window(wm, "BackInFlat");
+  check(back_in_flat.width == 20 && in_left.x == 0 && in_left.width == 20,
+        "last column removed: the desktop falls back to flat-stack mode");
+}
+
 }  // namespace
 
 int main() {
@@ -3133,15 +2863,11 @@ int main() {
   test_cursor_movement_branch();
   test_scroll_follow_check_contents();
   test_click_to_focus();
-  test_pane_tree_split_geometry();
-  test_pane_tree_resize();
-  test_pane_tree_close();
   test_pane_layout_allocation();
   test_pane_layout_width_request();
   test_distribute_heights_ground_truth();
   test_layout_leaf_bands();
   test_maximized_band_layout();
-  test_pane_operations();
   test_message_line_and_status();
   test_menu_bar();
   test_colour_schemes();
@@ -3156,6 +2882,7 @@ int main() {
   test_scrollbar_painting();
   test_scrollbar_click_to_scroll();
   test_slider_knob_span();
+  test_flat_pane_model();
   test_canvas_blit_at_band_origin();
   test_canvas_scroll_is_pure_blit_offset();
   test_canvas_draw_outside_is_clipped();

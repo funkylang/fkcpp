@@ -2,7 +2,7 @@
 
 #include <vector>
 
-#include <fkcpp/wm/pane_tree.hpp>  // PaneRect — the leaf geometry
+#include <fkcpp/wm/pane.hpp>  // PaneRect — the shared geometry type
 
 namespace fkcpp::wm {
 
@@ -23,27 +23,25 @@ class Window;  // bands are non-owning Window* (the WM owns windows)
 // guard keeps callers safe without inventing behaviour).
 std::vector<int> distribute_heights(int count, int amount);
 
-// Lay out one leaf pane's window bands inside its rectangle — Funky's
+// Lay out one pane's window bands inside its rectangle — Funky's
 // $layout_variable_sized_windows accounting (window_manager.fky:968-1030)
-// transcribed to the tree. Bands stack top-to-bottom in order; EVERY
-// window keeps its title row (minimized included); a minimized
-// NON-focused band collapses to its title line so the freed rows go to
-// its siblings (Funky's branch-1 exclusion: the focused/parent window is
-// spared — v1 passes the plain focused pointer; parent_id arrives with
-// the dialog work). A MAXIMIZED band takes all content rows of the leaf
-// while every other band collapses to its title line (Funky's
-// compute_maximized_layout, window_manager.fky:1028-1063 — first
-// maximized band in stack order wins; the WM enforces one per pane).
-// Geometry is assigned in CANVAS cells ONLY: x/width span the leaf, y
-// walks down the stack (title + content rows). The window's content
-// extent fields are NOT assigned here — they are the owner's data (the
-// extent contract; band_layout.cpp carries the full note).
+// transcribed to the flat model. Bands stack top-to-bottom in order; EVERY
+// window keeps its title row (minimized included); a MINIMIZED band
+// collapses to its title line — ALWAYS, focused or not (settled 2026-12-31:
+// Funky's branch-1 exclusion sparing the focused window read as broken).
+// A MAXIMIZED band takes all content rows of the pane while every other
+// band collapses to its title line (Funky's compute_maximized_layout,
+// window_manager.fky:1028-1063 — first maximized band in stack order wins;
+// the WM enforces one per pane). Geometry is assigned in CANVAS cells ONLY:
+// x/width span the pane, y walks down the stack (title + content rows).
+// The window's content extent fields are NOT assigned here — they are the
+// owner's data (the extent contract; band_layout.cpp carries the full
+// note).
 //
 // Funky's fixed-size branch and the do_shrink natural-height pre-pass
 // have no input in fkcpp until widgets bring content buffers: every
 // non-minimized band is variable-sized and shares the remaining rows
 // evenly. The skeleton is exactly Funky's, ready for those branches.
-void layout_leaf_bands(const PaneRect& leaf_rect, std::vector<Window*>& bands,
-                       Window* focused_window);
+void layout_leaf_bands(const PaneRect& pane_rect, std::vector<Window*>& bands);
 
 }  // namespace fkcpp::wm

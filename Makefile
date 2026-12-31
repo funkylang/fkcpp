@@ -84,7 +84,6 @@ TERM_SRC = \
   src/edit_window.cpp
 WM_SRC = \
   src/wm/window_manager.cpp \
-  src/wm/pane_tree.cpp \
   src/wm/pane_layout.cpp \
   src/wm/band_layout.cpp \
   src/wm/slider.cpp

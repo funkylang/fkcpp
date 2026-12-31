@@ -11,29 +11,31 @@
 
 #include <fkcpp/color.hpp>  // BLACK for the title-bar text
 #include <fkcpp/keys.hpp>   // KeyEvent / MouseEvent / KC (routing types)
-#include <fkcpp/wm/band_layout.hpp>  // layout_leaf_bands (leaf band geometry)
+#include <fkcpp/wm/band_layout.hpp>  // layout_leaf_bands (band geometry)
+#include <fkcpp/wm/pane_layout.hpp>  // PaneLayout (the column allocation)
 #include <fkcpp/wm/slider.hpp>       // shared slider primitives (widget layer)
 
 namespace fkcpp::wm {
 
-Window& WindowManager::create_window(const std::string& title) {
-  // The degenerate placement: every window starts in the root leaf (Funky's
-  // flat stack). Apps that split the screen place windows with
-  // create_window_in_pane.
-  return create_window_in_pane(pane_tree.root_handle(), title);
-}
-
-Window& WindowManager::create_window_in_pane(const PaneHandle& pane,
-                                             const std::string& title) {
-  // Validate BEFORE any side effect: the handle must resolve in this
-  // manager's tree (stale/null throw — the ownership-guard precedent) and
-  // address a LEAF (only leaves hold bands; an internal handle addresses a
-  // split container, which has no band stack of its own).
-  PaneNode& target_leaf = pane_tree.node_at(pane);
-  if (!target_leaf.is_leaf()) {
-    throw std::invalid_argument(
-        "create_window_in_pane: only leaf panes hold windows — the handle "
-        "addresses a split container");
+Window& WindowManager::create_window(window_container& container,
+                                     const std::string& title) {
+  // Michael's ruling (2026-12-31): placement must name a container. The
+  // manager itself is the container only in flat-stack mode — creating
+  // through it while explicit panes exist throws: those windows would
+  // land in a root pane no pass paints. Foreign containers throw too (the
+  // ownership-guard precedent: the container must be this desktop's).
+  if (&container == this) {
+    if (!panes.empty()) {
+      throw std::invalid_argument(
+          "create_window: the desktop has explicit panes — placement must "
+          "name one (the manager-as-container is the single-area case)");
+    }
+  } else {
+    Pane* as_pane = dynamic_cast<Pane*>(&container);
+    if (as_pane == nullptr || !owns_pane(*as_pane)) {
+      throw std::invalid_argument(
+          "create_window: the container is not a pane of this desktop");
+    }
   }
 
   // unique_ptr(new ...) rather than make_unique: the Window constructor is
@@ -41,7 +43,7 @@ Window& WindowManager::create_window_in_pane(const PaneHandle& pane,
   // `new` would run inside <memory> where the friendship does not reach —
   // in C terms, this is the malloc whose ownership transfers immediately.
   std::unique_ptr<Window> window(new Window(title));
-  target_leaf.window_bands.push_back(window.get());
+  container.bands().push_back(window.get());
   windows.push_back(std::move(window));
   // The new window takes focus (Funky parity: creating a window makes it
   // the active one — window_manager.fky's create path).
@@ -60,6 +62,14 @@ Window& WindowManager::create_window_in_pane(const PaneHandle& pane,
   terminal.clear_text_attributes();
   terminal.clear_region(0, 0, terminal.width, terminal.height);
   return *focused;
+}
+
+std::vector<Window*>& WindowManager::bands() {
+  // The manager-as-container (window_container interface): the root pane's
+  // band stack — the desktop's single area for applications without
+  // explicit panes. create_window guards the mixed case (panes exist +
+  // manager-as-container throws).
+  return root_pane.bands();
 }
 
 void WindowManager::close_window(Window& window) {
@@ -86,14 +96,18 @@ void WindowManager::close_window(Window& window) {
       focused = windows[successor].get();
     }
   }
-  // Scrub the closed window from every leaf's band stack (the panes hold
-  // non-owning Window*) BEFORE erasing, then relayout so
+  // Scrub the closed window from every band stack (the panes and the root
+  // pane hold non-owning Window*) BEFORE erasing, then relayout so
   // the surviving bands re-stack over the freed rows. Structural change:
   // eager like create_window's.
-  std::vector<PaneNode*> leaves;
-  pane_tree.collect_leaves(leaves);
-  for (PaneNode* leaf : leaves) {
-    auto& bands = leaf->window_bands;
+  for (Pane* unit : layout_units()) {
+    auto& bands = unit->bands();
+    bands.erase(std::remove(bands.begin(), bands.end(), &window), bands.end());
+  }
+  {
+    // The root pane counts even in column mode (a window placed there
+    // before the first add_pane, if any slipped past the migration).
+    auto& bands = root_pane.bands();
     bands.erase(std::remove(bands.begin(), bands.end(), &window), bands.end());
   }
 
@@ -175,17 +189,17 @@ void WindowManager::enlarge(Window& window) {
   require_owned_window(window, "enlarge");
   if (window.size_state == window_size_state::MINIMIZED) {
     // Funky's un-minimize branch: restore normal sharing. Funky also
-    // clears the WM-level maximized_of here — no fkcpp counterpart: in
-    // the tree model maximization is per-pane window state
-    // generalization), so there is no manager-wide flag to clear.
+    // clears the WM-level maximized_of here — no fkcpp counterpart:
+    // maximization is per-pane window state, so there is no manager-wide
+    // flag to clear.
     window.size_state = window_size_state::NORMAL;
   } else {
     window.size_state = window_size_state::MAXIMIZED;
     // One maximized window per pane (Funky's single-maximized semantics,
-    // scoped to the leaf): de-maximize this pane's other bands. A window
+    // scoped to the pane): de-maximize this pane's other bands. A window
     // maximized in ANOTHER pane is untouched — maximization is per-pane.
-    PaneNode& leaf = leaf_containing(window);
-    for (Window* band : leaf.window_bands) {
+    Pane& pane = pane_containing(window);
+    for (Window* band : pane.bands()) {
       if (band != &window && band->size_state == window_size_state::MAXIMIZED) {
         band->size_state = window_size_state::NORMAL;
       }
@@ -207,112 +221,204 @@ void WindowManager::require_owned_window(const Window& window,
   }
 }
 
-PaneNode& WindowManager::leaf_containing(const Window& window) {
-  // Derived by scan — the tree stores the membership (window_bands), so no
-  // second store exists to drift out of sync.
-  std::vector<PaneNode*> leaves;
-  pane_tree.collect_leaves(leaves);
-  for (PaneNode* leaf : leaves) {
-    if (std::find(leaf->window_bands.begin(), leaf->window_bands.end(),
-                  &window) != leaf->window_bands.end()) {
-      return *leaf;
+bool WindowManager::owns_pane(const Pane& pane) const {
+  // Membership guard for the column operations: unique_ptr storage, so
+  // panes compare by address (appending or removing others never moves
+  // the objects).
+  return std::any_of(panes.begin(), panes.end(),
+                     [&pane](const std::unique_ptr<Pane>& owned) {
+                       return owned.get() == &pane;
+                     });
+}
+
+Pane& WindowManager::pane_containing(const Window& window) {
+  // Derived by scan — the membership lives in the band stacks (the panes
+  // and the root pane), so no second store exists to drift out of sync.
+  for (auto& pane : panes) {
+    if (std::find(pane->bands().begin(), pane->bands().end(), &window) !=
+        pane->bands().end()) {
+      return *pane;
     }
   }
-  // Unreachable under the tree's invariants (every live window sits in
-  // exactly one leaf: create joins, split moves whole lists, close scrubs
-  // before erasing) — the last-resort path for a broken invariant says so.
+  if (std::find(root_pane.bands().begin(), root_pane.bands().end(), &window) !=
+      root_pane.bands().end()) {
+    return root_pane;
+  }
+  // Unreachable under the model's invariants (every live window sits in
+  // exactly one stack: create joins its container's, add_pane migrates the
+  // root stack into the first column, remove_pane reabsorbs before
+  // erasing, close_window scrubs) — the last-resort path for a broken
+  // invariant says so.
   throw std::logic_error(
-      "leaf_containing: no leaf holds the window — tree invariant violated");
+      "pane_containing: no band stack holds the window — "
+      "invariant violated");
 }
 
 // ============================================================================
-// Pane operations (WM-routed over the tree's structure)
+// Pane operations (flat pane model — Michael's ruling 2026-12-31)
 // ============================================================================
 
-PaneHandle WindowManager::root_handle() const {
-  return pane_tree.root_handle();
-}
-
-PaneHandle WindowManager::split_pane(const PaneHandle& pane,
-                                     split_direction direction) {
-  // The tree does the structural maths (leaf → internal node, bands move to
-  // the first half, fresh second half returned); the WM adds the layout
-  // pass so every rectangle and band geometry is current immediately.
-  const PaneHandle second_half = pane_tree.split_pane(pane, direction);
+Pane& WindowManager::add_pane() {
+  // The new column joins at the right end. Flat-stack windows migrate into
+  // the FIRST column — the split layout's "bands move to the first half"
+  // rule, carried over: root_pane is not laid out once columns exist, so
+  // adding a pane must never orphan a window.
+  panes.push_back(std::unique_ptr<Pane>(new Pane()));
+  if (!root_pane.bands().empty()) {
+    auto& target = panes.front()->bands();
+    target.insert(target.end(), root_pane.bands().begin(),
+                  root_pane.bands().end());
+    root_pane.bands().clear();
+  }
+  // Equal slice for the newcomer; the existing panes keep their
+  // proportions within the remainder (floor shares, the LAST entry
+  // absorbs the rounding so the vector sums to exactly 1000).
+  const int count = static_cast<int>(panes.size());
+  const int new_share = 1000 / count;
+  const int remainder = 1000 - new_share;
+  for (std::size_t i = 0; i + 1 < panes.size(); ++i) {
+    panes[i]->width_share_pero_mille =
+        (panes[i]->width_share_pero_mille * remainder) / 1000;
+  }
+  panes.back()->width_share_pero_mille = new_share;
   relayout();
-  return second_half;
+  return *panes.back();
 }
 
-PaneHandle WindowManager::first_child_handle(const PaneHandle& pane) const {
-  return pane_tree.first_child_handle(pane);
-}
-
-void WindowManager::resize_pane(const PaneHandle& pane, pane_edge edge,
-                                int delta_cells) {
-  // Facing-edge drags move the per-mille share; no-op cases (outer edge,
-  // cross axis, internal pane, root leaf) change nothing — relayout is
-  // harmless either way and keeps the rule one visible line.
-  pane_tree.resize_pane(pane, edge, delta_cells);
-  relayout();
-}
-
-void WindowManager::close_pane(const PaneHandle& pane) {
-  PaneNode& node =
-      pane_tree.node_at(pane);  // stale/null → throw (guard precedent)
-  if (node.pane_identity() == pane_tree.root_handle().pane_identity()) {
-    // WM policy: the root pane is permanent — the tree's own root-close
-    // path (promote-or-empty) stays internal. Close the root's windows
-    // instead; a tree that still needs restructuring keeps at least its
-    // root leaf for future creations.
+void WindowManager::remove_pane(Pane& pane) {
+  // Ownership guard (the stale-handle precedent, restated for references):
+  // the pane must be one of this desktop's columns. Removing the root pane
+  // is meaningless — it is not a column and stays permanent.
+  if (!owns_pane(pane)) {
     throw std::invalid_argument(
-        "close_pane: the root pane is permanent — close its windows instead");
+        "remove_pane: the pane is not a column of this desktop");
   }
-
-  // The dying part: a leaf closes itself; an internal node dissolves into
-  // its FIRST child, so the SECOND half is what dies with it. Detach those
-  // bands first (tree order) — the WM policy: closing a pane never
-  // destroys windows (the tree's bare close_pane would throw on a leaf
-  // with bands and silently drop an internal node's second half).
-  std::vector<Window*> reabsorbed;
-  if (node.is_leaf()) {
-    detach_subtree_bands(node, reabsorbed);
+  auto it = std::find_if(panes.begin(), panes.end(),
+                         [&pane](const std::unique_ptr<Pane>& owned) {
+                           return owned.get() == &pane;
+                         });
+  // No window is ever destroyed by a pane removal: the dying column's
+  // bands reabsorb into the FIRST surviving pane (the successor rule the
+  // split layout established); when that was the last column they go to
+  // the root pane and the desktop falls back to flat-stack mode.
+  std::vector<Window*> reabsorbed = std::move(pane.bands());
+  panes.erase(it);
+  if (panes.empty()) {
+    auto& target = root_pane.bands();
+    target.insert(target.end(), reabsorbed.begin(), reabsorbed.end());
   } else {
-    detach_subtree_bands(*node.second_child, reabsorbed);
+    auto& target = panes.front()->bands();
+    target.insert(target.end(), reabsorbed.begin(), reabsorbed.end());
   }
-
-  // The tree splices the survivor up over the closed node's region and
-  // returns its handle (non-null for every non-root close). The reabsorbed
-  // bands land in the successor subtree's leftmost leaf, appended after
-  // whatever it already holds.
-  const PaneHandle successor = pane_tree.close_pane(pane);
-  PaneNode& successor_node = pane_tree.node_at(successor);
-  std::vector<Window*>& target_bands =
-      first_leaf_of(successor_node).window_bands;
-  target_bands.insert(target_bands.end(), reabsorbed.begin(), reabsorbed.end());
+  // Re-normalise the survivors proportionally onto 1000 (the removed
+  // column's share goes with it), last entry absorbing the rounding.
+  renormalize_shares();
   relayout();
 }
 
-void WindowManager::detach_subtree_bands(PaneNode& node,
-                                         std::vector<Window*>& out) {
-  if (node.is_leaf()) {
-    for (Window* band : node.window_bands) {
-      out.push_back(band);
+void WindowManager::set_pane_width(Pane& pane, int cells) {
+  if (!owns_pane(pane)) {
+    throw std::invalid_argument(
+        "set_pane_width: the pane is not a column of this desktop");
+  }
+  const PaneRect region = current_window_region();
+  const std::size_t count = panes.size();
+  pane.width_share_pero_mille =
+      PaneLayout::width_request_to_share(cells, region, count);
+  // The other columns keep their proportions within the remainder
+  // (1000 - the request), the LAST of them absorbing the rounding so the
+  // vector sums to exactly 1000 — allocate() divides by that sum, so an
+  // unnormalised remainder would skew every column.
+  if (count > 1) {
+    const int remainder = 1000 - pane.width_share_pero_mille;
+    long long other_sum = 0;
+    for (const auto& owned : panes) {
+      if (owned.get() != &pane) {
+        other_sum += std::max(0, owned->width_share_pero_mille);
+      }
     }
-    node.window_bands.clear();
+    int assigned = 0;
+    for (std::size_t i = 0; i < count; ++i) {
+      if (panes[i].get() == &pane) {
+        continue;
+      }
+      const bool last_other = [&]() {
+        for (std::size_t j = i + 1; j < count; ++j) {
+          if (panes[j].get() != &pane) {
+            return false;
+          }
+        }
+        return true;
+      }();
+      if (last_other) {
+        panes[i]->width_share_pero_mille = remainder - assigned;
+      } else {
+        const int scaled =
+            other_sum > 0 ? static_cast<int>(
+                                std::max(0, panes[i]->width_share_pero_mille) *
+                                remainder / other_sum)
+                          : remainder / static_cast<int>(count - 1);
+        panes[i]->width_share_pero_mille = scaled;
+        assigned += scaled;
+      }
+    }
+  }
+  relayout();
+  // The per-mille conversion can overshoot by a column on pane spaces
+  // above the ~1000-column granularity bound; correct against the REALISED
+  // width so the app always gets what it asked for (a bounded walk — one
+  // per-mille step is at most one column here).
+  for (int attempt = 0; attempt < 2 && pane.rectangle.width != cells;
+       ++attempt) {
+    if (pane.rectangle.width > cells) {
+      pane.width_share_pero_mille -= 1;
+    } else {
+      pane.width_share_pero_mille += 1;
+    }
+    relayout();
+  }
+}
+
+void WindowManager::renormalize_shares() {
+  // Scale the existing shares proportionally onto exactly 1000, the LAST
+  // entry absorbing the rounding remainder (PaneLayout's rule — integer
+  // cells always sum exactly). A zero or negative sum divides equally.
+  const std::size_t count = panes.size();
+  if (count == 0) {
     return;
   }
-  detach_subtree_bands(*node.first_child, out);
-  detach_subtree_bands(*node.second_child, out);
+  long long sum = 0;
+  for (const auto& owned : panes) {
+    sum += std::max(0, owned->width_share_pero_mille);
+  }
+  int assigned = 0;
+  for (std::size_t i = 0; i + 1 < count; ++i) {
+    const int share = std::max(0, panes[i]->width_share_pero_mille);
+    if (sum <= 0) {
+      // Equal division: base cells each, the last entry takes the rest.
+      panes[i]->width_share_pero_mille = 1000 / static_cast<int>(count);
+      assigned += panes[i]->width_share_pero_mille;
+    } else {
+      const int scaled = static_cast<int>(share * 1000 / sum);
+      panes[i]->width_share_pero_mille = scaled;
+      assigned += scaled;
+    }
+  }
+  panes.back()->width_share_pero_mille = 1000 - assigned;
 }
 
-PaneNode& WindowManager::first_leaf_of(PaneNode& node) {
-  // Leftmost descent: first child before second at every level — the same
-  // reading order collect_leaves walks, so "first leaf" means what it says.
-  PaneNode* current = &node;
-  while (!current->is_leaf()) {
-    current = current->first_child.get();
+std::vector<Pane*> WindowManager::layout_units() {
+  // The explicit columns when the desktop has them, else the root pane
+  // alone (flat-stack mode). Reading order = left to right.
+  std::vector<Pane*> units;
+  if (panes.empty()) {
+    units.push_back(&root_pane);
+    return units;
   }
-  return *current;
+  for (auto& owned : panes) {
+    units.push_back(owned.get());
+  }
+  return units;
 }
 
 // ============================================================================
@@ -1759,15 +1865,12 @@ std::string WindowManager::update() {
   }
   last_dialog_footprint = dialog_footprint;
 
-  // Paint order = tree order: leaf by leaf (first child before second —
-  // collect_leaves' reading order), bands top-to-bottom inside each leaf.
-  // With the pane tree the rectangles are disjoint, so windows no longer paint
-  // over each other. The Terminal's two-buffer diff turns the repaint into a
-  // minimal escape stream — unchanged cells emit nothing.
-  std::vector<PaneNode*> leaves;
-  pane_tree.collect_leaves(leaves);
-  for (PaneNode* leaf : leaves) {
-    for (Window* window : leaf->window_bands) {
+  // Paint order = column order: pane by pane (left to right), bands
+  // top-to-bottom inside each pane. The rectangles are disjoint, so windows
+  // no longer paint over each other. The Terminal's two-buffer diff turns
+  // the repaint into a minimal escape stream — unchanged cells emit nothing.
+  for (Pane* unit : layout_units()) {
+    for (Window* window : unit->bands()) {
       paint_window(*window);
     }
   }
@@ -1800,36 +1903,57 @@ std::string WindowManager::update() {
   return terminal.update();
 }
 
-void WindowManager::relayout() {
-  // Derive every rectangle from the live terminal bounds, then lay out each
-  // leaf's band stack (the layout accounting: title rows first, remaining rows
-  // distributed evenly, minimized non-focused bands collapsed). root_bounds
-  // records the TERMINAL bounds we laid out for — update()'s resize check
-  // compares against them. Eager on every structural change, so geometry is
-  // never stale between passes.
-  root_bounds = PaneRect{0, 0, terminal.width, terminal.height};
-
+PaneRect WindowManager::current_window_region() const {
   // The chrome bands carve the window region out of the terminal: the top row
   // belongs to the chrome band when menus OR status exist (Funky's first_y
   // = 2 condition, $update_everything's own computation — layout_windows'
   // menus-only check is an inconsistency this unifies), the bottom rows to
   // the message line (calc_message_height). available_height = height -
-  // insets, Funky's arithmetic — the tree only ever sees what is left.
+  // insets, Funky's arithmetic — the panes only ever see what is left.
   const int top_inset = (menus.empty() && !status.has_value()) ? 0 : 1;
   const int bottom_inset = message_height();
   const int window_height =
-      std::max(0, root_bounds.height - top_inset - bottom_inset);
-  const PaneRect window_region{0, top_inset, root_bounds.width, window_height};
+      std::max(0, terminal.height - top_inset - bottom_inset);
+  return PaneRect{0, top_inset, terminal.width, window_height};
+}
 
-  pane_tree.relayout_rectangles(window_region);
-  std::vector<PaneNode*> leaves;
-  pane_tree.collect_leaves(leaves);
-  for (PaneNode* leaf : leaves) {
-    layout_leaf_bands(leaf->rectangle, leaf->window_bands, focused);
+void WindowManager::relayout() {
+  // Derive every rectangle from the live terminal bounds, then lay out each
+  // unit's band stack (the layout accounting: title rows first, remaining
+  // rows distributed evenly, minimized bands collapsed — ALWAYS, focused or
+  // not, per the 2026-12-31 ruling). root_bounds records the TERMINAL bounds
+  // we laid out for — update()'s resize check compares against them. Eager
+  // on every structural change, so geometry is never stale between passes.
+  root_bounds = PaneRect{0, 0, terminal.width, terminal.height};
+  const PaneRect window_region = current_window_region();
+
+  if (panes.empty()) {
+    // Flat-stack mode: the root pane IS the single area (Funky's stack).
+    root_pane.rectangle = window_region;
+    layout_leaf_bands(root_pane.rectangle, root_pane.bands());
+    for (Window* window : root_pane.bands()) {
+      compute_scrollbar_needs(*window);
+    }
+    return;
+  }
+
+  // Column mode: the shares divide the pane space — gutters carved between
+  // adjacent columns, floor shares with the last pane absorbing the
+  // remainder (PaneLayout, the proven tree arithmetic flattened).
+  std::vector<int> shares;
+  shares.reserve(panes.size());
+  for (const auto& owned : panes) {
+    shares.push_back(owned->width_share_pero_mille);
+  }
+  std::vector<PaneRect> rects;
+  PaneLayout::allocate(window_region, shares, rects);
+  for (std::size_t i = 0; i < panes.size(); ++i) {
+    panes[i]->rectangle = rects[i];
+    layout_leaf_bands(rects[i], panes[i]->bands());
     // Scrollbar necessity rides the geometry: every band re-derives its
     // needs flags + offset clamps the moment its rectangle changes
     // (Funky's layout_windows calls maybe_add_scrollbars per window).
-    for (Window* window : leaf->window_bands) {
+    for (Window* window : panes[i]->bands()) {
       compute_scrollbar_needs(*window);
     }
   }
@@ -2064,14 +2188,23 @@ void WindowManager::paint_window(Window& window) const {
   // colour IS the window's clear colour (Funky's clear_colour_of, default
   // WHITE = fkcpp's DEFAULT_BG_COLOR).
   //
-  // The skip gate is Funky's own ($show_contents: "is_minimized && !=
-  // focused → next"): a minimized NON-focused window's band collapsed to
-  // its title line (the layout's exclusion) and paints nothing; a
-  // MINIMIZED FOCUSED window is spared the collapse and keeps painting —
-  // Funky's quirk, kept verbatim.
-  const bool skip_content_paint =
-      window.size_state == window_size_state::MINIMIZED && focused != &window;
-  if (!skip_content_paint) {
+  // The gate follows the 2026-12-31 ruling: minimized windows ALWAYS
+  // collapse to their title line (Funky's focused-exclusion quirk is gone —
+  // it read as broken). A MINIMIZED window clears its band region and skips
+  // the blit: while a sibling band still spans the old rows, the sibling's
+  // own clear+blit repaints them (the collapse moved geometry, not ownership
+  // of those cells); once the collapsed window is the BOTTOM band, its clear
+  // IS the clean slate the ruling demands — the freed rows show defaults
+  // instead of frozen residue. The departure-restoration principle
+  // (close_window's dying-band clear) applied to the collapse.
+  const bool minimized = window.size_state == window_size_state::MINIMIZED;
+  if (minimized) {
+    terminal.set_fg_color(term::DEFAULT_FG_COLOR);
+    terminal.set_bg_color(term::DEFAULT_BG_COLOR);
+    terminal.clear_text_attributes();
+    terminal.clear_region(window.x, window.y + 1, window.width,
+                          window.height - 1);
+  } else {
     terminal.set_bg_color(window.canvas.drawing_bg_color());
     terminal.set_fg_color(window.canvas.drawing_fg_color());
     terminal.clear_text_attributes();
@@ -2089,12 +2222,10 @@ void WindowManager::paint_window(Window& window) const {
   // column) selects WHICH PART of the canvas is copied; scrolling needs
   // zero app work — the canvas is content-sized, not viewport-sized.
   // Minimized windows have no content band to blit (their band collapsed
-  // to the title line); a maximized window's band fills the pane but the
-  // blit geometry is identical. The skip gate above covers the minimized
-  // non-focused case; a focused minimized window still blits (Funky's
-  // exclusion).
-  if (!skip_content_paint && window.content_height > 0 &&
-      window.content_width > 0) {
+  // to the title line and the clear above left the freed rows clean); a
+  // maximized window's band fills the pane but the blit geometry is
+  // identical.
+  if (!minimized && window.content_height > 0 && window.content_width > 0) {
     const int viewport_width = window.viewport_width();
     const int viewport_height = window.viewport_height();
     if (viewport_width > 0 && viewport_height > 0) {
@@ -2135,34 +2266,39 @@ void WindowManager::paint_window(Window& window) const {
 }
 
 void WindowManager::paint_pane_dividers() const {
-  // The pane borders (settled 2026-12-31): the 1-cell gutters carved at
-  // every internal-split boundary. Painted AFTER all window bands — window
-  // contents never cover a border — and BEFORE all overlays, so menus and
-  // dialog boxes paint over them. The gutter belongs to no pane's
-  // rectangle: nothing inside a pane can structurally reach it. The rule
-  // glyph follows the split axis: │ down a vertical divider's column, ─
-  // across a horizontal one. Colours reproduce the settled look: the
-  // scheme's background under the rule in its text colour.
-  std::vector<PaneRect> dividers;
-  pane_tree.collect_dividers(dividers);
-  if (dividers.empty()) {
+  // The pane borders (settled 2026-12-31): the 1-cell gutters between
+  // adjacent columns of the flat pane model — belonging to no pane, so
+  // window contents structurally cannot cover them. Painted AFTER all
+  // window bands and BEFORE all overlays: menus and dialog boxes paint over
+  // the borders. A gutter exists where the next column starts one cell past
+  // this column's edge (PaneLayout carves it whenever the region is wide
+  // enough; a degenerate narrow region tiles edge-to-edge with no borders).
+  // Colours reproduce the settled look: the scheme's background under the
+  // rule in its text colour.
+  if (panes.size() < 2) {
+    return;  // no column boundaries (flat-stack mode has none)
+  }
+  std::vector<int> gutter_columns;
+  for (std::size_t i = 0; i + 1 < panes.size(); ++i) {
+    const int edge = panes[i]->rectangle.x + panes[i]->rectangle.width;
+    if (panes[i + 1]->rectangle.x == edge + 1) {
+      gutter_columns.push_back(edge);
+    }
+  }
+  if (gutter_columns.empty()) {
     return;
   }
-  const colour_scheme &scheme = current_colour_scheme();
+  const colour_scheme& scheme = current_colour_scheme();
   terminal.set_bg_color(scheme.background_colour);
   terminal.set_fg_color(scheme.text_colour);
   terminal.clear_text_attributes();
-  for (const PaneRect& divider : dividers) {
-    if (divider.width == 1) {
-      // Vertical split: the rule runs down the gutter column.
-      for (int row = divider.y; row < divider.y + divider.height; ++row) {
-        terminal.draw_text(divider.x, row, std::u32string(1, U'\u2502'));  // │
-      }
-    } else {
-      // Horizontal split: the rule runs across the gutter row.
-      terminal.draw_text(divider.x, divider.y,
-                         std::u32string(static_cast<std::size_t>(divider.width),
-                                        U'\u2500'));  // ─
+  for (const int column : gutter_columns) {
+    // The rule spans the columns' shared vertical extent (panes are full-
+    // region tall): down the gutter cell, over every window region row.
+    const int top = panes[0]->rectangle.y;
+    const int height = panes[0]->rectangle.height;
+    for (int row = top; row < top + height; ++row) {
+      terminal.draw_text(column, row, std::u32string(1, U'\u2502'));  // │
     }
   }
 }

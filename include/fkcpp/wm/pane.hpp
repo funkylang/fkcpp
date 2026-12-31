@@ -1,12 +1,27 @@
 #pragma once
 
-#include <fkcpp/wm/band_layout.hpp>  // PaneRect (shared geometry type)
 #include <vector>
 
 namespace fkcpp::wm {
 
 class Window;  // pointer storage only — this header stays independent of
                // the Window class definition (vector<Window*> needs none)
+
+// A rectangle in canvas cell coordinates (0-based, like Window geometry).
+// The shared geometry type of the wm layer: pane rectangles, overlay
+// footprints and band layout all speak it. (Lives here since the flat
+// pane model — 2026-12-31 — deleted the pane tree that used to define
+// it.)
+struct PaneRect {
+  int x = 0;
+  int y = 0;
+  int width = 0;
+  int height = 0;
+
+  // Value equality — footprints and geometry comparisons (the WM's
+  // overlay-footprint restoration diffs rects across passes).
+  bool operator==(const PaneRect& other) const = default;
+};
 
 // The container interface for window creation (Michael's ruling,
 // 2026-12-31): creating a window REQUIRES specifying its container; an
