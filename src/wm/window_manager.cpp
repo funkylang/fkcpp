@@ -181,8 +181,55 @@ void WindowManager::shrink(Window& window) {
   if (window.size_state == window_size_state::MINIMIZED) {
     return;  // already minimized — Funky's no-op branch
   }
+  const PaneRect old_rect{window.x, window.y, window.width, window.height};
   window.size_state = window_size_state::MINIMIZED;
   relayout();
+
+  // Ruling 2's clean slate (settled 2026-12-31): the collapsed band's old
+  // content rows clear to defaults where no LIVE band covers them any more —
+  // the siblings that absorbed rows repaint their own cells every pass, and
+  // an uncovered stretch would otherwise freeze as residue. The mutation-time
+  // placement follows close_window's departure-restoration precedent: the WM
+  // writes the canvas here, update() diffs it afterwards. Direct size_state
+  // writes bypass this path by design (the arming caveat in the header).
+  const int freed_top = old_rect.y + 1;
+  const int freed_bottom = old_rect.y + old_rect.height;
+  int run_start = -1;
+  for (int row = freed_top; row < freed_bottom; ++row) {
+    bool covered = false;
+    for (Pane* unit : layout_units()) {
+      for (Window* band : unit->bands()) {
+        if (band == &window ||
+            band->size_state == window_size_state::MINIMIZED) {
+          continue;
+        }
+        const bool x_overlap = band->x < old_rect.x + old_rect.width &&
+                               band->x + band->width > old_rect.x;
+        if (x_overlap && band->y <= row && row < band->y + band->height) {
+          covered = true;
+          break;
+        }
+      }
+      if (covered) break;
+    }
+    if (!covered && run_start < 0) {
+      run_start = row;
+    } else if (covered && run_start >= 0) {
+      terminal.set_fg_color(term::DEFAULT_FG_COLOR);
+      terminal.set_bg_color(term::DEFAULT_BG_COLOR);
+      terminal.clear_text_attributes();
+      terminal.clear_region(old_rect.x, run_start, old_rect.width,
+                            row - run_start);
+      run_start = -1;
+    }
+  }
+  if (run_start >= 0) {
+    terminal.set_fg_color(term::DEFAULT_FG_COLOR);
+    terminal.set_bg_color(term::DEFAULT_BG_COLOR);
+    terminal.clear_text_attributes();
+    terminal.clear_region(old_rect.x, run_start, old_rect.width,
+                          freed_bottom - run_start);
+  }
 }
 
 void WindowManager::enlarge(Window& window) {
@@ -2190,15 +2237,21 @@ void WindowManager::paint_window(Window& window) const {
   //
   // The gate follows the 2026-12-31 ruling: minimized windows ALWAYS
   // collapse to their title line (Funky's focused-exclusion quirk is gone —
-  // it read as broken). A MINIMIZED window clears its band region and skips
-  // the blit: while a sibling band still spans the old rows, the sibling's
-  // own clear+blit repaints them (the collapse moved geometry, not ownership
-  // of those cells); once the collapsed window is the BOTTOM band, its clear
-  // IS the clean slate the ruling demands — the freed rows show defaults
-  // instead of frozen residue. The departure-restoration principle
-  // (close_window's dying-band clear) applied to the collapse.
+  // it read as broken) and paint no content. The band-region clear below
+  // covers the DIRECT-WRITE path (size_state set without a relayout: the
+  // rect has not collapsed yet, so the old rows would otherwise freeze); in
+  // the real collapse flow shrink() already cleared the freed rows at
+  // mutation time and this clear is a no-op. Siblings that absorbed rows
+  // repaint their own cells every pass — ownership of those rows moved with
+  // the geometry, and only UNCOVERED rows ever needed the clean slate.
   const bool minimized = window.size_state == window_size_state::MINIMIZED;
   if (minimized) {
+    // A minimized window paints no content. Clearing its band region here
+    // covers the DIRECT-WRITE path (size_state set without a relayout — the
+    // rect has not collapsed yet, so the old rows would otherwise freeze);
+    // in the real collapse flow the rect is already one row tall and this
+    // clear is a no-op — shrink() cleared the freed rows at mutation time
+    // (the close_window departure-restoration pattern).
     terminal.set_fg_color(term::DEFAULT_FG_COLOR);
     terminal.set_bg_color(term::DEFAULT_BG_COLOR);
     terminal.clear_text_attributes();
