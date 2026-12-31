@@ -1541,9 +1541,9 @@ bool WindowManager::handle_event(const io::event& event) {
     // Click-to-focus (Funky handle_windows' hit-test): a press inside a
     // window's rectangle focuses it. Coordinates arrive 1-based from the
     // wire; window geometry is 0-based canvas space, so the comparison
-    // converts once here. Button hit-tests (ENLARGE/SHRINK/CLOSE) and
-    // scrollbars and title-bar buttons own this row — for now every in-rect
-    // press focuses.
+    // converts once here. Title-row presses route to the button
+    // hit-test, bar strips to the scrollbar cond, and a plain content
+    // press on a CURSOR window places its cursor (below).
     if (mouse->released || windows.empty()) {
       return false;  // releases carry no focus change; nothing to hit
     }
@@ -1564,7 +1564,20 @@ bool WindowManager::handle_event(const io::event& event) {
           return handle_title_bar_button_click(*mouse, candidate);
         }
         focus_window(candidate);
-        handle_scrollbar_click(*mouse, candidate);
+        if (!handle_scrollbar_click(*mouse, candidate) && row > candidate.y &&
+            candidate.cursor_row.has_value() && candidate.content_height >= 1) {
+          // A plain content press on a CURSOR window places the cursor on
+          // the clicked row — our design for list-style selection (Funky's
+          // plain-content arm is focus-only, window_manager.fky:2433). The
+          // row maps through the view offset; presses past the content end
+          // clamp to the last row. The column stays put — selection
+          // semantics are row-based.
+          const int relative_row = row - (candidate.y + 1);
+          candidate.cursor_row = std::clamp(
+              candidate.first_visible_row + relative_row, 1,
+              candidate.content_height);
+          up_to_date = false;
+        }
         return true;
       }
     }

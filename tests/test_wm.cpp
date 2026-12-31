@@ -2448,6 +2448,77 @@ void test_scrollbar_click_to_scroll() {
 }
 
 // ---------------------------------------------------------------------------
+void test_content_click_places_cursor() {
+  // A plain content press on a CURSOR window places the cursor on the
+  // clicked row — our design for list-style selection (Funky's
+  // plain-content arm is focus-only, window_manager.fky:2433). Wire
+  // coordinates are 1-based; the handler converts once. The bar strips
+  // keep their own arms (pinned in test_scrollbar_click_to_scroll), and
+  // cursor-less windows stay focus-only.
+  fkcpp::term::Terminal terminal;
+  terminal.resize(40, 12);
+  fkcpp::wm::WindowManager wm(terminal);
+
+  fkcpp::wm::Window &list_like = wm.create_window(wm, "list");
+  list_like.content_width = 30;
+  list_like.content_height = 50;
+  list_like.cursor_row = 1;
+  wm.update();  // arms the vertical bar; the window sits at canvas y 0
+
+  // Canvas row 6 (wire y 7), column 6: relative to the content top
+  // (window.y + 1) that is rel 5; with first_visible_row 5 the clicked
+  // content row is 10. The band must not move — placement only.
+  list_like.first_visible_row = 5;
+  fkcpp::term::MouseEvent press;
+  press.x = 6;
+  press.y = 7;
+  check(wm.handle_event(press), "a content press is consumed");
+  check(list_like.cursor_row == 10,
+        "the click places the cursor on the clicked content row");
+  check(list_like.first_visible_row == 5, "the band does not move");
+
+  // A second press maps through the NEW offset: scroll to 20, click
+  // canvas row 2 (rel 1) → content row 21.
+  list_like.first_visible_row = 20;
+  fkcpp::term::MouseEvent pressed_again;
+  pressed_again.x = 6;
+  pressed_again.y = 3;
+  wm.handle_event(pressed_again);
+  check(list_like.cursor_row == 21,
+        "the placement maps through the current view offset");
+  wm.close_window(list_like);
+
+  // Past the content end: short content (no bar armed), a press on an
+  // empty band row clamps to the last content row.
+  fkcpp::wm::Window &short_list = wm.create_window(wm, "short");
+  short_list.content_width = 30;
+  short_list.content_height = 3;
+  short_list.cursor_row = 1;
+  wm.update();
+  check(!short_list.needs_a_vertical_scrollbar &&
+            !short_list.needs_a_horizontal_scrollbar,
+        "the scenario: short content, no bars");
+  fkcpp::term::MouseEvent past_end;
+  past_end.x = 6;
+  past_end.y = 11;  // canvas row 10 — far below the 3 content rows
+  wm.handle_event(past_end);
+  check(short_list.cursor_row == 3,
+        "presses past the content end clamp to the last row");
+
+  // The title row never places: with mouse reporting DISABLED (no button
+  // routing) a press on the title line focuses without moving the cursor.
+  short_list.first_visible_row = 1;
+  terminal.mouse_reporting = fkcpp::term::mouse_reporting_mode::DISABLED;
+  fkcpp::term::MouseEvent title_press;
+  title_press.x = 6;
+  title_press.y = 1;  // canvas row 0 = the title line
+  check(wm.handle_event(title_press), "the title press is consumed");
+  check(short_list.cursor_row == 3,
+        "a title-row press does not place the cursor");
+  wm.close_window(short_list);
+}
+
+// ---------------------------------------------------------------------------
 void test_slider_knob_span() {
   // The knob-span computation (Funky's top/bottom, window_manager.fky:
   // 1144-1156) — public shared widget code since the slider extraction
@@ -2881,6 +2952,7 @@ int main() {
   test_scrollbar_necessity();
   test_scrollbar_painting();
   test_scrollbar_click_to_scroll();
+  test_content_click_places_cursor();
   test_slider_knob_span();
   test_flat_pane_model();
   test_canvas_blit_at_band_origin();
