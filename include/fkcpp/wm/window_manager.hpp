@@ -472,6 +472,16 @@ class WindowManager {
   // paint_window skips them.
   void paint_window_scrollbars(Window& window) const;
 
+  // The pane borders (settled 2026-12-31): the 1-cell gutters carved at
+  // every internal-split boundary, painted AFTER all window bands and
+  // BEFORE the menu bar / messages / popups / dialogs. That placement IS
+  // the ruling: borders are the bottom-most layer together with window
+  // contents — menus and dialog boxes may overdraw them; window contents
+  // never can (a gutter belongs to no pane's rectangle). The rule glyph
+  // follows the split axis: │ down a vertical divider's column, ─ across
+  // a horizontal one.
+  void paint_pane_dividers() const;
+
   // The button set for a window's current size state (Funky's
   // $update_windows, window_manager.fky:369-385): normal → all three,
   // minimized → enlarge+close, maximized → shrink+close. Derived, never

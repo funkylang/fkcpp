@@ -1772,6 +1772,11 @@ std::string WindowManager::update() {
     }
   }
 
+  // The pane borders ride between the two layers (settled 2026-12-31):
+  // AFTER every window band — window contents never cover a border — and
+  // BEFORE all overlays, so menus and dialog boxes paint over them.
+  paint_pane_dividers();
+
   // Chrome last: the bands are disjoint from the windows by the layout
   // insets, so order is cosmetic — Funky draws messages and menus/status
   // after the windows too ($update_everything's tail). The open popup and
@@ -2126,6 +2131,39 @@ void WindowManager::paint_window(Window& window) const {
   // computation — settled 2026-12-25).
   if (window.size_state != window_size_state::MINIMIZED) {
     paint_window_scrollbars(window);
+  }
+}
+
+void WindowManager::paint_pane_dividers() const {
+  // The pane borders (settled 2026-12-31): the 1-cell gutters carved at
+  // every internal-split boundary. Painted AFTER all window bands — window
+  // contents never cover a border — and BEFORE all overlays, so menus and
+  // dialog boxes paint over them. The gutter belongs to no pane's
+  // rectangle: nothing inside a pane can structurally reach it. The rule
+  // glyph follows the split axis: │ down a vertical divider's column, ─
+  // across a horizontal one. Colours reproduce the settled look: the
+  // scheme's background under the rule in its text colour.
+  std::vector<PaneRect> dividers;
+  pane_tree.collect_dividers(dividers);
+  if (dividers.empty()) {
+    return;
+  }
+  const colour_scheme &scheme = current_colour_scheme();
+  terminal.set_bg_color(scheme.background_colour);
+  terminal.set_fg_color(scheme.text_colour);
+  terminal.clear_text_attributes();
+  for (const PaneRect& divider : dividers) {
+    if (divider.width == 1) {
+      // Vertical split: the rule runs down the gutter column.
+      for (int row = divider.y; row < divider.y + divider.height; ++row) {
+        terminal.draw_text(divider.x, row, std::u32string(1, U'\u2502'));  // │
+      }
+    } else {
+      // Horizontal split: the rule runs across the gutter row.
+      terminal.draw_text(divider.x, divider.y,
+                         std::u32string(static_cast<std::size_t>(divider.width),
+                                        U'\u2500'));  // ─
+    }
   }
 }
 

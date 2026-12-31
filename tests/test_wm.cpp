@@ -745,12 +745,17 @@ void test_pane_tree_split_geometry() {
   check(root.first_child->window_bands.size() == 1,
         "the bands moved to the first child on split");
 
-  // The halves tile the parent exactly: equal shares by default.
+  // The halves tile the parent exactly around the carved border gutter:
+  // the first half takes the floor of (extent-1)/2, the divider one cell,
+  // the second the remainder.
   fkcpp::wm::PaneNode &first_half = *root.first_child;
   fkcpp::wm::PaneNode &second_half = tree.node_at(second);
-  check(first_half.rectangle.width == 40 && first_half.rectangle.x == 0 &&
+  check(first_half.rectangle.width == 39 && first_half.rectangle.x == 0 &&
             second_half.rectangle.width == 40 && second_half.rectangle.x == 40,
-        "a vertical split divides 80 columns into exact equal halves");
+        "a vertical split tiles 80 columns around the border gutter");
+  check(root.has_divider && root.divider_rect.x == 39 &&
+            root.divider_rect.width == 1 && root.divider_rect.height == 24,
+        "the split carves a 1-cell divider gutter between the halves");
 
   // Splitting an internal pane throws — the tree grows by dividing leaves.
   bool threw = false;
@@ -790,16 +795,19 @@ void test_pane_tree_resize() {
       tree.split_pane(tree.root_handle(), split_direction::VERTICAL);
   fkcpp::wm::PaneHandle first = tree.first_child_handle(tree.root_handle());
 
-  // Dragging the FIRST child's facing edge (right) grows it.
+  // Dragging the FIRST child's facing edge (right) grows it. The share
+  // applies to the pane space (extent-1 = 79 columns): +10 cells is a
+  // +126 per-mille step, landing the halves at 49 + gutter + 30.
   tree.resize_pane(first, pane_edge::RIGHT, 10);
   check(tree.node_at(second).rectangle.width == 30 &&
-            tree.node_at(first).rectangle.width == 50,
+            tree.node_at(first).rectangle.width == 49,
         "a facing-edge drag moves the divider: +10 columns to the first half");
 
-  // Dragging the SECOND child's facing edge (left) grows IT.
+  // Dragging the SECOND child's facing edge (left) grows IT: -253 per-mille
+  // from 626 lands at 29 + gutter + 50.
   tree.resize_pane(second, pane_edge::LEFT, 20);
   check(tree.node_at(second).rectangle.width == 50 &&
-            tree.node_at(first).rectangle.width == 30,
+            tree.node_at(first).rectangle.width == 29,
         "the second half grows from its left edge");
 
   // Outer edges and cross-axis drags on LEAVES are no-ops (no divider
@@ -1168,13 +1176,14 @@ void test_pane_operations() {
 
   // Phase 1 — split the root and place a window in each half. The existing
   // window stays in the FIRST half (the split halves the pane, not the
-  // stack); the returned handle addresses the fresh second half.
+  // stack); the returned handle addresses the fresh second half. With the
+  // border gutter carved, 20 columns tile as 9 + divider + 10.
   fkcpp::wm::Window &left_window = wm.create_window("Left");
   const fkcpp::wm::PaneHandle root = wm.root_handle();
   const fkcpp::wm::PaneHandle second =
       wm.split_pane(root, fkcpp::wm::split_direction::VERTICAL);
   check(
-      left_window.x == 0 && left_window.width == 10 && left_window.height == 10,
+      left_window.x == 0 && left_window.width == 9 && left_window.height == 10,
       "the first half takes the left columns, full height");
 
   // The container handle now addresses a split — creating into it throws.
@@ -1194,17 +1203,17 @@ void test_pane_operations() {
   // Phase 2 — resize BOTH halves: the second via its own handle, the first
   // via first_child_handle (the container handle addresses neither half).
   // Growing the second pane from its LEFT edge moves the divider left:
-  // share 500 → 350 per-mille of 20 columns = 7 + 13.
+  // share 500 → 343 per-mille of the 19-column pane space = 6 + gutter + 13.
   wm.resize_pane(second, fkcpp::wm::pane_edge::LEFT, 3);
   check(right_window.x == 7 && right_window.width == 13,
         "growing the second pane from its left edge moves the divider");
 
-  // Growing the first from its facing (right) edge: share 350 → 450 =
-  // 9 + 11 columns.
+  // Growing the first from its facing (right) edge: share 343 → 448 =
+  // 8 + gutter + 11 columns.
   const fkcpp::wm::PaneHandle first = wm.first_child_handle(root);
   wm.resize_pane(first, fkcpp::wm::pane_edge::RIGHT, 2);
   check(
-      left_window.width == 9 && right_window.x == 9 && right_window.width == 11,
+      left_window.width == 8 && right_window.x == 9 && right_window.width == 11,
       "the first half grows from its facing edge; the second follows");
 
   // Phase 3 — close a leaf WITH windows: they are reabsorbed into the
@@ -1253,13 +1262,13 @@ void test_pane_operations() {
       wm.split_pane(left_half, fkcpp::wm::split_direction::VERTICAL);
   fkcpp::wm::Window &doomed =
       wm.create_window_in_pane(doomed_half, "Doomed-half");
-  check(doomed.x == 5 && doomed.width == 5 && doomed.height == 10,
+  check(doomed.x == 5 && doomed.width == 4 && doomed.height == 10,
         "the inner split's second child takes the middle columns");
-  check(left_window.width == 5 && left_window.height == 5,
+  check(left_window.width == 4 && left_window.height == 5,
         "the promoted region halves; its bands re-stack inside their half");
 
   wm.close_pane(left_half);  // non-root internal container
-  check(doomed.x == 0 && doomed.width == 10 && doomed.height == 3 &&
+  check(doomed.x == 0 && doomed.width == 9 && doomed.height == 3 &&
             doomed.y == 7,
         "the dying half's window was reabsorbed into the successor's stack");
   check(inner.x == 10 && inner.width == 10 && inner.height == 10,
@@ -1290,7 +1299,7 @@ void test_pane_operations() {
   // through the root — and explicit placement works after the close.
   fkcpp::wm::Window &fresh = wm.create_window_in_pane(
       wm.first_child_handle(wm.root_handle()), "Fresh");
-  check(fresh.width == 10 && fresh.y == 7,
+  check(fresh.width == 9 && fresh.y == 7,
         "an explicit placement into the promoted leaf works after the close");
 }
 

@@ -56,21 +56,40 @@ void PaneTree::relayout_rectangles(const PaneRect& root_bounds) {
     const int first_extent =
         current.node->direction == split_direction::VERTICAL ? rect.width
                                                              : rect.height;
+    // The pane border's gutter: one cell along the split axis belonging to
+    // NO pane (settled 2026-12-31 — window contents structurally cannot
+    // cover a border that lives in no pane's rectangle). Carved only when
+    // the extent can spare the cell and both halves still reach
+    // MIN_PANE_EXTENT; otherwise the children stay adjacent (a degenerate
+    // tiny split keeps working, just without its border). The per-mille
+    // share applies to the REMAINING extent — panes divide what is not
+    // border.
+    const bool carve = first_extent >= 2 * MIN_PANE_EXTENT + 1;
+    const int available = carve ? first_extent - 1 : first_extent;
     const int share =
-        clamp_share(current.node->first_child_share_pero_mille, first_extent);
-    const int first_cells = (first_extent * share) / 1000;
+        clamp_share(current.node->first_child_share_pero_mille, available);
+    const int first_cells = (available * share) / 1000;
 
     PaneRect first_rect;
     PaneRect second_rect;
     if (current.node->direction == split_direction::VERTICAL) {
       first_rect = PaneRect{rect.x, rect.y, first_cells, rect.height};
-      second_rect = PaneRect{rect.x + first_cells, rect.y,
-                             rect.width - first_cells, rect.height};
+      const int gutter = carve ? 1 : 0;
+      second_rect = PaneRect{rect.x + first_cells + gutter, rect.y,
+                             rect.width - first_cells - gutter, rect.height};
     } else {
       first_rect = PaneRect{rect.x, rect.y, rect.width, first_cells};
-      second_rect = PaneRect{rect.x, rect.y + first_cells, rect.width,
-                             rect.height - first_cells};
+      const int gutter = carve ? 1 : 0;
+      second_rect = PaneRect{rect.x, rect.y + first_cells + gutter,
+                             rect.width, rect.height - first_cells - gutter};
     }
+    current.node->has_divider = carve;
+    current.node->divider_rect =
+        carve
+            ? (current.node->direction == split_direction::VERTICAL
+                   ? PaneRect{rect.x + first_cells, rect.y, 1, rect.height}
+                   : PaneRect{rect.x, rect.y + first_cells, rect.width, 1})
+            : PaneRect{};
     // Push the second child first so the first is processed first (LIFO).
     work.push_back(Pending{current.node->second_child.get(), second_rect});
     work.push_back(Pending{current.node->first_child.get(), first_rect});
@@ -179,22 +198,27 @@ void PaneTree::resize_pane(const PaneHandle& pane, pane_edge edge, int delta) {
     return;  // outer edge: no divider on that side
   }
 
-  // Cell delta -> per-mille share move on the parent's axis extent, in
-  // the direction that GROWS this pane (positive delta = grow): the first
-  // child grows when its share rises (+), the second when it falls (-).
+  // Cell delta -> per-mille share move, in the direction that GROWS this
+  // pane (positive delta = grow): the first child grows when its share
+  // rises (+), the second when it falls (-). The share applies to the PANE
+  // space — the extent minus the divider gutter when one is carved (the
+  // same rule relayout_rectangles uses) — so a cell delta moves whole
+  // cells and the border never shifts underneath the drag.
   const int extent =
       vertical_parent ? parent->rectangle.width : parent->rectangle.height;
-  if (extent <= 2 * MIN_PANE_EXTENT) {
+  const bool carve = extent >= 2 * MIN_PANE_EXTENT + 1;
+  const int available = carve ? extent - 1 : extent;
+  if (available <= 2 * MIN_PANE_EXTENT) {
     return;  // nothing to redistribute
   }
   const int signed_cells = node_is_first ? delta : -delta;
   const int share_step =
-      static_cast<int>(static_cast<int64_t>(signed_cells) * 1000 / extent);
+      static_cast<int>(static_cast<int64_t>(signed_cells) * 1000 / available);
   if (share_step == 0) {
     return;  // delta too small to move a per-mille step at this extent
   }
   parent->first_child_share_pero_mille =
-      clamp_share(parent->first_child_share_pero_mille + share_step, extent);
+      clamp_share(parent->first_child_share_pero_mille + share_step, available);
   relayout_rectangles(root->rectangle);
 }
 
@@ -328,6 +352,29 @@ void PaneTree::collect_leaves(std::vector<PaneNode*>& out) const {
     if (current->is_leaf()) {
       out.push_back(const_cast<PaneNode*>(current));
       continue;
+    }
+    // Push the second child first so the first is visited first (LIFO).
+    work.push_back(current->second_child.get());
+    work.push_back(current->first_child.get());
+  }
+}
+
+void PaneTree::collect_dividers(std::vector<PaneRect>& out) const {
+  // The same depth-first reading order as collect_leaves; each internal
+  // node contributes its carved gutter rect (relayout re-derives it every
+  // pass, and a node too small to spare the cell carries none).
+  std::vector<const PaneNode*> work;
+  if (root != nullptr) {
+    work.push_back(root.get());
+  }
+  while (!work.empty()) {
+    const PaneNode* current = work.back();
+    work.pop_back();
+    if (current->is_leaf()) {
+      continue;
+    }
+    if (current->has_divider) {
+      out.push_back(current->divider_rect);
     }
     // Push the second child first so the first is visited first (LIFO).
     work.push_back(current->second_child.get());

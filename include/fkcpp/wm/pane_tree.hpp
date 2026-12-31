@@ -83,8 +83,21 @@ class PaneNode {
   // default). Shares survive terminal resizes proportionally — absolute
   // cell offsets would skew when the root bounds change (Funky's layout
   // re-derives everything from scratch on update_size; a share is the
-  // smallest state that does the same for a tree).
+  // smallest state that does the same for a tree). The share applies to
+  // the extent MINUS the divider gutter when one is carved (see
+  // divider_rect): panes divide the space that is not the border.
   int first_child_share_pero_mille = 500;
+
+  // The pane border of an internal node: a 1-cell gutter carved from the
+  // parent rectangle along the split axis, belonging to NO pane — window
+  // contents structurally cannot cover it (settled 2026-12-31: borders are
+  // the bottom-most layer together with window contents; menus and dialog
+  // boxes may overdraw them). The WM paints a rule glyph along it during
+  // its own pass, after all window bands and before the overlays. Not
+  // carved when the extent is too small to spare a cell (has_divider false;
+  // children then stay adjacent). Re-derived by every relayout.
+  bool has_divider = false;
+  PaneRect divider_rect;
 
   // Leaf-node state: the canvas rectangle assigned by the layout pass, and
   // the windows stacked inside it in stack order (top band first). Bands
@@ -189,6 +202,15 @@ class PaneTree {
   // Every leaf in tree order (first child before second — the layout
   // pass's reading order, left-to-right / top-to-bottom).
   void collect_leaves(std::vector<PaneNode*>& out) const;
+
+  // Every carved pane-border gutter in tree order (the same reading
+  // order as collect_leaves). Internal nodes too small to spare a cell
+  // carry no gutter and contribute nothing. The WM paints a rule glyph
+  // along each rect during its own pass — after all window bands, before
+  // the menu/status/popup/dialog overlays (settled 2026-12-31: borders
+  // are the bottom-most layer together with window contents; menus and
+  // dialog boxes may overdraw them, window contents never can).
+  void collect_dividers(std::vector<PaneRect>& out) const;
 
  private:
   // Recursive identity search; nullptr when no node carries it (or the
