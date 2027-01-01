@@ -15,6 +15,7 @@
 #include <fkcpp/wm/pane.hpp>         // flat pane model (2026-12-31 ruling)
 #include <fkcpp/wm/pane_layout.hpp>  // column allocation pins
 #include <fkcpp/wm/slider.hpp>       // shared slider primitives (knob math)
+#include <fkcpp/wm/text_editor.hpp>  // the shared text editor widget (find A2)
 
 #include <algorithm>  // std::min / std::max (distribution invariant sweep)
 #include <cstdint>
@@ -2570,6 +2571,103 @@ void test_fixed_height_bands() {
 }
 
 // ---------------------------------------------------------------------------
+void test_text_editor_widget() {
+  // The shared text editor widget (find project A2): a byte document with
+  // code-point-safe editing keys, control combinations left to the app's
+  // command layer, and a render of hard-cut clip + reversed cursor cell.
+  fkcpp::wm::text_editor editor;
+
+  // Printable characters insert at the cursor as UTF-8.
+  check(editor.apply_key(term::KeyEvent(U'a')) && editor.text() == "a" &&
+            editor.cursor_position() == 1,
+        "a printable key inserts at the cursor");
+  check(editor.apply_key(term::KeyEvent(U's')) && editor.text() == "as",
+        "typing continues at the moving cursor");
+
+  // BACKSPACE deletes the code point before the cursor (the cursor lands
+  // on the deletion point); at the start it is a no-op that reports false.
+  check(editor.apply_key(term::KeyEvent(term::KC::BACKSPACE)) &&
+            editor.text() == "a" && editor.cursor_position() == 1,
+        "backspace deletes the previous code point");
+  check(editor.apply_key(term::KeyEvent(term::KC::BACKSPACE)) &&
+            editor.text().empty() && editor.cursor_position() == 0,
+        "backspace empties the line");
+  check(!editor.apply_key(term::KeyEvent(term::KC::BACKSPACE)),
+        "backspace at the start is a no-op");
+
+  // Insert mid-text via HOME; END and the cursor steps behave.
+  editor.set_text("ac");
+  editor.set_cursor_position(2);
+  check(editor.apply_key(term::KeyEvent(term::KC::HOME)) &&
+            editor.cursor_position() == 0,
+        "home jumps to the line start");
+  check(editor.apply_key(term::KeyEvent(U'z')) && editor.text() == "zac" &&
+            editor.cursor_position() == 1,
+        "insertion lands at the cursor and steps over the glyph");
+  check(editor.apply_key(term::KeyEvent(term::KC::HOME)),
+        "home returns to the line start");
+  check(!editor.apply_key(term::KeyEvent(term::KC::CURSOR_LEFT)),
+        "left at the start is a no-op");
+  check(editor.apply_key(term::KeyEvent(term::KC::END)) &&
+            editor.cursor_position() == 3,
+        "end jumps to the line end");
+  check(!editor.apply_key(term::KeyEvent(term::KC::CURSOR_RIGHT)),
+        "right at the end is a no-op");
+  check(editor.apply_key(term::KeyEvent(term::KC::CURSOR_LEFT)) &&
+            editor.cursor_position() == 2,
+        "left steps one code point");
+
+  // Control combinations belong to the app's command layer: TAB, RETURN
+  // and the ctrl family report false and leave the document untouched.
+  const std::string before_control = editor.text();
+  check(!editor.apply_key(term::KeyEvent(term::KC::TABULATOR)) &&
+            !editor.apply_key(term::KeyEvent(term::KC::RETURN)) &&
+            !editor.apply_key(term::KeyEvent(term::KC::CTRL_N)) &&
+            editor.text() == before_control,
+        "control combinations pass through to the app");
+
+  // Multi-byte code points: insert whole, backspace removes the whole
+  // glyph, and a raw mid-glyph cursor offset snaps onto its code point.
+  editor.set_text("");
+  editor.apply_key(term::KeyEvent(0xE9));  // é — two bytes in UTF-8
+  check(editor.text() == "\xC3\xA9" && editor.cursor_position() == 2,
+        "a multi-byte code point inserts whole");
+  check(editor.apply_key(term::KeyEvent(term::KC::BACKSPACE)) &&
+            editor.text().empty(),
+        "backspace removes the whole glyph");
+  editor.set_text("a\xC3\xA9" "b");  // é between two ascii bytes
+  editor.set_cursor_position(2);  // mid-é — snaps to its first byte
+  check(editor.cursor_position() == 1,
+        "a raw mid-glyph offset snaps onto the code point");
+
+  // Render: the text lands at the origin in the canvas's current colours,
+  // the cursor cell reverses them, the rest of the line stays plain.
+  fkcpp::term::Canvas canvas;
+  canvas.resize(10, 1);
+  editor.set_text("ab");
+  editor.set_cursor_position(1);
+  editor.render(canvas, 2, 0, 8);
+  check(canvas.get_cell(2, 0).character == U'a' &&
+            canvas.get_cell(3, 0).character == U'b',
+        "the text renders at the given origin");
+  check(canvas.get_cell(3, 0).fg_color == term::DEFAULT_BG_COLOR &&
+            canvas.get_cell(3, 0).bg_color == term::DEFAULT_FG_COLOR,
+        "the cursor cell reverses the drawing colours");
+  check(canvas.get_cell(2, 0).fg_color == term::DEFAULT_FG_COLOR &&
+            canvas.get_cell(2, 0).bg_color == term::DEFAULT_BG_COLOR,
+        "the rest of the line keeps the plain colours");
+
+  // The hard cut: a wide glyph that does not fit ends the visible line —
+  // never half-drawn — and a cursor beyond the clip is not marked.
+  canvas.resize(4, 1);
+  editor.set_text("\xE7\x95\x8C");  // 界 — one wide code point, 2 cells
+  editor.set_cursor_position(3);    // past any fit in width 1
+  editor.render(canvas, 0, 0, 1);
+  check(canvas.get_cell(0, 0).character == U' ',
+        "a glyph that does not fit the width is cut whole");
+}
+
+// ---------------------------------------------------------------------------
 void test_slider_knob_span() {
   // The knob-span computation (Funky's top/bottom, window_manager.fky:
   // 1144-1156) — public shared widget code since the slider extraction
@@ -3005,6 +3103,7 @@ int main() {
   test_scrollbar_click_to_scroll();
   test_content_click_places_cursor();
   test_fixed_height_bands();
+  test_text_editor_widget();
   test_slider_knob_span();
   test_flat_pane_model();
   test_canvas_blit_at_band_origin();

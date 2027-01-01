@@ -86,7 +86,8 @@ WM_SRC = \
   src/wm/window_manager.cpp \
   src/wm/pane_layout.cpp \
   src/wm/band_layout.cpp \
-  src/wm/slider.cpp
+  src/wm/slider.cpp \
+  src/wm/text_editor.cpp
 LSP_SRC = \
   src/lsp/client.cpp \
   src/lsp/json.cpp
