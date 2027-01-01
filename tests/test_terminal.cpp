@@ -516,6 +516,42 @@ void test_alternate_screen_wire_sequence() {
 
 }  // namespace
 
+void test_ctrl_modifier_sequences() {
+  using fkcpp::term::extract_input_events;
+
+  const auto parse_key = [](const std::string &bytes) -> int {
+    const auto events = extract_input_events(
+        reinterpret_cast<const uint8_t *>(bytes.data()), bytes.size());
+    if (events.size() != 1 || events[0]->type != fkcpp::io::key_event_type) {
+      return -1;
+    }
+    return static_cast<const fkcpp::term::KeyEvent *>(events[0].get())->code;
+  };
+
+  // The CTRL modifier family — Funky's keys.fky:90-95 and :110-113,
+  // transcribed. Without these mappings the WM's jump-to-top/bottom
+  // (CTRL_HOME/END) and the ctrl-cursor moves are unreachable from a real
+  // terminal: the codes exist and the WM tests synthesize them, but no
+  // scanner path produced them.
+  check(parse_key("\x1b[1;5H") == fkcpp::term::KC::CTRL_HOME,
+        "ctrl+home decodes to CTRL_HOME");
+  check(parse_key("\x1b[1;5F") == fkcpp::term::KC::CTRL_END,
+        "ctrl+end decodes to CTRL_END");
+  check(parse_key("\x1b[1;5A") == fkcpp::term::KC::CTRL_CURSOR_UP &&
+            parse_key("\x1b[1;5B") == fkcpp::term::KC::CTRL_CURSOR_DOWN &&
+            parse_key("\x1b[1;5C") == fkcpp::term::KC::CTRL_CURSOR_RIGHT &&
+            parse_key("\x1b[1;5D") == fkcpp::term::KC::CTRL_CURSOR_LEFT,
+        "the ctrl-cursor family decodes");
+  check(parse_key("\x1b[1;5P") == fkcpp::term::KC::CTRL_F1 &&
+            parse_key("\x1b[1;5S") == fkcpp::term::KC::CTRL_F4,
+        "the ctrl-F family decodes");
+
+  // The bare forms keep their plain meanings (no regression).
+  check(parse_key("\x1b[H") == fkcpp::term::KC::HOME &&
+            parse_key("\x1b[F") == fkcpp::term::KC::END,
+        "bare home/end still decode plainly");
+}
+
 int main() {
   std::cout << "fkcpp::term rendering and input tests\n";
   test_canvas_drawing_state();
@@ -524,6 +560,7 @@ int main() {
   test_trailing_clear_respects_mixed_backgrounds();
   test_wide_glyph_continuation_skipped();
   test_mouse_decoding();
+  test_ctrl_modifier_sequences();
   test_wheel_promotion_in_handler();
   test_failed_initialize_restores_termios();
   test_alternate_screen_wire_sequence();

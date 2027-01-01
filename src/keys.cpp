@@ -99,6 +99,22 @@ const std::pair<std::string_view, Key> kCsiSequences[] = {
     {"1;2D", KC::SHIFT_CURSOR_LEFT},
     {"1;2F", KC::SHIFT_END},
     {"1;2H", KC::SHIFT_HOME},
+    // The CTRL modifier family — Funky's keys.fky:90-95 and :110-113,
+    // transcribed. Without it the WM's move_top/move_bottom (CTRL_HOME/
+    // CTRL_END — jump to text start/end) and the ctrl-cursor moves are
+    // unreachable from a real terminal: the codes exist and the unit
+    // tests synthesize them, but no scanner path ever produced them.
+    // pyterm maps the same sequences (pyterm/keys.py).
+    {"1;5A", KC::CTRL_CURSOR_UP},
+    {"1;5B", KC::CTRL_CURSOR_DOWN},
+    {"1;5C", KC::CTRL_CURSOR_RIGHT},
+    {"1;5D", KC::CTRL_CURSOR_LEFT},
+    {"1;5F", KC::CTRL_END},
+    {"1;5H", KC::CTRL_HOME},
+    {"1;5P", KC::CTRL_F1},
+    {"1;5Q", KC::CTRL_F2},
+    {"1;5R", KC::CTRL_F3},
+    {"1;5S", KC::CTRL_F4},
     {"5;2~", KC::SHIFT_PAGE_UP},
     {"6;2~", KC::SHIFT_PAGE_DOWN},
     {"3;2~", KC::SHIFT_DELETE},
