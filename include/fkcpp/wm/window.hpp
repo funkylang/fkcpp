@@ -124,6 +124,24 @@ class Window {
     canvas.resize(content_width, content_height);
   }
 
+  // FIXED band height request — Funky's size_of (create_window's SIZE
+  // parameter, window_manager.fky:262/275): when set, the band layout gives
+  // this window EXACTLY this many CONTENT rows plus its title row, and the
+  // window takes no part in the even distribution; unset (the default)
+  // means variable-sized. TEDI's one-text-line find bar rides on it
+  // (SIZE = 1, editor.fky:2157). A request, not owner data: content_height
+  // stays the app's extent to set as usual — with a fixed band the two
+  // usually agree (the find bar's single text line), but only this field
+  // drives the layout. Fixed windows carry NO scrollbars (Funky's fixed
+  // branch forces both flags false, window_manager.fky:993-1000) — a
+  // one-line band has no business with bars; compute_scrollbar_needs
+  // enforce it. Changed through WindowManager::set_fixed_content_rows: a
+  // direct write lacks the relayout arming (the size_state precedent).
+  // Mechanism deviation flagged: Funky's layout also stamps
+  // content_height_of = size_of there; fkcpp's extent contract keeps
+  // content dimensions owner-set, so the app sets the extent itself.
+  std::optional<int> fixed_content_rows;
+
   // Scrollbar state — Funky's per-window flags (proto_window,
   // window_manager.fky:216-219) and its computed necessity
   // ($maybe_add_scrollbars, window_manager.fky:1071-1104). The has_a_*

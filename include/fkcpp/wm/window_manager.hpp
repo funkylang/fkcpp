@@ -99,6 +99,17 @@ class WindowManager : public window_container {
   void shrink(Window& window);
   void enlarge(Window& window);
 
+  // Fixed-band height request — Funky's size_of (create_window's SIZE
+  // parameter, window_manager.fky:262/275): the band layout gives the
+  // window EXACTLY this many content rows plus its title, out of the even
+  // distribution, and it carries no scrollbars (Funky's fixed branch forces
+  // both flags off, lines 993-1000). nullopt returns the window to variable
+  // sizing. TEDI's one-text-line find bar rides on it (SIZE = 1). Changed
+  // through THIS operation — a direct fixed_content_rows write lacks the
+  // arming path (the size_state precedent above). Foreign windows throw
+  // (ownership-guard precedent).
+  void set_fixed_content_rows(Window& window, std::optional<int> content_rows);
+
   // Pane operations (flat model, Michael's ruling 2026-12-31): the
   // desktop holds a vector of panes stacked horizontally; each pane holds
   // a vector of windows stacked vertically. Panes are addressed by

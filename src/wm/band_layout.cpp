@@ -61,12 +61,19 @@ void layout_leaf_bands(const PaneRect& pane_rect, std::vector<Window*>& bands) {
   // nothing invented). Maximizing is independent of the minimized
   // exclusion — the maximizer takes the remainder either way.
   //
-  // Funky's fixed-size branch (size_of defined) and the do_shrink natural-
-  // height pre-pass have no input in fkcpp yet: windows carry no content
-  // buffer until widgets land, so every non-minimized window is
-  // variable-sized and shares the remaining rows evenly. The accounting
-  // skeleton — title rows first, distribution over the rest — is exactly
-  // Funky's, ready for those branches to attach.
+  // Funky's fixed-size branch (size_of defined) is attached here: a band
+  // with fixed_content_rows set takes EXACTLY those content rows (+ title),
+  // comes off the distributable pool, and never joins the even split —
+  // window_manager.fky's $compute_default_layout subtracts the fixed
+  // content heights from available_height before distributing. Its no-
+  // scrollbar forcing lives in compute_scrollbar_needs (Funky lines
+  // 993-1000). The do_shrink natural-height pre-pass is still unattached:
+  // it shrinks variable bands to their content's natural height when every
+  // band fits its even share — a layout policy with broad ripple on the
+  // existing stacks, kept as its own increment. Without it every non-
+  // minimized, non-fixed window shares the remaining rows evenly. The
+  // accounting skeleton — title rows first, distribution over the rest — is
+  // exactly Funky's.
   int maximizing_index = -1;
   for (std::size_t i = 0; i < bands.size(); ++i) {
     if (bands[i]->size_state == window_size_state::MAXIMIZED) {
@@ -88,9 +95,17 @@ void layout_leaf_bands(const PaneRect& pane_rect, std::vector<Window*>& bands) {
     const bool minimized_title_only =
         maximizing_index >= 0 ||
         window.size_state == window_size_state::MINIMIZED;
-    if (!minimized_title_only) {
-      distributing.push_back(static_cast<int>(i));
+    if (minimized_title_only) {
+      continue;  // title-only band: no share, no fixed request honoured
     }
+    if (window.fixed_content_rows.has_value()) {
+      // Funky: the fixed band's rows leave the pool before distribution.
+      const int fixed_rows = std::max(0, *window.fixed_content_rows);
+      share_per_band[i] = fixed_rows;
+      distributing_rows -= fixed_rows;
+      continue;
+    }
+    distributing.push_back(static_cast<int>(i));
   }
 
   // Even distribution of the remaining rows (Funky: bresenham_delta(n,

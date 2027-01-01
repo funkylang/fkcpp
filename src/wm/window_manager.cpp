@@ -255,6 +255,19 @@ void WindowManager::enlarge(Window& window) {
   relayout();
 }
 
+void WindowManager::set_fixed_content_rows(Window& window,
+                                           std::optional<int> content_rows) {
+  require_owned_window(window, "set_fixed_content_rows");
+  // Fixed-band request (Funky's size_of, create_window's SIZE parameter):
+  // writing the field alone lacks the arming path — band geometry is
+  // structural, so the request rides the same eager-relayout route as
+  // shrink/enlarge (the size_state precedent). No clean-slate clearing
+  // here: relayout re-tiles the leaf completely, every row stays covered
+  // by a live band, and the next update() repaints them all.
+  window.fixed_content_rows = content_rows;
+  relayout();
+}
+
 void WindowManager::require_owned_window(const Window& window,
                                          const char* operation) const {
   const bool is_owned =
@@ -1624,6 +1637,15 @@ namespace {
 // no fkcpp input yet (TEDI toggles it per window) and joins with the
 // widget work.
 void compute_scrollbar_needs(Window& window) {
+  if (window.fixed_content_rows.has_value()) {
+    // Funky's fixed branch skips maybe_add_scrollbars entirely and forces
+    // both bars off (window_manager.fky:993-1000): a fixed band shows
+    // exactly the rows it asked for — no bars, and no offset clamping
+    // either (the app owns what a fixed band displays).
+    window.needs_a_horizontal_scrollbar = false;
+    window.needs_a_vertical_scrollbar = false;
+    return;
+  }
   int width = window.width;
   int content_height = std::max(0, window.height - 1);  // Funky: -1 title row
   int max_x = window.content_width;

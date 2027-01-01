@@ -2519,6 +2519,57 @@ void test_content_click_places_cursor() {
 }
 
 // ---------------------------------------------------------------------------
+void test_fixed_height_bands() {
+  // Fixed-height bands — Funky's size_of branch ($compute_default_layout
+  // subtracts the fixed content heights before distributing;
+  // $layout_variable_sized_windows gives them height = size_of + 1 and NO
+  // scrollbars, window_manager.fky:924-1000): a window with
+  // fixed_content_rows set takes exactly those content rows plus its title,
+  // leaves the even split, and carries no bars. TEDI's one-text-line find
+  // bar rides on this (SIZE = 1, editor.fky:2157).
+  fkcpp::term::Terminal terminal;
+  terminal.resize(40, 20);
+  fkcpp::wm::WindowManager wm(terminal);
+
+  fkcpp::wm::Window &document = wm.create_window(wm, "document");
+  document.set_content_size(30, 50);
+  fkcpp::wm::Window &find_bar = wm.create_window(wm, "Find text");
+  wm.set_fixed_content_rows(find_bar, 1);
+  find_bar.set_content_size(30, 1);
+  wm.update();
+
+  // The titles come off first (2 rows), the fixed band takes its 1 content
+  // row, and the variable document gets the rest: 20 - 2 - 1 = 17.
+  check(document.y == 0 && document.height == 18,
+        "the variable band keeps title + 17 content rows");
+  check(find_bar.y == 18 && find_bar.height == 2,
+        "the fixed band sits below with exactly title + 1 row");
+  check(!find_bar.needs_a_horizontal_scrollbar &&
+            !find_bar.needs_a_vertical_scrollbar,
+        "a fixed band carries no scrollbars");
+
+  // Overflow temptation: content wider AND taller than the band still
+  // summons no bars (Funky forces both flags off on fixed windows).
+  find_bar.set_content_size(200, 9);
+  wm.update();
+  check(find_bar.height == 2 && !find_bar.needs_a_horizontal_scrollbar &&
+            !find_bar.needs_a_vertical_scrollbar,
+        "the fixed band's size and bar-less state survive overflow");
+
+  // A minimized fixed band collapses to its title line — the settled
+  // "minimized ALWAYS collapses" rule outranks the request; the document
+  // reclaims the freed row.
+  wm.shrink(find_bar);
+  wm.update();
+  check(find_bar.height == 1 && document.height == 19,
+        "minimizing collapses the fixed band to its title");
+  wm.enlarge(find_bar);
+  wm.update();
+  check(find_bar.height == 2 && document.height == 18,
+        "enlarging restores the fixed request exactly");
+}
+
+// ---------------------------------------------------------------------------
 void test_slider_knob_span() {
   // The knob-span computation (Funky's top/bottom, window_manager.fky:
   // 1144-1156) — public shared widget code since the slider extraction
@@ -2953,6 +3004,7 @@ int main() {
   test_scrollbar_painting();
   test_scrollbar_click_to_scroll();
   test_content_click_places_cursor();
+  test_fixed_height_bands();
   test_slider_knob_span();
   test_flat_pane_model();
   test_canvas_blit_at_band_origin();
